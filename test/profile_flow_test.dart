@@ -9,8 +9,9 @@ const _profile = UserProfile(
   email: 'a@b.com',
   phone: '+962790000000',
   accountType: AccountType.stationOwner,
-  city: 'عمّان',
-  region: 'غرب عمّان',
+  city: 'العاصمة',
+  district: 'قصبة عمان',
+  region: 'زهران',
   latitude: 31.95,
   longitude: 35.93,
 );
@@ -24,8 +25,9 @@ void main() {
       expect(restored.email, _profile.email);
       expect(restored.phone, _profile.phone);
       expect(restored.accountType, AccountType.stationOwner);
-      expect(restored.city, 'عمّان');
-      expect(restored.region, 'غرب عمّان');
+      expect(restored.city, 'العاصمة');
+      expect(restored.district, 'قصبة عمان');
+      expect(restored.region, 'زهران');
       expect(restored.latitude, 31.95);
       expect(restored.longitude, 35.93);
     });
@@ -43,17 +45,10 @@ void main() {
         phone: '+962791111111',
         accountType: AccountType.customer,
         city: 'إربد',
+        district: 'الرمثا',
         region: 'الرمثا',
       );
       expect(noLocation.toMap().containsKey('location'), isFalse);
-    });
-  });
-
-  group('كل مدينة لها مناطق', () {
-    test('لا توجد مدينة بقائمة مناطق فارغة', () {
-      for (final entry in jordanCities.entries) {
-        expect(entry.value, isNotEmpty, reason: 'المدينة ${entry.key}');
-      }
     });
   });
 

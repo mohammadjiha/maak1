@@ -15,6 +15,8 @@ class AppTheme {
 
     return base.copyWith(
       scaffoldBackgroundColor: AppColors.background,
+      // قوائم DropdownButton المنسدلة تأخذ لونها من هنا.
+      canvasColor: AppColors.surface,
       colorScheme: base.colorScheme.copyWith(
         primary: AppColors.primary,
         surface: AppColors.surface,

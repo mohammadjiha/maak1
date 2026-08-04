@@ -127,6 +127,7 @@ class _CountryPicker extends StatelessWidget {
         child: DropdownButton<Country>(
           value: value,
           borderRadius: BorderRadius.circular(12),
+          dropdownColor: AppColors.surface,
           onChanged: (country) {
             if (country != null) onChanged(country);
           },

@@ -11,6 +11,7 @@ class UserProfile {
     required this.phone,
     required this.accountType,
     required this.city,
+    required this.district,
     required this.region,
     this.latitude,
     this.longitude,
@@ -21,7 +22,13 @@ class UserProfile {
   final String email;
   final String phone;
   final AccountType accountType;
+  /// المحافظة.
   final String city;
+
+  /// اللواء داخل المحافظة.
+  final String district;
+
+  /// التجمّع السكاني داخل اللواء.
   final String region;
   final double? latitude;
   final double? longitude;
@@ -32,6 +39,7 @@ class UserProfile {
         'phone': phone,
         'accountType': accountType.id,
         'city': city,
+        'district': district,
         'region': region,
         if (latitude != null && longitude != null)
           'location': {'lat': latitude, 'lng': longitude},
@@ -49,25 +57,10 @@ class UserProfile {
           AccountType.fromId(map['accountType'] as String?) ??
               AccountType.customer,
       city: map['city'] as String? ?? '',
+      district: map['district'] as String? ?? '',
       region: map['region'] as String? ?? '',
       latitude: (location?['lat'] as num?)?.toDouble(),
       longitude: (location?['lng'] as num?)?.toDouble(),
     );
   }
 }
-
-/// مدن ومناطق الأردن المدعومة مبدئياً.
-const jordanCities = <String, List<String>>{
-  'عمّان': [
-    'شمال عمّان',
-    'غرب عمّان',
-    'شرق عمّان',
-    'جنوب عمّان',
-    'وسط البلد',
-  ],
-  'إربد': ['وسط إربد', 'الرمثا', 'الحصن', 'إيدون'],
-  'الزرقاء': ['وسط الزرقاء', 'الرصيفة', 'الهاشمية'],
-  'العقبة': ['وسط العقبة', 'الشاطئ الجنوبي', 'المنطقة الصناعية'],
-  'السلط': ['وسط السلط', 'عين الباشا', 'الفحيص'],
-  'المفرق': ['وسط المفرق', 'البادية الشمالية'],
-};

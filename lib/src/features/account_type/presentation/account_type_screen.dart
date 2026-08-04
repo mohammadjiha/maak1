@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../auth/domain/auth_mode.dart';
 import '../../auth/presentation/login_screen.dart';
 import '../application/account_type_providers.dart';
 import '../domain/account_type.dart';

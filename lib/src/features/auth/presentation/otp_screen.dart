@@ -55,17 +55,13 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   Future<void> _verify() async {
     if (_code.length != 6) return;
     FocusScope.of(context).unfocus();
-    final ok = await ref.read(phoneAuthControllerProvider.notifier)
+    final ok = await ref
+        .read(phoneAuthControllerProvider.notifier)
         .verifyOtp(_code);
 
-    if (!mounted) return;
-    if (ok) {
-      // نجاح تسجيل الدخول يبدّل شجرة الشاشات من الجذر.
-      Navigator.of(context).popUntil((route) => route.isFirst);
-    } else {
-      _otpKey.currentState?.clear();
-      setState(() => _code = '');
-    }
+    if (!mounted || ok) return;
+    _otpKey.currentState?.clear();
+    setState(() => _code = '');
   }
 
   Future<void> _resend() async {
@@ -83,6 +79,15 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // نُغلق الشاشة عند اكتمال تحقق مطابق لنيّة المستخدم فقط — لا بمجرّد
+    // تغيّر حالة الدخول، وإلا اختفت الشاشة قبل عرض سبب الرفض.
+    // يغطّي هذا أيضاً التحقق التلقائي على أندرويد.
+    ref.listen(phoneAuthControllerProvider, (previous, next) {
+      if ((next.value?.verified ?? false) && mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    });
+
     final state = ref.watch(phoneAuthControllerProvider);
     final phone = state.value?.phoneE164 ?? '';
     final errorMessage = state.hasError ? '${state.error}' : null;

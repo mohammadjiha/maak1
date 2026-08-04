@@ -5,21 +5,27 @@ import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_top_bar.dart';
 import '../application/email_auth_controller.dart';
+import '../domain/auth_failure.dart';
 import 'forgot_password_screen.dart';
-import 'login_screen.dart';
+import '../domain/auth_mode.dart';
 import 'widgets/auth_text_field.dart';
 
 class EmailLoginScreen extends ConsumerStatefulWidget {
-  const EmailLoginScreen({super.key, this.mode = AuthMode.signIn});
+  const EmailLoginScreen({
+    super.key,
+    this.mode = AuthMode.signIn,
+    this.initialEmail = '',
+  });
 
   final AuthMode mode;
+  final String initialEmail;
 
   @override
   ConsumerState<EmailLoginScreen> createState() => _EmailLoginScreenState();
 }
 
 class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
-  final _emailController = TextEditingController();
+  late final _emailController = TextEditingController(text: widget.initialEmail);
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
   bool _obscure = true;
@@ -43,6 +49,21 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
     _passwordController.dispose();
     _confirmController.dispose();
     super.dispose();
+  }
+
+  bool _emailTaken(Object? error) =>
+      error is AuthFailure && error.isEmailAlreadyInUse;
+
+  /// ينتقل لوضع الدخول مع الاحتفاظ بالبريد المُدخل.
+  void _switchToSignIn() {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => EmailLoginScreen(
+          mode: AuthMode.signIn,
+          initialEmail: _emailController.text.trim(),
+        ),
+      ),
+    );
   }
 
   Future<void> _submit() async {
@@ -166,7 +187,17 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
                   ),
                   if (state.hasError) ...[
                     SizedBox(height: context.scale(8)),
-                    _ErrorBanner(message: '${state.error}'),
+                    _ErrorBanner(
+                      message: '${state.error}',
+                      // البريد مستخدم مسبقاً: نقدّم الإجراء المنطقي مباشرة
+                      // بدل ترك المستخدم يبحث عن رابط تسجيل الدخول.
+                      action: _emailTaken(state.error)
+                          ? _ErrorAction(
+                              label: 'تسجيل الدخول بهذا البريد',
+                              onPressed: _switchToSignIn,
+                            )
+                          : null,
+                    ),
                   ],
                   SizedBox(height: context.scale(24)),
                   ElevatedButton(
@@ -220,10 +251,18 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
   }
 }
 
+class _ErrorAction {
+  const _ErrorAction({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+}
+
 class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({required this.message});
+  const _ErrorBanner({required this.message, this.action});
 
   final String message;
+  final _ErrorAction? action;
 
   @override
   Widget build(BuildContext context) {
@@ -234,16 +273,35 @@ class _ErrorBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.red.shade200),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.error_outline, size: 18, color: Colors.red.shade600),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(color: Colors.red.shade700, fontSize: 13),
-            ),
+          Row(
+            children: [
+              Icon(Icons.error_outline, size: 18, color: Colors.red.shade600),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 13),
+                ),
+              ),
+            ],
           ),
+          if (action != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: action!.onPressed,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(action!.label),
+              ),
+            ),
         ],
       ),
     );

@@ -9,7 +9,7 @@ import '../../account_type/domain/account_type.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/presentation/widgets/auth_text_field.dart';
 import '../application/profile_form_controller.dart';
-import '../domain/user_profile.dart';
+import '../domain/jordan_places.dart';
 import 'location_card.dart';
 
 /// "أكمل بياناتك" — تظهر بعد نجاح المصادقة وقبل الدخول للتطبيق،
@@ -31,6 +31,7 @@ class _ProfileCompletionScreenState
   bool _showTermsError = false;
 
   String? _city;
+  String? _district;
   String? _region;
   double? _latitude;
   double? _longitude;
@@ -83,7 +84,8 @@ class _ProfileCompletionScreenState
           : name.split(RegExp(r'\s+')).length < 2
               ? 'أدخل الاسم الثنائي على الأقل.'
               : null;
-      _errors['city'] = _city == null ? 'اختر المدينة.' : null;
+      _errors['city'] = _city == null ? 'اختر المحافظة.' : null;
+      _errors['district'] = _district == null ? 'اختر اللواء.' : null;
       _errors['region'] = _region == null ? 'اختر المنطقة.' : null;
       _showTermsError = !_agreedToTerms;
     });
@@ -101,6 +103,7 @@ class _ProfileCompletionScreenState
           fullName: _nameController.text.trim(),
           accountType: ref.read(accountTypeProvider) ?? AccountType.customer,
           city: _city!,
+          district: _district!,
           region: _region!,
           email: auth.currentUserEmail ?? '',
           phone: auth.currentUserPhone ?? '',
@@ -185,7 +188,12 @@ class _ProfileCompletionScreenState
   Widget build(BuildContext context) {
     final state = ref.watch(profileFormControllerProvider);
     final accountType = ref.watch(accountTypeProvider) ?? AccountType.customer;
-    final regions = _city == null ? const <String>[] : jordanCities[_city]!;
+    final districts = _city == null
+        ? const <String>[]
+        : jordanPlaces[_city]!.keys.toList();
+    final regions = _city == null || _district == null
+        ? const <String>[]
+        : jordanPlaces[_city]![_district]!;
 
     return PopScope(
       canPop: false,
@@ -242,13 +250,14 @@ class _ProfileCompletionScreenState
                     children: [
                       Expanded(
                         child: _Dropdown(
-                          label: 'المدينة',
-                          hint: 'اختر المدينة',
+                          label: 'المحافظة',
+                          hint: 'اختر المحافظة',
                           value: _city,
-                          items: jordanCities.keys.toList(),
+                          items: jordanGovernorates,
                           errorText: _errors['city'],
                           onChanged: (value) => setState(() {
                             _city = value;
+                            _district = null;
                             _region = null;
                           }),
                         ),
@@ -256,15 +265,27 @@ class _ProfileCompletionScreenState
                       const SizedBox(width: 12),
                       Expanded(
                         child: _Dropdown(
-                          label: 'المنطقة',
-                          hint: 'اختر المنطقة',
-                          value: _region,
-                          items: regions,
-                          errorText: _errors['region'],
-                          onChanged: (value) => setState(() => _region = value),
+                          label: 'اللواء',
+                          hint: 'اختر اللواء',
+                          value: _district,
+                          items: districts,
+                          errorText: _errors['district'],
+                          onChanged: (value) => setState(() {
+                            _district = value;
+                            _region = null;
+                          }),
                         ),
                       ),
                     ],
+                  ),
+                  SizedBox(height: context.scale(16)),
+                  _Dropdown(
+                    label: 'المنطقة',
+                    hint: 'اختر المنطقة',
+                    value: _region,
+                    items: regions,
+                    errorText: _errors['region'],
+                    onChanged: (value) => setState(() => _region = value),
                   ),
                   SizedBox(height: context.scale(20)),
                   LocationCard(
@@ -338,7 +359,7 @@ class _Header extends StatelessWidget {
           IconButton(
             onPressed: onBack,
             tooltip: 'رجوع',
-            icon: const Icon(Icons.arrow_forward, color: AppColors.textPrimary),
+            icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
           ),
           Text(
             'أكمل بياناتك',
@@ -441,6 +462,7 @@ class _Dropdown extends StatelessWidget {
         DropdownButtonFormField<String>(
           initialValue: value,
           isExpanded: true,
+          dropdownColor: AppColors.surface,
           hint: Text(
             hint,
             style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),

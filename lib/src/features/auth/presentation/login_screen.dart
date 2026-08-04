@@ -6,12 +6,11 @@ import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_top_bar.dart';
 import '../application/phone_auth_controller.dart';
+import '../domain/auth_mode.dart';
 import 'email_login_screen.dart';
+import 'forgot_password_screen.dart';
 import 'otp_screen.dart';
 import 'widgets/phone_field.dart';
-
-/// وضع شاشات المصادقة: إنشاء حساب جديد أو دخول لحساب قائم.
-enum AuthMode { signIn, signUp }
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key, this.mode = AuthMode.signIn});
@@ -51,7 +50,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     FocusScope.of(context).unfocus();
     final sent = await ref
         .read(phoneAuthControllerProvider.notifier)
-        .sendOtp(toE164(_country, input));
+        .sendOtp(toE164(_country, input), mode: widget.mode);
 
     if (!mounted || !sent) return;
     Navigator.of(context).push(
@@ -131,7 +130,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           )
                         : const Text('إرسال رمز التحقق'),
                   ),
-                  SizedBox(height: context.scale(16)),
+                  // الاسترجاع يسأل عن طريقة التسجيل، فالرابط مفيد هنا أيضاً
+                  // لمن أنشأ حسابه بالبريد ووصل لشاشة الهاتف.
+                  if (!isSignUp)
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ForgotPasswordScreen(),
+                        ),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                      ),
+                      child: const Text('نسيت كلمة المرور؟'),
+                    ),
+                  SizedBox(height: context.scale(8)),
                   TextButton(
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute(

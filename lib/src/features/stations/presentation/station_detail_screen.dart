@@ -1,0 +1,594 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/responsive/responsive.dart';
+import '../../../core/theme/app_colors.dart';
+import '../application/cart_providers.dart';
+import '../application/location_providers.dart';
+import '../application/station_providers.dart';
+import '../domain/product.dart';
+import '../domain/station.dart';
+import 'cart_screen.dart';
+import 'widgets/product_tile.dart';
+import 'widgets/station_hero.dart';
+
+/// تفاصيل محطة واحدة: بياناتها ومنتجاتها وتقييماتها.
+/// كل ما يظهر هنا مصدره وثيقة المحطة في Firestore، فيختلف من محطة لأخرى
+/// بحسب ما يضبطه صاحبها.
+class StationDetailScreen extends ConsumerWidget {
+  const StationDetailScreen({super.key, required this.initialStation});
+
+  /// النسخة المعروفة وقت الفتح؛ تُستبدل بأول تحديث من الخادم.
+  final Station initialStation;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // نتابع الوثيقة بدل الاكتفاء بنسخة لحظة الضغط، وإلا بقيت الشاشة
+    // تعرض بيانات قديمة بعد أن يعدّلها صاحب المحطة.
+    final station =
+        ref.watch(stationProvider(initialStation.id)).value ?? initialStation;
+    final origin = ref.watch(userLocationProvider);
+    final distanceKm = station.distanceKmFrom(origin.lat, origin.lng);
+    final productsAsync = ref.watch(stationProductsProvider(station.id));
+    final selected = ref.watch(productCategoryProvider(station.id));
+    final cartCount = ref.watch(cartCountProvider(station.id));
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('تفاصيل المحطة'),
+        actions: [
+          IconButton(
+            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('المشاركة لم تُضَف بعد.')),
+            ),
+            tooltip: 'مشاركة',
+            icon: const Icon(Icons.share_outlined),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: EdgeInsets.only(bottom: context.scale(24)),
+        children: [
+          StationHero(station: station),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: context.pagePadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(height: context.scale(16)),
+                _StatsRow(station: station, distanceKm: distanceKm),
+                SizedBox(height: context.scale(12)),
+                _DeliveryAndHours(station: station),
+                SizedBox(height: context.scale(16)),
+                _ActionButtons(station: station),
+                SizedBox(height: context.scale(24)),
+                _SectionTitle(
+                  title: 'المنتجات',
+                  trailing: productsAsync.value == null
+                      ? null
+                      : '${productsAsync.value!.length} منتج',
+                ),
+                SizedBox(height: context.scale(12)),
+                _CategoryChips(stationId: station.id, selected: selected),
+                SizedBox(height: context.scale(12)),
+                productsAsync.when(
+                  loading: () => const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                  error: (error, _) => _InlineError(message: '$error'),
+                  data: (products) => _Products(
+                    stationId: station.id,
+                    products: selected == null
+                        ? products
+                        : products
+                            .where((p) => p.category == selected)
+                            .toList(),
+                  ),
+                ),
+                SizedBox(height: context.scale(24)),
+                const _SectionTitle(title: 'آراء العملاء'),
+                SizedBox(height: context.scale(12)),
+                _Reviews(stationId: station.id),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: cartCount == 0
+          ? null
+          : _CartBar(station: station),
+    );
+  }
+}
+
+class _StatsRow extends StatelessWidget {
+  const _StatsRow({required this.station, required this.distanceKm});
+
+  final Station station;
+  final double distanceKm;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _StatCard(
+            icon: Icons.schedule,
+            value: '${station.etaMinFrom}-${station.etaMinTo}',
+            label: 'دقيقة',
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _StatCard(
+            icon: Icons.route_outlined,
+            value: distanceKm.toStringAsFixed(1),
+            label: 'كم المسافة',
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _StatCard(
+            icon: Icons.star_rounded,
+            iconColor: Colors.amber.shade600,
+            value: station.rating.toStringAsFixed(1),
+            label: '${station.ratingCount} تقييم',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    required this.icon,
+    required this.value,
+    required this.label,
+    this.iconColor,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+  final Color? iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(vertical: context.scale(12)),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 18, color: iconColor ?? AppColors.primary),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: context.scale(15),
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DeliveryAndHours extends StatelessWidget {
+  const _DeliveryAndHours({required this.station});
+
+  final Station station;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _StatCard(
+            icon: Icons.local_shipping_outlined,
+            value: station.isFreeDelivery
+                ? 'مجاني'
+                : '${station.deliveryFee.toStringAsFixed(2)} د.أ',
+            label: 'رسوم التوصيل',
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _StatCard(
+            icon: Icons.access_time,
+            // النطاق يُقرأ من اليسار لليمين، وإلا قلبه RTL فبدا وكأن
+            // المحطة تفتح في المساء وتغلق في الصباح.
+            value: station.hasWorkingHours
+                ? '\u200E${station.opensAt} - ${station.closesAt}'
+                : 'غير محدّد',
+            label: 'ساعات العمل',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ActionButtons extends StatelessWidget {
+  const _ActionButtons({required this.station});
+
+  final Station station;
+
+  @override
+  Widget build(BuildContext context) {
+    void soon(String what) => ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$what لم تُضَف بعد.')),
+        );
+
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => soon('عرض المحطة على الخريطة'),
+            icon: const Icon(Icons.map_outlined, size: 18),
+            label: const Text('عرض على الخريطة'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              side: const BorderSide(color: AppColors.border),
+              foregroundColor: AppColors.textPrimary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => soon('المحادثة'),
+            icon: const Icon(Icons.chat_bubble_outline, size: 18),
+            label: const Text('تحدث مع المحطة'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              side: const BorderSide(color: AppColors.border),
+              foregroundColor: AppColors.textPrimary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.title, this.trailing});
+
+  final String title;
+  final String? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: context.scale(18),
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const Spacer(),
+        if (trailing != null)
+          Text(
+            trailing!,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _CategoryChips extends ConsumerWidget {
+  const _CategoryChips({required this.stationId, required this.selected});
+
+  final String stationId;
+  final ProductCategory? selected;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(productCategoryProvider(stationId).notifier);
+
+    return SizedBox(
+      height: 40,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          _Chip(
+            label: 'الكل',
+            isSelected: selected == null,
+            onTap: () => notifier.select(null),
+          ),
+          for (final category in ProductCategory.values)
+            _Chip(
+              label: category.label,
+              isSelected: selected == category,
+              onTap: () => notifier.select(category),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: isSelected,
+        showCheckmark: false,
+        onSelected: (_) => onTap(),
+        backgroundColor: AppColors.surface,
+        selectedColor: AppColors.navy,
+        side: BorderSide(
+          color: isSelected ? AppColors.navy : AppColors.border,
+        ),
+        labelStyle: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: isSelected ? Colors.white : AppColors.textPrimary,
+        ),
+      ),
+    );
+  }
+}
+
+class _Products extends StatelessWidget {
+  const _Products({required this.stationId, required this.products});
+
+  final String stationId;
+  final List<Product> products;
+
+  @override
+  Widget build(BuildContext context) {
+    if (products.isEmpty) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: context.scale(32)),
+        child: const Column(
+          children: [
+            Icon(Icons.inventory_2_outlined, size: 40, color: AppColors.dotInactive),
+            SizedBox(height: 10),
+            Text(
+              'لم يضف صاحب المحطة منتجات بعد',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        for (final product in products) ...[
+          ProductTile(stationId: stationId, product: product),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+}
+
+class _Reviews extends ConsumerWidget {
+  const _Reviews({required this.stationId});
+
+  final String stationId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reviewsAsync = ref.watch(stationReviewsProvider(stationId));
+
+    return reviewsAsync.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.all(16),
+        child: Center(child: CircularProgressIndicator()),
+      ),
+      error: (error, _) => _InlineError(message: '$error'),
+      data: (reviews) {
+        if (reviews.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              'لا توجد تقييمات بعد',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+            ),
+          );
+        }
+
+        return Column(
+          children: [
+            for (final review in reviews) ...[
+              _ReviewCard(review: review),
+              const SizedBox(height: 10),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ReviewCard extends StatelessWidget {
+  const _ReviewCard({required this.review});
+
+  final Review review;
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = review.authorName.isEmpty ? '؟' : review.authorName[0];
+
+    return Container(
+      padding: EdgeInsets.all(context.scale(14)),
+      decoration: BoxDecoration(
+        color: AppColors.cardSurface,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 16,
+                backgroundColor: AppColors.primary,
+                child: Text(
+                  initial,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                review.authorName,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const Spacer(),
+              Row(
+                children: [
+                  Text(
+                    review.rating.toStringAsFixed(1),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(Icons.star_rounded, size: 14, color: Colors.amber.shade600),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            review.comment,
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.7,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CartBar extends ConsumerWidget {
+  const _CartBar({required this.station});
+
+  final Station station;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final total = ref.watch(cartTotalProvider(station.id));
+    final count = ref.watch(cartCountProvider(station.id));
+
+    return SafeArea(
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: context.pagePadding,
+          vertical: 10,
+        ),
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: Row(
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'المجموع',
+                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                ),
+                Text(
+                  '${total.toStringAsFixed(2)} د.أ',
+                  style: TextStyle(
+                    fontSize: context.scale(17),
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CartScreen(station: station),
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navy,
+                  minimumSize: const Size.fromHeight(50),
+                ),
+                icon: const Icon(Icons.shopping_cart_outlined, size: 18),
+                label: Text('عرض السلة ($count)'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineError extends StatelessWidget {
+  const _InlineError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      child: Column(
+        children: [
+          const Icon(Icons.cloud_off, color: Colors.grey),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11, color: Colors.grey),
+          ),
+        ],
+      ),
+    );
+  }
+}

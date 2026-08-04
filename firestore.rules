@@ -20,6 +20,43 @@ service cloud.firestore {
         && request.resource.data.accountType == resource.data.accountType;
 
       allow delete: if false;
+
+      // عناوين التوصيل: يملكها صاحب الحساب وحده.
+      match /addresses/{addressId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // فهرس أرقام الهواتف: معرّف الوثيقة هو بصمة SHA-256 للرقم.
+    // القراءة بالمعرّف مسموحة (للتحقق من رقم نعرفه قبل إرسال رسالة)،
+    // بينما `list` ممنوع فلا يمكن سحب قائمة الأرقام المسجّلة.
+    match /phone_index/{fingerprint} {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid;
+
+      // لا تعديل ولا حذف: الرقم يبقى مرتبطاً بصاحبه.
+      allow update, delete: if false;
+    }
+
+    // المحطات: يقرأها كل مسجّل دخول، ولا يكتبها أحد من التطبيق.
+    // الإضافة والتعديل يتمّان من لوحة الإدارة لاحقاً.
+    match /stations/{stationId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+
+      // منتجات المحطة وتقييماتها يضبطهما صاحبها لاحقاً من لوحته.
+      match /products/{productId} {
+        allow read: if request.auth != null;
+        allow write: if false;
+      }
+
+      match /reviews/{reviewId} {
+        allow read: if request.auth != null;
+        allow write: if false;
+      }
     }
 
     // أي مسار غير معرّف مرفوض افتراضياً.

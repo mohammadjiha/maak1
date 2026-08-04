@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/app_theme.dart';
 import 'features/account_type/presentation/account_type_screen.dart';
+import 'features/account_type/domain/account_type.dart';
 import 'features/auth/application/auth_providers.dart';
+import 'features/home/presentation/customer_shell.dart';
 import 'features/onboarding/application/onboarding_providers.dart';
 import 'features/onboarding/presentation/onboarding_screen.dart';
 import 'features/profile/application/profile_providers.dart';
@@ -80,7 +82,9 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
                   error: (error, stack) => _ProfileLoadError(error: error),
                   data: (profile) => profile == null
                       ? const ProfileCompletionScreen()
-                      : const _HomePlaceholder(),
+                      : profile.accountType == AccountType.stationOwner
+                          ? const _HomePlaceholder()
+                          : const CustomerShell(),
                 );
           },
         );
@@ -152,7 +156,7 @@ class _HomePlaceholder extends ConsumerWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text('الشاشة الرئيسية — قيد الإنشاء'),
+            const Text('لوحة صاحب المحطة — قيد الإنشاء'),
             const SizedBox(height: 16),
             TextButton(
               onPressed: () => ref.read(authRepositoryProvider).signOut(),

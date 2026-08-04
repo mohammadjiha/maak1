@@ -5,6 +5,7 @@ import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_top_bar.dart';
 import '../application/email_auth_controller.dart';
+import 'login_screen.dart';
 import 'widgets/auth_text_field.dart';
 
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
@@ -17,10 +18,15 @@ class ForgotPasswordScreen extends ConsumerStatefulWidget {
       _ForgotPasswordScreenState();
 }
 
+/// طريقة الاسترجاع تتبع طريقة التسجيل: من سجّل بالبريد لديه كلمة مرور
+/// تُستعاد برابط، ومن سجّل بالهاتف لا يملك كلمة مرور أصلاً فدخوله برمز التحقق.
+enum _RecoveryMethod { undecided, email, phone }
+
 class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   late final _emailController = TextEditingController(text: widget.initialEmail);
   String? _emailError;
   bool _sent = false;
+  _RecoveryMethod _method = _RecoveryMethod.undecided;
 
   @override
   void dispose() {
@@ -55,9 +61,25 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AppTopBar(onBack: () => Navigator.of(context).pop()),
+                  AppTopBar(
+                    onBack: () {
+                      // الرجوع من نموذج البريد يعيد لاختيار الطريقة أولاً.
+                      if (_method != _RecoveryMethod.undecided && !_sent) {
+                        setState(() => _method = _RecoveryMethod.undecided);
+                      } else {
+                        Navigator.of(context).pop();
+                      }
+                    },
+                  ),
                   SizedBox(height: context.scale(32)),
-                  if (_sent) ..._successContent(context) else ..._formContent(context, state),
+                  if (_sent)
+                    ..._successContent(context)
+                  else if (_method == _RecoveryMethod.undecided)
+                    ..._methodChoice(context)
+                  else if (_method == _RecoveryMethod.phone)
+                    ..._phoneContent(context)
+                  else
+                    ..._formContent(context, state),
                   SizedBox(height: context.scale(24)),
                 ],
               ),
@@ -66,6 +88,76 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         ),
       ),
     );
+  }
+
+  List<Widget> _methodChoice(BuildContext context) {
+    return [
+      Text(
+        'نسيت كلمة المرور؟',
+        style: TextStyle(
+          fontSize: context.scale(26),
+          fontWeight: FontWeight.w800,
+          color: AppColors.textPrimary,
+        ),
+      ),
+      SizedBox(height: context.scale(8)),
+      Text(
+        'كيف أنشأت حسابك؟ سنستخدم نفس الطريقة لاستعادة الدخول.',
+        style: TextStyle(
+          fontSize: context.scale(15),
+          color: AppColors.textSecondary,
+          height: 1.7,
+        ),
+      ),
+      SizedBox(height: context.scale(28)),
+      _MethodCard(
+        icon: Icons.alternate_email,
+        title: 'بالبريد الإلكتروني',
+        description: 'نرسل لك رابطاً على بريدك لتعيين كلمة مرور جديدة.',
+        onTap: () => setState(() => _method = _RecoveryMethod.email),
+      ),
+      SizedBox(height: context.scale(14)),
+      _MethodCard(
+        icon: Icons.phone_iphone,
+        title: 'برقم الهاتف',
+        description: 'ندخلك برمز تحقق يصل برسالة، دون كلمة مرور.',
+        onTap: () => setState(() => _method = _RecoveryMethod.phone),
+      ),
+    ];
+  }
+
+  List<Widget> _phoneContent(BuildContext context) {
+    return [
+      const Icon(Icons.phone_iphone, size: 64, color: AppColors.primary),
+      SizedBox(height: context.scale(20)),
+      Text(
+        'حسابك لا يحتاج كلمة مرور',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: context.scale(22),
+          fontWeight: FontWeight.w800,
+          color: AppColors.textPrimary,
+        ),
+      ),
+      SizedBox(height: context.scale(12)),
+      Text(
+        'الحسابات المسجّلة برقم الهاتف تدخل برمز تحقق يصلك برسالة في كل مرة، '
+        'فلا يوجد ما يُستعاد.',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: context.scale(15),
+          color: AppColors.textSecondary,
+          height: 1.7,
+        ),
+      ),
+      SizedBox(height: context.scale(32)),
+      ElevatedButton(
+        onPressed: () => Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+        ),
+        child: const Text('الدخول برمز التحقق'),
+      ),
+    ];
   }
 
   List<Widget> _formContent(BuildContext context, AsyncValue<void> state) {
@@ -154,5 +246,78 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         child: const Text('إرسال إلى بريد آخر'),
       ),
     ];
+  }
+}
+
+/// بطاقة اختيار طريقة الاسترجاع.
+class _MethodCard extends StatelessWidget {
+  const _MethodCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: EdgeInsets.all(context.scale(16)),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: context.scale(44),
+              height: context.scale(44),
+              decoration: BoxDecoration(
+                color: AppColors.cardSurface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: AppColors.primary),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: context.scale(16),
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      fontSize: context.scale(12),
+                      color: AppColors.textSecondary,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.chevron_left,
+              color: AppColors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

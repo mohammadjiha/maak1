@@ -1,8 +1,31 @@
 /// خطأ مصادقة برسالة عربية جاهزة للعرض.
 class AuthFailure implements Exception {
-  const AuthFailure(this.message);
+  const AuthFailure(this.message, [this.code]);
 
   final String message;
+
+  /// رمز الخطأ الأصلي، تستخدمه الواجهة لعرض إجراء مناسب.
+  final String? code;
+
+  /// البريد مستخدم في حساب قائم؛ الإجراء المنطقي هو تسجيل الدخول.
+  bool get isEmailAlreadyInUse => code == 'email-already-in-use';
+
+  /// بعض أعطال Firebase تصل برمز عام (`unknown` أو `internal-error`)
+  /// والسبب الحقيقي مذكور في نص الرسالة فقط.
+  factory AuthFailure.fromException(String code, String? message) {
+    final details = message ?? '';
+    if (details.contains('BILLING_NOT_ENABLED')) {
+      return const AuthFailure(
+        'خدمة الرسائل غير مفعّلة على حساب التطبيق. استخدم البريد الإلكتروني حالياً.',
+      );
+    }
+    if (details.contains('region enabled')) {
+      return const AuthFailure(
+        'إرسال الرسائل غير متاح لهذه الدولة حالياً. استخدم البريد الإلكتروني.',
+      );
+    }
+    return AuthFailure.fromCode(code);
+  }
 
   /// يحوّل رموز أخطاء Firebase إلى رسائل مفهومة للمستخدم.
   factory AuthFailure.fromCode(String code) {
@@ -26,7 +49,7 @@ class AuthFailure implements Exception {
       'user-disabled' => 'هذا الحساب موقوف.',
       'network-request-failed' => 'تعذّر الاتصال، تحقّق من الإنترنت.',
       _ => 'حدث خطأ غير متوقع، حاول مرة أخرى.',
-    });
+    }, code);
   }
 
   @override

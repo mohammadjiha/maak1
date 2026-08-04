@@ -1,8 +1,19 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 
 import '../domain/auth_failure.dart';
+
+/// جلسة تحقق برقم الهاتف.
+class OtpSession {
+  const OtpSession({required this.verificationId, this.resendToken});
+
+  final String verificationId;
+
+  /// رمز يمرّره Firebase لإعادة الإرسال دون بدء تدفّق تحقق جديد.
+  final int? resendToken;
+}
 
 /// واجهة المصادقة — تسمح باستبدال Firebase بنسخة تطوير محلية.
 abstract class AuthRepository {
@@ -11,10 +22,22 @@ abstract class AuthRepository {
   String? get currentUserEmail;
   String? get currentUserPhone;
 
-  /// يرسل رمز التحقق ويعيد معرّف الجلسة المطلوب لإتمام التحقق.
-  Future<String> sendOtp(String phoneE164);
+  /// يرسل رمز التحقق. [resendToken] يُمرّر عند إعادة الإرسال،
+  /// و[onAutoVerified] تُستدعى إذا التقط أندرويد الرمز وسجّل الدخول تلقائياً.
+  Future<OtpSession> sendOtp(
+    String phoneE164, {
+    int? resendToken,
+    VoidCallback? onAutoVerified,
+  });
 
-  Future<void> verifyOtp({required String verificationId, required String code});
+  /// يتحقق من الرمز ويعيد true إن كان الحساب أُنشئ للتوّ.
+  Future<bool> verifyOtp({
+    required String verificationId,
+    required String code,
+  });
+
+  /// يحذف الحساب الحالي — يُستخدم للتراجع عن حساب أُنشئ بالخطأ.
+  Future<void> deleteCurrentUser();
 
   Future<void> signInWithEmail({required String email, required String password});
 
@@ -44,24 +67,45 @@ class FirebaseAuthRepository implements AuthRepository {
   String? get currentUserPhone => _auth.currentUser?.phoneNumber;
 
   @override
-  Future<String> sendOtp(String phoneE164) async {
-    final completer = Completer<String>();
+  Future<OtpSession> sendOtp(
+    String phoneE164, {
+    int? resendToken,
+    VoidCallback? onAutoVerified,
+  }) async {
+    final completer = Completer<OtpSession>();
 
     await _auth.verifyPhoneNumber(
       phoneNumber: phoneE164,
-      // على أندرويد قد يُكمل التحقق تلقائياً؛ نتجاهله هنا ونترك المستخدم يُدخل الرمز
-      // حتى لا تُنهى العملية قبل أن يكتمل الـ completer.
-      verificationCompleted: (_) {},
-      verificationFailed: (e) {
-        if (!completer.isCompleted) {
-          completer.completeError(AuthFailure.fromCode(e.code));
+      forceResendingToken: resendToken,
+      // أندرويد قد يلتقط الرمز من الرسالة ويكمل التحقق دون إدخال يدوي.
+      verificationCompleted: (credential) async {
+        try {
+          await _auth.signInWithCredential(credential);
+          onAutoVerified?.call();
+        } on FirebaseAuthException catch (e) {
+          if (!completer.isCompleted) {
+            completer.completeError(AuthFailure.fromCode(e.code));
+          }
         }
       },
-      codeSent: (verificationId, _) {
-        if (!completer.isCompleted) completer.complete(verificationId);
+      verificationFailed: (e) {
+        if (!completer.isCompleted) {
+          completer.completeError(
+            AuthFailure.fromException(e.code, e.message),
+          );
+        }
+      },
+      codeSent: (verificationId, token) {
+        if (!completer.isCompleted) {
+          completer.complete(
+            OtpSession(verificationId: verificationId, resendToken: token),
+          );
+        }
       },
       codeAutoRetrievalTimeout: (verificationId) {
-        if (!completer.isCompleted) completer.complete(verificationId);
+        if (!completer.isCompleted) {
+          completer.complete(OtpSession(verificationId: verificationId));
+        }
       },
       timeout: const Duration(seconds: 60),
     );
@@ -70,7 +114,7 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> verifyOtp({
+  Future<bool> verifyOtp({
     required String verificationId,
     required String code,
   }) async {
@@ -79,7 +123,17 @@ class FirebaseAuthRepository implements AuthRepository {
         verificationId: verificationId,
         smsCode: code,
       );
-      await _auth.signInWithCredential(credential);
+      final result = await _auth.signInWithCredential(credential);
+      return result.additionalUserInfo?.isNewUser ?? false;
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure.fromCode(e.code);
+    }
+  }
+
+  @override
+  Future<void> deleteCurrentUser() async {
+    try {
+      await _auth.currentUser?.delete();
     } on FirebaseAuthException catch (e) {
       throw AuthFailure.fromCode(e.code);
     }
@@ -131,7 +185,9 @@ class DevAuthRepository implements AuthRepository {
   static const devOtpCode = '123456';
 
   final _controller = StreamController<String?>.broadcast();
+  final _knownPhones = <String>{};
   String? _userId;
+  String? _pendingPhone;
 
   @override
   Stream<String?> authStateChanges() async* {
@@ -146,7 +202,7 @@ class DevAuthRepository implements AuthRepository {
   String? get currentUserEmail => _userId == null ? null : 'dev@maak.app';
 
   @override
-  String? get currentUserPhone => _userId == null ? null : '+962790000000';
+  String? get currentUserPhone => _userId == null ? null : _pendingPhone;
 
   void _emit(String? id) {
     _userId = id;
@@ -156,13 +212,18 @@ class DevAuthRepository implements AuthRepository {
   Future<void> _delay() => Future.delayed(const Duration(milliseconds: 700));
 
   @override
-  Future<String> sendOtp(String phoneE164) async {
+  Future<OtpSession> sendOtp(
+    String phoneE164, {
+    int? resendToken,
+    VoidCallback? onAutoVerified,
+  }) async {
     await _delay();
-    return 'dev-verification-id';
+    _pendingPhone = phoneE164;
+    return const OtpSession(verificationId: 'dev-verification-id');
   }
 
   @override
-  Future<void> verifyOtp({
+  Future<bool> verifyOtp({
     required String verificationId,
     required String code,
   }) async {
@@ -171,6 +232,14 @@ class DevAuthRepository implements AuthRepository {
       throw AuthFailure.fromCode('invalid-verification-code');
     }
     _emit('dev-user');
+    final phone = _pendingPhone ?? '';
+    return _knownPhones.add(phone);
+  }
+
+  @override
+  Future<void> deleteCurrentUser() async {
+    _knownPhones.remove(_pendingPhone);
+    _emit(null);
   }
 
   @override

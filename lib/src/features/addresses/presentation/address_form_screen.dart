@@ -1,0 +1,424 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/location/location_service.dart';
+import '../../../core/responsive/responsive.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../auth/presentation/widgets/auth_text_field.dart';
+import '../../profile/application/profile_providers.dart';
+import '../../profile/domain/jordan_places.dart';
+import '../application/address_providers.dart';
+import '../domain/address.dart';
+
+/// إضافة عنوان أو تعديله. يُمرَّر [existing] عند التعديل.
+class AddressFormScreen extends ConsumerStatefulWidget {
+  const AddressFormScreen({super.key, this.existing});
+
+  final Address? existing;
+
+  @override
+  ConsumerState<AddressFormScreen> createState() => _AddressFormScreenState();
+}
+
+class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
+  late final _label = TextEditingController(text: widget.existing?.label ?? '');
+  late final _street =
+      TextEditingController(text: widget.existing?.street ?? '');
+  late final _building =
+      TextEditingController(text: widget.existing?.building ?? '');
+  late final _floor = TextEditingController(text: widget.existing?.floor ?? '');
+  late final _apartment =
+      TextEditingController(text: widget.existing?.apartment ?? '');
+  late final _landmark =
+      TextEditingController(text: widget.existing?.landmark ?? '');
+  late final _phone = TextEditingController(text: widget.existing?.phone ?? '');
+
+  late String? _city = widget.existing?.city;
+  late String? _district = widget.existing?.district;
+  late String? _region = widget.existing?.region;
+  late double? _latitude = widget.existing?.latitude;
+  late double? _longitude = widget.existing?.longitude;
+
+  bool _locationLoading = false;
+  String? _locationError;
+  final _errors = <String, String?>{};
+
+  bool get _isEditing => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    // أول عنوان يُنشأ افتراضياً من بيانات التسجيل، توفيراً للكتابة.
+    if (!_isEditing) {
+      final profile = ref.read(currentProfileProvider).value;
+      _city ??= profile?.city;
+      _district ??= profile?.district;
+      _region ??= profile?.region;
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _label,
+      _street,
+      _building,
+      _floor,
+      _apartment,
+      _landmark,
+      _phone,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _useCurrentLocation() async {
+    setState(() {
+      _locationLoading = true;
+      _locationError = null;
+    });
+
+    final result =
+        await ref.read(locationServiceProvider).requestCurrentPosition();
+
+    if (!mounted) return;
+    setState(() {
+      _locationLoading = false;
+      switch (result) {
+        case LocationGranted(:final latitude, :final longitude):
+          _latitude = latitude;
+          _longitude = longitude;
+        case LocationDenied(:final message):
+          _locationError = message;
+      }
+    });
+  }
+
+  bool _validate() {
+    setState(() {
+      _errors['label'] =
+          _label.text.trim().isEmpty ? 'أدخل اسماً للعنوان.' : null;
+      _errors['city'] = _city == null ? 'اختر المحافظة.' : null;
+      _errors['district'] = _district == null ? 'اختر اللواء.' : null;
+      _errors['region'] = _region == null ? 'اختر المنطقة.' : null;
+      _errors['street'] =
+          _street.text.trim().isEmpty ? 'أدخل اسم الشارع.' : null;
+    });
+    return _errors.values.every((error) => error == null);
+  }
+
+  Future<void> _submit() async {
+    if (!_validate()) return;
+    FocusScope.of(context).unfocus();
+
+    final address = Address(
+      id: widget.existing?.id ?? '',
+      label: _label.text.trim(),
+      city: _city!,
+      district: _district!,
+      region: _region!,
+      street: _street.text.trim(),
+      building: _building.text.trim(),
+      floor: _floor.text.trim(),
+      apartment: _apartment.text.trim(),
+      landmark: _landmark.text.trim(),
+      phone: _phone.text.trim(),
+      latitude: _latitude,
+      longitude: _longitude,
+      // أول عنوان يصبح الافتراضي تلقائياً.
+      isDefault: widget.existing?.isDefault ??
+          (ref.read(addressesProvider).value?.isEmpty ?? true),
+    );
+
+    final ok = await ref.read(addressActionProvider.notifier).save(address);
+    if (!mounted || !ok) return;
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(addressActionProvider);
+    final districts =
+        _city == null ? const <String>[] : jordanPlaces[_city]!.keys.toList();
+    final regions = _city == null || _district == null
+        ? const <String>[]
+        : jordanPlaces[_city]![_district] ?? const <String>[];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isEditing ? 'تعديل العنوان' : 'إضافة عنوان جديد'),
+      ),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          context.pagePadding,
+          16,
+          context.pagePadding,
+          24,
+        ),
+        children: [
+          _LocationCard(
+            isLoading: _locationLoading,
+            hasLocation: _latitude != null && _longitude != null,
+            errorText: _locationError,
+            onTap: _useCurrentLocation,
+          ),
+          SizedBox(height: context.scale(20)),
+          AuthTextField(
+            label: 'اسم العنوان',
+            hint: 'مثال: منزل الجدة',
+            controller: _label,
+            errorText: _errors['label'],
+          ),
+          SizedBox(height: context.scale(16)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _Dropdown(
+                  label: 'المحافظة',
+                  hint: 'اختر المحافظة',
+                  value: _city,
+                  items: jordanGovernorates,
+                  errorText: _errors['city'],
+                  onChanged: (value) => setState(() {
+                    _city = value;
+                    _district = null;
+                    _region = null;
+                  }),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _Dropdown(
+                  label: 'اللواء',
+                  hint: 'اختر اللواء',
+                  value: _district,
+                  items: districts,
+                  errorText: _errors['district'],
+                  onChanged: (value) => setState(() {
+                    _district = value;
+                    _region = null;
+                  }),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: context.scale(16)),
+          _Dropdown(
+            label: 'المنطقة',
+            hint: 'اختر المنطقة',
+            value: _region,
+            items: regions,
+            errorText: _errors['region'],
+            onChanged: (value) => setState(() => _region = value),
+          ),
+          SizedBox(height: context.scale(16)),
+          AuthTextField(
+            label: 'الشارع',
+            hint: 'اسم الشارع',
+            controller: _street,
+            errorText: _errors['street'],
+          ),
+          SizedBox(height: context.scale(16)),
+          Row(
+            children: [
+              Expanded(
+                child: AuthTextField(
+                  label: 'رقم المبنى',
+                  controller: _building,
+                  keyboardType: TextInputType.number,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AuthTextField(
+                  label: 'الطابق',
+                  controller: _floor,
+                  keyboardType: TextInputType.number,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AuthTextField(
+                  label: 'رقم الشقة',
+                  controller: _apartment,
+                  keyboardType: TextInputType.number,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: context.scale(16)),
+          AuthTextField(
+            label: 'علامة مميزة',
+            hint: 'مثال: بجانب المسجد أو مقابل الشركة',
+            controller: _landmark,
+          ),
+          SizedBox(height: context.scale(16)),
+          AuthTextField(
+            label: 'رقم الهاتف (اختياري)',
+            hint: 'رقم بديل للسائق',
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+          ),
+          if (state.hasError) ...[
+            SizedBox(height: context.scale(12)),
+            Text(
+              '${state.error}',
+              style: TextStyle(color: Colors.red.shade600, fontSize: 13),
+            ),
+          ],
+          SizedBox(height: context.scale(24)),
+          ElevatedButton.icon(
+            onPressed: state.isLoading ? null : _submit,
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.navy),
+            icon: state.isLoading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.check_circle_outline, size: 18),
+            label: Text(_isEditing ? 'حفظ التعديلات' : 'تأكيد العنوان'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LocationCard extends StatelessWidget {
+  const _LocationCard({
+    required this.isLoading,
+    required this.hasLocation,
+    required this.onTap,
+    this.errorText,
+  });
+
+  final bool isLoading;
+  final bool hasLocation;
+  final VoidCallback onTap;
+  final String? errorText;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton.icon(
+          onPressed: isLoading ? null : onTap,
+          icon: isLoading
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(
+                  hasLocation ? Icons.check_circle : Icons.my_location,
+                  size: 18,
+                ),
+          label: Text(
+            hasLocation ? 'تم تحديد الموقع على الخريطة' : 'استخدم موقعي الحالي',
+          ),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+            foregroundColor:
+                hasLocation ? Colors.green.shade700 : AppColors.primary,
+            side: BorderSide(
+              color: hasLocation ? Colors.green.shade600 : AppColors.primary,
+            ),
+          ),
+        ),
+        if (errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              errorText!,
+              style: TextStyle(color: Colors.red.shade600, fontSize: 12),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            'الإحداثيات تساعد السائق على الوصول، ولا تغني عن تفاصيل العنوان.',
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+              height: 1.5,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Dropdown extends StatelessWidget {
+  const _Dropdown({
+    required this.label,
+    required this.hint,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.errorText,
+  });
+
+  final String label;
+  final String hint;
+  final String? value;
+  final List<String> items;
+  final ValueChanged<String?> onChanged;
+  final String? errorText;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          initialValue: items.contains(value) ? value : null,
+          isExpanded: true,
+          dropdownColor: AppColors.surface,
+          hint: Text(
+            hint,
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+          ),
+          items: [
+            for (final item in items)
+              DropdownMenuItem(value: item, child: Text(item)),
+          ],
+          onChanged: items.isEmpty ? null : onChanged,
+          decoration: InputDecoration(
+            errorText: errorText,
+            filled: true,
+            fillColor: AppColors.surface,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            enabledBorder: _border(AppColors.border),
+            focusedBorder: _border(AppColors.primary, width: 1.6),
+            border: _border(AppColors.border),
+          ),
+        ),
+      ],
+    );
+  }
+
+  OutlineInputBorder _border(Color color, {double width = 1.2}) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: color, width: width),
+    );
+  }
+}

@@ -5,7 +5,10 @@ import 'package:maak/src/features/account_type/application/account_type_provider
 import 'package:maak/src/features/account_type/domain/account_type.dart';
 import 'package:maak/src/features/account_type/presentation/account_type_screen.dart';
 import 'package:maak/src/features/auth/presentation/email_login_screen.dart';
+import 'package:maak/src/features/auth/presentation/forgot_password_screen.dart';
 import 'package:maak/src/features/auth/application/phone_auth_controller.dart';
+import 'package:maak/src/features/auth/domain/auth_failure.dart';
+import 'package:maak/src/features/auth/domain/auth_mode.dart';
 import 'package:maak/src/features/auth/presentation/login_screen.dart';
 import 'package:maak/src/features/onboarding/application/onboarding_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -103,6 +106,71 @@ void main() {
 
     expect(find.text('نسيت كلمة المرور؟'), findsOneWidget);
     expect(find.text('تأكيد كلمة المرور'), findsNothing);
+  });
+
+  testWidgets('شاشة البريد تحتفظ بالبريد الممرَّر إليها', (tester) async {
+    await tester.pumpWidget(
+      await _wrap(const EmailLoginScreen(initialEmail: 'a@b.com')),
+    );
+
+    expect(find.text('a@b.com'), findsOneWidget);
+  });
+
+  testWidgets('شاشة الهاتف تعرض رابط الاستعادة عند الدخول فقط', (tester) async {
+    await tester.pumpWidget(await _wrap(const LoginScreen()));
+    expect(find.text('نسيت كلمة المرور؟'), findsOneWidget);
+
+    await tester.pumpWidget(
+      await _wrap(const LoginScreen(mode: AuthMode.signUp)),
+    );
+    expect(find.text('نسيت كلمة المرور؟'), findsNothing);
+  });
+
+  testWidgets('رابط الاستعادة من شاشة الهاتف يفتح اختيار الطريقة',
+      (tester) async {
+    await tester.pumpWidget(await _wrap(const LoginScreen()));
+
+    await tester.tap(find.text('نسيت كلمة المرور؟'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('بالبريد الإلكتروني'), findsOneWidget);
+    expect(find.text('برقم الهاتف'), findsOneWidget);
+  });
+
+  testWidgets('استعادة كلمة المرور تسأل عن طريقة التسجيل أولاً', (tester) async {
+    await tester.pumpWidget(await _wrap(const ForgotPasswordScreen()));
+
+    expect(find.text('بالبريد الإلكتروني'), findsOneWidget);
+    expect(find.text('برقم الهاتف'), findsOneWidget);
+    // لا يظهر نموذج البريد قبل الاختيار.
+    expect(find.text('إرسال رابط الاستعادة'), findsNothing);
+  });
+
+  testWidgets('اختيار البريد يفتح نموذج إرسال الرابط', (tester) async {
+    await tester.pumpWidget(await _wrap(const ForgotPasswordScreen()));
+
+    await tester.tap(find.text('بالبريد الإلكتروني'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('إرسال رابط الاستعادة'), findsOneWidget);
+  });
+
+  testWidgets('اختيار الهاتف يوضّح عدم وجود كلمة مرور', (tester) async {
+    await tester.pumpWidget(await _wrap(const ForgotPasswordScreen()));
+
+    await tester.tap(find.text('برقم الهاتف'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('حسابك لا يحتاج كلمة مرور'), findsOneWidget);
+    expect(find.text('الدخول برمز التحقق'), findsOneWidget);
+  });
+
+  test('خطأ البريد المستخدم مسبقاً يحمل رمزه ليُعرض إجراء الدخول', () {
+    final failure = AuthFailure.fromCode('email-already-in-use');
+
+    expect(failure.isEmailAlreadyInUse, isTrue);
+    expect(failure.message, 'هذا البريد مسجّل مسبقاً.');
+    expect(AuthFailure.fromCode('weak-password').isEmailAlreadyInUse, isFalse);
   });
 
   testWidgets('خطأ محاولة سابقة لا يظهر عند إعادة فتح شاشة الدخول',

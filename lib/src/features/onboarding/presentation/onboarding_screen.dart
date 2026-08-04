@@ -95,14 +95,10 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       height: 56,
+      // "تخطّي" وحده يكفي: السهم كان يؤدي نفس الوظيفة تماماً.
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           TextButton(onPressed: onSkip, child: const Text('تخطّي')),
-          IconButton(
-            onPressed: onSkip,
-            icon: const Icon(Icons.arrow_forward, color: AppColors.textPrimary),
-          ),
         ],
       ),
     );

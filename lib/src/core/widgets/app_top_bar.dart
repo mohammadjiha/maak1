@@ -17,19 +17,21 @@ class AppTopBar extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          if (onSkip != null)
-            TextButton(onPressed: onSkip, child: const Text('تخطّي'))
-          else
-            const SizedBox(width: 8),
+          // زر الرجوع في بداية السطر: يمين الشاشة بالعربية.
+          // arrow_back ينعكس تلقائياً في RTL فيشير إلى اليمين.
           if (onBack != null)
             IconButton(
               onPressed: onBack,
               tooltip: 'رجوع',
               icon: const Icon(
-                Icons.arrow_forward,
+                Icons.arrow_back,
                 color: AppColors.textPrimary,
               ),
             )
+          else
+            const SizedBox(width: 8),
+          if (onSkip != null)
+            TextButton(onPressed: onSkip, child: const Text('تخطّي'))
           else
             const SizedBox(width: 8),
         ],

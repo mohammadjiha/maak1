@@ -2,23 +2,38 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/auth_failure.dart';
+import '../domain/auth_mode.dart';
 import 'auth_providers.dart';
 
 @immutable
 class PhoneAuthState {
-  const PhoneAuthState({this.phoneE164 = '', this.verificationId});
+  const PhoneAuthState({
+    this.phoneE164 = '',
+    this.verificationId,
+    this.resendToken,
+    this.mode = AuthMode.signIn,
+    this.verified = false,
+  });
 
   final String phoneE164;
   final String? verificationId;
+  final int? resendToken;
+
+  /// نيّة المستخدم عند بدء التحقق، نتحقق من مطابقتها للنتيجة.
+  final AuthMode mode;
+
+  /// اكتمل التحقق ومطابق للنيّة — الإشارة الوحيدة لإغلاق شاشة الرمز.
+  final bool verified;
 
   bool get codeSent => verificationId != null;
 
-  PhoneAuthState copyWith({String? phoneE164, String? verificationId}) {
-    return PhoneAuthState(
-      phoneE164: phoneE164 ?? this.phoneE164,
-      verificationId: verificationId ?? this.verificationId,
-    );
-  }
+  PhoneAuthState copyWith({bool? verified}) => PhoneAuthState(
+        phoneE164: phoneE164,
+        verificationId: verificationId,
+        resendToken: resendToken,
+        mode: mode,
+        verified: verified ?? this.verified,
+      );
 }
 
 final phoneAuthControllerProvider =
@@ -33,20 +48,107 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
   PhoneAuthState get _current => state.value ?? const PhoneAuthState();
 
   /// يرسل رمز التحقق. يعيد true عند النجاح.
-  Future<bool> sendOtp(String phoneE164) async {
+  Future<bool> sendOtp(
+    String phoneE164, {
+    required AuthMode mode,
+    int? resendToken,
+  }) async {
     state = const AsyncValue.loading();
     final result = await AsyncValue.guard(() async {
-      final id = await ref.read(authRepositoryProvider).sendOtp(phoneE164);
-      return PhoneAuthState(phoneE164: phoneE164, verificationId: id);
+      // نفحص الرقم قبل الإرسال حتى لا نستهلك رسالة في محاولة مرفوضة.
+      await _guardBeforeSending(phoneE164, mode);
+
+      final session = await ref.read(authRepositoryProvider).sendOtp(
+            phoneE164,
+            resendToken: resendToken,
+            // التحقق التلقائي على أندرويد يمرّ بنفس فحص النيّة.
+            onAutoVerified: () => _confirmIntent(mode),
+          );
+      return PhoneAuthState(
+        phoneE164: phoneE164,
+        verificationId: session.verificationId,
+        resendToken: session.resendToken,
+        mode: mode,
+      );
     });
     state = result;
     return !result.hasError;
   }
 
-  /// يعيد إرسال الرمز لنفس الرقم.
-  Future<bool> resendOtp() => sendOtp(_current.phoneE164);
+  /// يعيد إرسال الرمز لنفس الرقم مستخدماً رمز إعادة الإرسال من Firebase.
+  Future<bool> resendOtp() => sendOtp(
+        _current.phoneE164,
+        mode: _current.mode,
+        resendToken: _current.resendToken,
+      );
+
+  /// يمنع إرسال رمز لا فائدة منه: رقم مسجّل عند إنشاء حساب، أو رقم غير
+  /// مسجّل عند تسجيل الدخول. فشل الفحص نفسه لا يوقف العملية لأن التحقق
+  /// النهائي يتم بعد إدخال الرمز على أي حال.
+  Future<void> _guardBeforeSending(String phoneE164, AuthMode mode) async {
+    final bool registered;
+    try {
+      registered =
+          await ref.read(phoneIndexRepositoryProvider).isRegistered(phoneE164);
+    } catch (_) {
+      return;
+    }
+
+    if (mode == AuthMode.signUp && registered) {
+      throw const AuthFailure(
+        'هذا الرقم مسجّل مسبقاً. اختر "تسجيل الدخول" بدل إنشاء حساب.',
+      );
+    }
+    if (mode == AuthMode.signIn && !registered) {
+      throw const AuthFailure(
+        'لا يوجد حساب بهذا الرقم. اختر "إنشاء حساب" أولاً.',
+      );
+    }
+  }
+
+  /// يتحقق من مطابقة نتيجة Firebase لنيّة المستخدم ويتراجع عند عدم التطابق.
+  Future<void> _confirmIntent(AuthMode mode, {bool? isNewUser}) async {
+    final auth = ref.read(authRepositoryProvider);
+    final isNew = isNewUser ?? false;
+
+
+    if (mode == AuthMode.signUp && !isNew) {
+      await auth.signOut();
+      throw const AuthFailure(
+        'هذا الرقم مسجّل مسبقاً. اختر "تسجيل الدخول" بدل إنشاء حساب.',
+      );
+    }
+
+    if (mode == AuthMode.signIn && isNew) {
+      // نحذف الحساب الذي أنشأه Firebase تلقائياً حتى لا يبقى بلا بيانات.
+      await auth.deleteCurrentUser();
+      throw const AuthFailure(
+        'لا يوجد حساب بهذا الرقم. اختر "إنشاء حساب" أولاً.',
+      );
+    }
+
+    // نُسجّل الرقم فور نجاح التحقق لا عند إكمال البيانات، وإلا بقي من يترك
+    // التسجيل في منتصفه قادراً على "إنشاء حساب" بنفس الرقم مرة أخرى.
+    // للحسابات الجديدة فقط: القواعد تسمح بالإنشاء لا بالتعديل.
+    if (!isNew) return;
+
+    final uid = auth.currentUserId;
+    final phone = auth.currentUserPhone ?? _current.phoneE164;
+    if (uid != null && phone.isNotEmpty) {
+      try {
+        await ref
+            .read(phoneIndexRepositoryProvider)
+            .register(phoneE164: phone, uid: uid);
+      } catch (_) {
+        // فشل الفهرسة لا يمنع الدخول؛ الفحص البعدي يبقى خط الدفاع.
+      }
+    }
+  }
 
   /// يتحقق من الرمز المُدخل. يعيد true عند نجاح تسجيل الدخول.
+  ///
+  /// تسجيل الدخول بالهاتف عملية واحدة تُنشئ الحساب إن لم يوجد، لذا نتحقق
+  /// بعدها من مطابقة النتيجة لنيّة المستخدم ونتراجع عند عدم التطابق.
   Future<bool> verifyOtp(String code) async {
     final verificationId = _current.verificationId;
     if (verificationId == null) {
@@ -60,11 +162,12 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     final previous = _current;
     state = const AsyncValue.loading();
     final result = await AsyncValue.guard(() async {
-      await ref.read(authRepositoryProvider).verifyOtp(
+      final isNewUser = await ref.read(authRepositoryProvider).verifyOtp(
             verificationId: verificationId,
             code: code,
           );
-      return previous;
+      await _confirmIntent(previous.mode, isNewUser: isNewUser);
+      return previous.copyWith(verified: true);
     });
     state = result;
     return !result.hasError;

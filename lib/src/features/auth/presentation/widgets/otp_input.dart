@@ -57,14 +57,13 @@ class OtpInputState extends State<OtpInput> {
   }
 
   void _handleChanged(int index, String text) {
-    // لصق الرمز كاملاً في خانة واحدة: نوزّعه على بقية الخانات.
-    if (text.length > 1) {
-      final digits = text.replaceAll(RegExp(r'\D'), '');
-      for (var i = 0; i < widget.length; i++) {
-        _controllers[i].text = i < digits.length ? digits[i] : '';
-      }
-      _nodes[(digits.length - 1).clamp(0, widget.length - 1)].requestFocus();
-    } else if (text.isNotEmpty && index < widget.length - 1) {
+    final digits = text.replaceAll(RegExp(r'\D'), '');
+
+    if (digits.length > 1) {
+      // وصل أكثر من رقم دفعة واحدة (لصق أو قراءة تلقائية للرمز): نوزّعها
+      // ابتداءً من هذه الخانة بدل الاكتفاء بأولها.
+      _fillFrom(index, digits);
+    } else if (digits.isNotEmpty && index < widget.length - 1) {
       _nodes[index + 1].requestFocus();
     }
 
@@ -73,6 +72,14 @@ class OtpInputState extends State<OtpInput> {
       _nodes[index].unfocus();
       widget.onCompleted(value);
     }
+  }
+
+  void _fillFrom(int start, String digits) {
+    for (var i = 0; i < digits.length && start + i < widget.length; i++) {
+      _controllers[start + i].text = digits[i];
+    }
+    final next = (start + digits.length).clamp(0, widget.length - 1);
+    _nodes[next].requestFocus();
   }
 
   KeyEventResult _handleKey(int index, KeyEvent event) {
