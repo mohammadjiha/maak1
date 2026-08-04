@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../application/cart_providers.dart';
 import '../application/location_providers.dart';
 import '../application/station_providers.dart';
+import '../application/favorites_provider.dart';
 import '../domain/product.dart';
 import '../domain/station.dart';
 import 'cart_screen.dart';
@@ -37,6 +38,21 @@ class StationDetailScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('تفاصيل المحطة'),
         actions: [
+          Consumer(
+            builder: (context, ref, child) {
+              final isFav = ref.watch(favoritesProvider).contains(station.id);
+              return IconButton(
+                onPressed: () {
+                  ref.read(favoritesProvider.notifier).toggleFavorite(station.id);
+                },
+                tooltip: 'المفضلة',
+                icon: Icon(
+                  isFav ? Icons.favorite : Icons.favorite_border,
+                  color: isFav ? Colors.red : null,
+                ),
+              );
+            },
+          ),
           IconButton(
             onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('المشاركة لم تُضَف بعد.')),

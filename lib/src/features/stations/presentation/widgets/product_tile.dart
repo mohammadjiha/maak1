@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/responsive/responsive.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../application/cart_providers.dart';
+import '../../application/station_providers.dart';
 import '../../domain/product.dart';
+import '../product_details_screen.dart';
 
 /// بطاقة منتج مع عدّاد الكمية.
 class ProductTile extends ConsumerWidget {
@@ -25,16 +27,30 @@ class ProductTile extends ConsumerWidget {
         .fold<int>(0, (_, line) => line.quantity);
     final notifier = ref.read(cartProvider(stationId).notifier);
 
+    final station = ref.watch(stationProvider(stationId)).value;
+
     return Opacity(
       opacity: product.isAvailable ? 1 : 0.5,
-      child: Container(
-        padding: EdgeInsets.all(context.scale(12)),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
+      child: GestureDetector(
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => ProductDetailsScreen(
+                product: product,
+                stationId: stationId,
+                stationName: station?.name ?? '',
+              ),
+            ),
+          );
+        },
+        child: Container(
+          padding: EdgeInsets.all(context.scale(12)),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _Thumbnail(imageUrl: product.imageUrl),
@@ -98,6 +114,7 @@ class ProductTile extends ConsumerWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

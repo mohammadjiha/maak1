@@ -4,7 +4,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../addresses/presentation/address_list_screen.dart';
+import '../../orders/presentation/my_orders_screen.dart';
+import '../../orders/presentation/messages_screen.dart';
+import '../../stations/presentation/favorites_screen.dart';
+import '../../profile/presentation/profile_screen.dart';
 import 'customer_home_screen.dart';
+
+class CustomerTabIndexNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+}
+
+final customerTabIndexProvider =
+    NotifierProvider<CustomerTabIndexNotifier, int>(CustomerTabIndexNotifier.new);
 
 /// الهيكل السفلي لتطبيق العميل: خمسة تبويبات، المبني منها "الرئيسية".
 class CustomerShell extends ConsumerStatefulWidget {
@@ -15,7 +27,6 @@ class CustomerShell extends ConsumerStatefulWidget {
 }
 
 class _CustomerShellState extends ConsumerState<CustomerShell> {
-  int _index = 0;
 
   static const _tabs = [
     (icon: Icons.home_outlined, active: Icons.home, label: 'الرئيسية'),
@@ -27,20 +38,23 @@ class _CustomerShellState extends ConsumerState<CustomerShell> {
 
   @override
   Widget build(BuildContext context) {
+    final index = ref.watch(customerTabIndexProvider);
+
     return Scaffold(
       body: IndexedStack(
-        index: _index,
+        index: index,
         children: [
           const CustomerHomeScreen(),
-          const _ComingSoon(title: 'طلباتي'),
-          const _ComingSoon(title: 'المفضلة'),
-          const _ComingSoon(title: 'الرسائل'),
-          _AccountTab(),
+          const MyOrdersScreen(),
+          const FavoritesScreen(),
+          const MessagesScreen(),
+          const ProfileScreen(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
+        selectedIndex: index,
+        onDestinationSelected: (value) =>
+            ref.read(customerTabIndexProvider.notifier).state = value,
         backgroundColor: AppColors.surface,
         indicatorColor: AppColors.primary.withValues(alpha: 0.12),
         destinations: [
@@ -70,29 +84,4 @@ class _ComingSoon extends StatelessWidget {
   }
 }
 
-class _AccountTab extends ConsumerWidget {
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('حسابي')),
-      body: ListView(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.location_on_outlined),
-            title: const Text('عناويني'),
-            trailing: const Icon(Icons.chevron_left),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const AddressListScreen()),
-            ),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.logout),
-            title: const Text('تسجيل الخروج'),
-            onTap: () => ref.read(authRepositoryProvider).signOut(),
-          ),
-        ],
-      ),
-    );
-  }
-}
+

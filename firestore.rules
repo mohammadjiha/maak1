@@ -59,6 +59,24 @@ service cloud.firestore {
       }
     }
 
+    // الطلبات: يقرأها ويُنشئها صاحبها. تحديث الحالة لصاحب المحطة لاحقاً.
+    match /orders/{orderId} {
+      allow read: if request.auth != null
+        && resource.data.customerId == request.auth.uid;
+
+      allow create: if request.auth != null
+        && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.status == 'pending';
+
+      // العميل لا يعدّل إلا الإلغاء، وقبل بدء التحضير فقط.
+      allow update: if request.auth != null
+        && resource.data.customerId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'cancelled';
+
+      allow delete: if false;
+    }
+
     // أي مسار غير معرّف مرفوض افتراضياً.
     match /{document=**} {
       allow read, write: if false;

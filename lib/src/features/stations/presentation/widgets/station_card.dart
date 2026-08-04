@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/responsive/responsive.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../application/favorites_provider.dart';
 import '../../domain/station.dart';
 
-class StationCard extends StatelessWidget {
+class StationCard extends ConsumerWidget {
   const StationCard({
     super.key,
     required this.station,
@@ -17,7 +20,9 @@ class StationCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isFav = ref.watch(favoritesProvider).contains(station.id);
+    
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
@@ -28,63 +33,119 @@ class StationCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                if (station.isVerified) const _Badge(label: 'موثوقة'),
-                const Spacer(),
-                _Rating(value: station.rating, count: station.ratingCount),
-              ],
-            ),
-            SizedBox(height: context.scale(8)),
-            Text(
-              station.name,
-              style: TextStyle(
-                fontSize: context.scale(16),
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
+            // صورة المحطة (تظهر على اليمين في واجهة العربي RTL)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: 80,
+                height: 80,
+                color: Colors.grey.shade100,
+                child: station.imageUrl.isNotEmpty
+                    ? Image.network(station.imageUrl, fit: BoxFit.cover, errorBuilder: (_,__,___) => const Icon(Icons.water_drop, color: Colors.grey))
+                    : const Icon(Icons.water_drop, size: 40, color: Colors.grey),
               ),
             ),
-            SizedBox(height: context.scale(6)),
-            Text(
-              '${distanceKm.toStringAsFixed(1)} كم  •  '
-              '${station.etaMinFrom}-${station.etaMinTo} دقيقة',
-              style: TextStyle(
-                fontSize: context.scale(13),
-                color: AppColors.textSecondary,
-              ),
-            ),
-            SizedBox(height: context.scale(10)),
-            Row(
-              children: [
-                Text(
-                  station.isFreeDelivery
-                      ? 'توصيل مجاني'
-                      : '${station.deliveryFee.toStringAsFixed(2)} د.أ توصيل',
-                  style: TextStyle(
-                    fontSize: context.scale(13),
-                    fontWeight: FontWeight.w700,
-                    color: station.isFreeDelivery
-                        ? Colors.green.shade700
-                        : AppColors.textPrimary,
+            SizedBox(width: context.scale(12)),
+            
+            // التفاصيل (الوسط)
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          station.name,
+                          style: TextStyle(
+                            fontSize: context.scale(16),
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.navy,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (station.isVerified) ...[
+                        const SizedBox(width: 4),
+                        const SizedBox(
+                          width: 24,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Icon(Icons.verified, color: AppColors.primary, size: 20),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                ),
-                const Spacer(),
-                _OpenState(isOpen: station.isOpen),
-              ],
-            ),
-            if (station.minOrderGallons > 0) ...[
-              SizedBox(height: context.scale(6)),
-              Text(
-                'أقل طلب: ${station.minOrderGallons} جالون',
-                style: TextStyle(
-                  fontSize: context.scale(12),
-                  color: AppColors.textSecondary,
-                ),
+                  SizedBox(height: context.scale(4)),
+                  _Rating(value: station.rating, count: station.ratingCount),
+                  SizedBox(height: context.scale(8)),
+                  
+                  // المسافة والوقت
+                  Row(
+                    children: [
+                      Icon(Icons.location_on_outlined, size: 14, color: Colors.grey.shade600),
+                      const SizedBox(width: 2),
+                      Text(
+                        '${distanceKm.toStringAsFixed(1)} كم',
+                        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(Icons.access_time, size: 14, color: Colors.grey.shade600),
+                      const SizedBox(width: 2),
+                      Text(
+                        '${station.etaMinFrom}-${station.etaMinTo} دقيقة',
+                        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: context.scale(12)),
+                  
+                  // التوصيل والحالة والمفضلة
+                  Row(
+                    children: [
+                      Text(
+                        station.isFreeDelivery
+                            ? 'توصيل مجاني'
+                            : '${station.deliveryFee.toStringAsFixed(2)} د.أ توصيل',
+                        style: TextStyle(
+                          fontSize: context.scale(12),
+                          fontWeight: FontWeight.w700,
+                          color: station.isFreeDelivery
+                              ? AppColors.primaryDark
+                              : AppColors.textPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      _OpenState(isOpen: station.isOpen),
+                      const SizedBox(width: 12),
+                      
+                      // أيقونة المفضلة (تظهر تحت في واجهة العربي RTL)
+                      GestureDetector(
+                        onTap: () {
+                          ref.read(favoritesProvider.notifier).toggleFavorite(station.id);
+                        },
+                        child: SizedBox(
+                          width: 24,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Icon(
+                              isFav ? Icons.favorite : Icons.favorite_border,
+                              color: isFav ? Colors.red : Colors.grey.shade400,
+                              size: 24,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ],
+            ),
           ],
         ),
       ),
