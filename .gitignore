@@ -52,3 +52,6 @@ ios/Runner/GoogleService-Info.plist
 # مفتاح حساب الخدمة — سرّي، يمنح صلاحية كاملة على المشروع
 service-account.json
 *-firebase-adminsdk-*.json
+
+# اعتماديات Cloud Functions — تُثبَّت بـ npm install
+functions/node_modules/

@@ -41,16 +41,26 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // المحطات: يقرأها كل مسجّل دخول، ولا يكتبها أحد من التطبيق.
-    // الإضافة والتعديل يتمّان من لوحة الإدارة لاحقاً.
+    // المحطات: يقرأها كل مسجّل دخول. صاحب المحطة ينشئ محطته (معرّفها = uid)
+    // ويعدّلها، بينما لا يمسّها بقية المستخدمين.
     match /stations/{stationId} {
       allow read: if request.auth != null;
-      allow write: if false;
 
-      // منتجات المحطة وتقييماتها يضبطهما صاحبها لاحقاً من لوحته.
+      allow create: if request.auth != null
+        && stationId == request.auth.uid
+        && request.resource.data.ownerId == request.auth.uid;
+
+      allow update: if request.auth != null
+        && resource.data.ownerId == request.auth.uid;
+
+      allow delete: if false;
+
+      // منتجات المحطة يضبطها صاحبها من لوحته؛ يقرأها الجميع.
       match /products/{productId} {
         allow read: if request.auth != null;
-        allow write: if false;
+        allow write: if request.auth != null
+          && get(/databases/$(database)/documents/stations/$(stationId))
+              .data.get('ownerId', '') == request.auth.uid;
       }
 
       match /reviews/{reviewId} {
@@ -59,28 +69,77 @@ service cloud.firestore {
       }
     }
 
-    // الطلبات: يقرأها ويُنشئها صاحبها. تحديث الحالة لصاحب المحطة لاحقاً.
+    // الطلبات: يقرأها العميل صاحب الطلب، أو صاحب المحطة التي وُجّه إليها
+    // الطلب (للوحته وتحليلاته). تحديث الحالة لصاحب المحطة لاحقاً.
     match /orders/{orderId} {
       allow read: if request.auth != null
-        && resource.data.customerId == request.auth.uid;
+        && (
+          resource.data.customerId == request.auth.uid
+          || get(/databases/$(database)/documents/stations/$(resource.data.stationId))
+              .data.get('ownerId', '') == request.auth.uid
+        );
 
       allow create: if request.auth != null
         && request.resource.data.customerId == request.auth.uid
         && request.resource.data.status == 'pending';
 
-      // العميل لا يعدّل إلا الإلغاء، وقبل بدء التحضير فقط.
+      // العميل: يلغي قبل التحضير، أو يؤكّد الاستلام بعد وصول المركبة.
+      // صاحب المحطة: يحدّث حالة الطلب خلال دورة حياته.
       allow update: if request.auth != null
-        && resource.data.customerId == request.auth.uid
-        && resource.data.status == 'pending'
-        && request.resource.data.status == 'cancelled';
+        && (
+          (
+            resource.data.customerId == request.auth.uid
+            && (
+              (resource.data.status == 'pending'
+                && request.resource.data.status == 'cancelled')
+              || (resource.data.status == 'arrived'
+                && request.resource.data.status == 'delivered')
+            )
+          )
+          || get(/databases/$(database)/documents/stations/$(resource.data.stationId))
+              .data.get('ownerId', '') == request.auth.uid
+        );
 
       allow delete: if false;
+
+      // رسائل المحادثة: يقرأها ويكتبها طرفا الطلب فقط (العميل وصاحب المحطة).
+      match /messages/{messageId} {
+        allow read: if request.auth != null && isOrderParticipant(orderId);
+        allow create: if request.auth != null
+          && isOrderParticipant(orderId)
+          && request.resource.data.senderId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // المحفظة والاشتراكات: يقرأها صاحبها وحده. الرصيد والمستحقات ووسائل
+    // الدفع تُدار من الخادم فقط (Cloud Functions / Admin SDK)، فلا يستطيع
+    // العميل تعديل رصيده أو تصفير مديونيته من التطبيق.
+    match /wallets/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      // يسمح للمالك بتفعيل محفظته لأول مرة بأرصدة صفرية فقط، فلا يستطيع
+      // منح نفسه رصيداً. أي تعديل لاحق (شحن/خصم) يتم من الخادم.
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.balance == 0
+        && request.resource.data.pendingBalance == 0;
+
+      allow update, delete: if false;
     }
 
     // أي مسار غير معرّف مرفوض افتراضياً.
     match /{document=**} {
       allow read, write: if false;
     }
+  }
+
+  // طرفا الطلب: العميل صاحبه، أو صاحب المحطة الموجّه إليها.
+  function isOrderParticipant(orderId) {
+    let order = get(/databases/$(database)/documents/orders/$(orderId)).data;
+    return order.customerId == request.auth.uid
+      || get(/databases/$(database)/documents/stations/$(order.stationId))
+          .data.get('ownerId', '') == request.auth.uid;
   }
 
   function isValidProfile(data) {

@@ -15,6 +15,7 @@ class UserProfile {
     required this.region,
     this.latitude,
     this.longitude,
+    this.stationId,
   });
 
   final String uid;
@@ -33,6 +34,9 @@ class UserProfile {
   final double? latitude;
   final double? longitude;
 
+  /// معرّف المحطة التي يملكها هذا المستخدم (لأصحاب المحطات فقط).
+  final String? stationId;
+
   Map<String, dynamic> toMap() => {
         'fullName': fullName,
         'email': email,
@@ -43,6 +47,7 @@ class UserProfile {
         'region': region,
         if (latitude != null && longitude != null)
           'location': {'lat': latitude, 'lng': longitude},
+        if (stationId != null) 'stationId': stationId,
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
       };
 
@@ -61,6 +66,7 @@ class UserProfile {
       region: map['region'] as String? ?? '',
       latitude: (location?['lat'] as num?)?.toDouble(),
       longitude: (location?['lng'] as num?)?.toDouble(),
+      stationId: map['stationId'] as String?,
     );
   }
 }

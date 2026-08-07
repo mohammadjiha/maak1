@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../addresses/presentation/address_list_screen.dart';
+import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../application/profile_providers.dart';
 import '../domain/user_profile.dart';
@@ -159,8 +160,9 @@ class ProfileScreen extends ConsumerWidget {
               title: 'الإشعارات',
               icon: Icons.notifications_none_outlined,
               trailing: Switch(
-                value: true,
-                onChanged: (val) {},
+                value: ref.watch(notificationsEnabledProvider),
+                onChanged: (val) =>
+                    ref.read(notificationsEnabledProvider.notifier).set(val),
                 activeColor: AppColors.primaryDark,
               ),
               onTap: () {},

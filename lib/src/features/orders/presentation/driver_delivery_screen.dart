@@ -1,0 +1,273 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+
+import '../../../core/location/location_service.dart';
+import '../../../core/routing/route_service.dart';
+import '../../../core/theme/app_colors.dart';
+import '../application/order_providers.dart';
+import '../domain/order.dart';
+
+/// شاشة صاحب المحطة أثناء التوصيل: تبثّ موقع الجهاز لحظياً إلى وثيقة الطلب،
+/// فيراه العميل يتحرّك على الخريطة، وفيها زر تأكيد الوصول.
+class DriverDeliveryScreen extends ConsumerStatefulWidget {
+  const DriverDeliveryScreen({super.key, required this.order});
+
+  final Order order;
+
+  @override
+  ConsumerState<DriverDeliveryScreen> createState() =>
+      _DriverDeliveryScreenState();
+}
+
+class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
+  final _map = MapController();
+  StreamSubscription<Position>? _sub;
+  LatLng? _myPos;
+  bool _sharing = false;
+
+  List<LatLng> _route = const [];
+  LatLng? _routedFrom;
+  double? _routeDistKm;
+  bool _routing = false;
+
+  Future<void> _maybeUpdateRoute(LatLng from, LatLng to) async {
+    if (_routing) return;
+    const d = Distance();
+    if (d.as(LengthUnit.Meter, from, to) < 50) return;
+    if (_route.isNotEmpty && _routedFrom != null) {
+      if (d.as(LengthUnit.Meter, _routedFrom!, from) < 30) return;
+    }
+    _routing = true;
+    final result = await ref.read(routeServiceProvider).route(from, to);
+    _routing = false;
+    if (!mounted || result == null || result.points.isEmpty) return;
+    setState(() {
+      _route = result.points;
+      _routedFrom = from;
+      _routeDistKm = result.distanceKm;
+    });
+  }
+
+  Order get order => widget.order;
+
+  LatLng get _customer =>
+      LatLng(order.latitude ?? 31.9539, order.longitude ?? 35.9106);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startSharing());
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _map.dispose();
+    super.dispose();
+  }
+
+  Future<void> _startSharing() async {
+    // نضمن الإذن أولاً عبر خدمة الموقع.
+    final result =
+        await ref.read(locationServiceProvider).requestCurrentPosition();
+    if (!mounted) return;
+    if (result is LocationDenied) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.message)));
+      return;
+    }
+
+    setState(() => _sharing = true);
+    _sub = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 10,
+      ),
+    ).listen((pos) {
+      _myPos = LatLng(pos.latitude, pos.longitude);
+      ref
+          .read(orderRepositoryProvider)
+          .updateDriverLocation(order.id, pos.latitude, pos.longitude);
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _stopSharing() {
+    _sub?.cancel();
+    _sub = null;
+    if (mounted) setState(() => _sharing = false);
+  }
+
+  double? get _distanceKm {
+    if (_myPos == null) return null;
+    const d = Distance();
+    return d.as(LengthUnit.Kilometer, _myPos!, _customer);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final live = ref.watch(orderStreamProvider(order.id)).value ?? order;
+    final arrived = live.status == OrderStatus.arrived;
+    final delivered = live.status == OrderStatus.delivered;
+    final driver = _myPos ??
+        (live.driverLat != null && live.driverLng != null
+            ? LatLng(live.driverLat!, live.driverLng!)
+            : _customer);
+
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _maybeUpdateRoute(driver, _customer));
+    final routePoints = _route.isNotEmpty ? _route : [driver, _customer];
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: AppColors.navy),
+        title: const Text('التوصيل المباشر',
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: AppColors.navy)),
+        centerTitle: true,
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: FlutterMap(
+              mapController: _map,
+              options: MapOptions(initialCenter: driver, initialZoom: 14),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+                  retinaMode: RetinaMode.isHighDensity(context),
+                  userAgentPackageName: 'com.maak.maak',
+                ),
+                PolylineLayer(polylines: [
+                  Polyline(
+                      points: routePoints,
+                      color: AppColors.primary,
+                      strokeWidth: 5),
+                ]),
+                MarkerLayer(markers: [
+                  Marker(
+                    point: _customer,
+                    width: 40,
+                    height: 40,
+                    child: const Icon(Icons.home,
+                        color: AppColors.navy, size: 34),
+                  ),
+                  Marker(
+                    point: driver,
+                    width: 44,
+                    height: 44,
+                    child: const Icon(Icons.local_shipping,
+                        color: AppColors.primary, size: 38),
+                  ),
+                ]),
+              ],
+            ),
+          ),
+          _panel(live, arrived, delivered),
+        ],
+      ),
+    );
+  }
+
+  Widget _panel(Order live, bool arrived, bool delivered) {
+    final dist = _routeDistKm ?? _distanceKm;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 10)],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: _sharing ? Colors.green : Colors.grey,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(_sharing ? 'يتم بثّ موقعك للعميل' : 'الموقع متوقّف',
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.textSecondary)),
+                const Spacer(),
+                if (dist != null)
+                  Text('يبعد ${dist.toStringAsFixed(1)} كم عن العميل',
+                      style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (delivered)
+              _doneBox('تم تسليم الطلب')
+            else if (arrived)
+              _doneBox('بانتظار تأكيد العميل للاستلام')
+            else
+              SizedBox(
+                height: 50,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    final ok = await ref
+                        .read(orderActionsProvider.notifier)
+                        .markArrived(order.id);
+                    if (!context.mounted) return;
+                    if (ok) _stopSharing();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                          content: Text(ok
+                              ? 'تم إعلام العميل بالوصول'
+                              : 'تعذّر التنفيذ، حاول مجدداً')),
+                    );
+                  },
+                  icon: const Icon(Icons.pin_drop, color: Colors.white),
+                  label: const Text('تأكيد وصول المركبة',
+                      style: TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.navy,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _doneBox(String text) => Container(
+        height: 50,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(text,
+            style: const TextStyle(
+                color: AppColors.navy, fontWeight: FontWeight.bold)),
+      );
+}

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../alerts/presentation/alerts_bell_button.dart';
 import '../../stations/application/station_providers.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
@@ -18,7 +19,10 @@ class MyOrdersScreen extends ConsumerWidget {
     final ordersAsync = ref.watch(myOrdersProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('طلباتي')),
+      appBar: AppBar(
+        title: const Text('طلباتي'),
+        actions: const [AlertsBellButton()],
+      ),
       body: ordersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => _Error(message: '$error'),
@@ -158,6 +162,26 @@ class _OrderCard extends ConsumerWidget {
                 ],
               ],
             ),
+            // عند وصول المركبة: زر تأكيد الاستلام يحوّل الطلب إلى "تم التوصيل".
+            if (order.status == OrderStatus.arrived) ...[
+              SizedBox(height: context.scale(10)),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () => _confirmDelivery(context, ref),
+                  icon: const Icon(Icons.check_circle,
+                      size: 18, color: Colors.white),
+                  label: const Text('تأكيد استلام الطلب',
+                      style: TextStyle(color: Colors.white)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green.shade600,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
             SizedBox(height: context.scale(8)),
             Row(
               children: [
@@ -231,32 +255,38 @@ class _OrderCard extends ConsumerWidget {
       await ref.read(orderRepositoryProvider).cancel(order.id);
     }
   }
+
+  Future<void> _confirmDelivery(BuildContext context, WidgetRef ref) async {
+    final ok =
+        await ref.read(orderActionsProvider.notifier).confirmDelivery(order.id);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+            ok ? 'تم تأكيد استلام طلبك، شكراً لك' : 'تعذّر تأكيد الاستلام'),
+      ),
+    );
+  }
 }
 
-/// شريط المراحل: قيد المراجعة ← التحضير ← الطريق ← وصل.
+/// شريط المراحل الخمس: تم الطلب ← التجهيز ← جاهز ← الطريق ← تم التوصيل.
 class _Timeline extends StatelessWidget {
   const _Timeline({required this.status});
 
   final OrderStatus status;
 
-  static const _steps = [
-    OrderStatus.pending,
-    OrderStatus.preparing,
-    OrderStatus.onTheWay,
-    OrderStatus.delivered,
-  ];
-
   @override
   Widget build(BuildContext context) {
     if (status == OrderStatus.cancelled) return const SizedBox.shrink();
 
-    final currentIndex = _steps.indexOf(status);
+    final currentIndex = status.stepIndex;
+    const stepCount = 5;
 
     return Row(
       children: [
-        for (var i = 0; i < _steps.length; i++) ...[
+        for (var i = 0; i < stepCount; i++) ...[
           _Dot(done: i <= currentIndex),
-          if (i != _steps.length - 1)
+          if (i != stepCount - 1)
             Expanded(
               child: Container(
                 height: 2,
@@ -303,7 +333,9 @@ class _StatusChip extends StatelessWidget {
     final color = switch (status) {
       OrderStatus.pending => Colors.orange.shade700,
       OrderStatus.preparing => AppColors.primaryDark,
+      OrderStatus.ready => Colors.teal.shade600,
       OrderStatus.onTheWay => Colors.blue.shade700,
+      OrderStatus.arrived => Colors.indigo.shade600,
       OrderStatus.delivered => Colors.green.shade700,
       OrderStatus.cancelled => Colors.red.shade600,
     };

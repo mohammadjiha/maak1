@@ -1,0 +1,95 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../auth/application/auth_providers.dart';
+import '../../onboarding/application/onboarding_providers.dart';
+import '../data/wallet_local_cache.dart';
+import '../data/wallet_repository.dart';
+import '../domain/wallet_account.dart';
+
+/// ينشئ للمستخدم الحالي وثيقة محفظة ابتدائية بأرصدة صفرية في Firestore،
+/// فتتحوّل الشاشة من "لا توجد محفظة" إلى عرض المحفظة. الرصيد يبقى تحت إدارة
+/// الخادم لاحقاً (القاعدة تسمح بالإنشاء بأرصدة صفرية فقط).
+final createWalletProvider =
+    AsyncNotifierProvider<CreateWalletController, void>(
+  CreateWalletController.new,
+);
+
+class CreateWalletController extends AsyncNotifier<void> {
+  @override
+  FutureOr<void> build() {}
+
+  Future<bool> create() async {
+    state = const AsyncValue.loading();
+    final result = await AsyncValue.guard(() async {
+      final uid = ref.read(authStateProvider).value;
+      if (uid == null) {
+        throw Exception('انتهت الجلسة، سجّل الدخول من جديد.');
+      }
+      // في وضع التطوير المحفظة التجريبية جاهزة مسبقاً.
+      if (!ref.read(firebaseReadyProvider)) return;
+
+      final code = (uid.hashCode & 0x7fffffff).toString().padLeft(8, '0');
+      final publicId = '${code.substring(0, 4)}-${code.substring(4, 8)}';
+
+      await FirebaseFirestore.instance.collection('wallets').doc(uid).set({
+        'publicId': publicId,
+        'balance': 0,
+        'pendingBalance': 0,
+        'lastTransactionAmount': 0,
+        'dues': {'currentDebt': 0, 'suspensionLimit': 0},
+        'paymentMethods': <dynamic>[],
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+      });
+    });
+    state = result;
+    return !result.hasError;
+  }
+}
+
+final walletRepositoryProvider = Provider<WalletRepository>((ref) {
+  if (ref.watch(firebaseReadyProvider)) {
+    return FirestoreWalletRepository(FirebaseFirestore.instance);
+  }
+  return DevWalletRepository();
+});
+
+final walletLocalCacheProvider = Provider<WalletLocalCache>((ref) {
+  return WalletLocalCache(ref.watch(sharedPreferencesProvider));
+});
+
+/// محفظة العميل الحالي:
+/// 1) تُبذر فوراً بآخر قيمة محفوظة على الجهاز (إن وُجدت).
+/// 2) تتابع Firebase لحظياً، فيتغيّر العرض فور تغيّر البيانات في قاعدة البيانات.
+/// 3) تحفظ كل تحديث جديد على الجهاز.
+final currentWalletProvider = StreamProvider<WalletAccount?>((ref) {
+  final uid = ref.watch(authStateProvider).value;
+  if (uid == null) return Stream.value(null);
+
+  final repo = ref.watch(walletRepositoryProvider);
+  final cache = ref.watch(walletLocalCacheProvider);
+  final controller = StreamController<WalletAccount?>();
+
+  // القيمة المحفوظة محلياً تظهر فوراً قبل أول ردّ من Firebase.
+  final cached = cache.read(uid);
+  if (cached != null) controller.add(cached);
+
+  final sub = repo.watch(uid).listen(
+    (account) {
+      if (account != null) {
+        cache.write(uid, account);
+      }
+      controller.add(account);
+    },
+    onError: controller.addError,
+  );
+
+  ref.onDispose(() {
+    sub.cancel();
+    controller.close();
+  });
+
+  return controller.stream;
+});

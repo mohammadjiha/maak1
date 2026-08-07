@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/notifications/push_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/account_type/presentation/account_type_screen.dart';
 import 'features/account_type/domain/account_type.dart';
 import 'features/auth/application/auth_providers.dart';
 import 'features/home/presentation/customer_shell.dart';
+import 'features/home/presentation/owner_shell.dart';
 import 'features/onboarding/application/onboarding_providers.dart';
 import 'features/onboarding/presentation/onboarding_screen.dart';
 import 'features/profile/application/profile_providers.dart';
@@ -60,6 +62,14 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
 
   @override
   Widget build(BuildContext context) {
+    // عند تسجيل الدخول نحفظ توكن FCM ليصل الإشعار عبر الأجهزة.
+    ref.listen(authStateProvider, (previous, next) {
+      final uid = next.value;
+      if (uid != null && ref.read(firebaseReadyProvider)) {
+        ref.read(pushServiceProvider).saveTokenForUser(uid);
+      }
+    });
+
     if (!_splashDone) return const SplashScreen();
 
     if (!ref.watch(onboardingSeenProvider)) {
@@ -83,7 +93,7 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
                   data: (profile) => profile == null
                       ? const ProfileCompletionScreen()
                       : profile.accountType == AccountType.stationOwner
-                          ? const _HomePlaceholder()
+                          ? const OwnerShell()
                           : const CustomerShell(),
                 );
           },
@@ -138,31 +148,6 @@ class _ProfileLoadError extends ConsumerWidget {
               ],
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// شاشة مؤقتة إلى أن نبني الشاشة الرئيسية.
-class _HomePlaceholder extends ConsumerWidget {
-  const _HomePlaceholder();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('ماءك')),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Text('لوحة صاحب المحطة — قيد الإنشاء'),
-            const SizedBox(height: 16),
-            TextButton(
-              onPressed: () => ref.read(authRepositoryProvider).signOut(),
-              child: const Text('تسجيل الخروج'),
-            ),
-          ],
         ),
       ),
     );

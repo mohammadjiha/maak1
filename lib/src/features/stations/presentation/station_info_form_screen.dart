@@ -1,0 +1,505 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
+
+import '../../../core/location/location_service.dart';
+import '../../../core/storage/image_upload_field.dart';
+import '../../../core/theme/app_colors.dart';
+import '../application/station_owner_providers.dart';
+import '../domain/station.dart';
+
+/// نموذج إجباري يملأ فيه صاحب المحطة البيانات التي تظهر للعميل.
+class StationInfoFormScreen extends ConsumerStatefulWidget {
+  const StationInfoFormScreen({super.key, required this.station});
+
+  final Station station;
+
+  @override
+  ConsumerState<StationInfoFormScreen> createState() =>
+      _StationInfoFormScreenState();
+}
+
+class _StationInfoFormScreenState
+    extends ConsumerState<StationInfoFormScreen> {
+  late final TextEditingController _name;
+  late final TextEditingController _description;
+  late final TextEditingController _city;
+  late final TextEditingController _region;
+  late final TextEditingController _phone;
+  late final TextEditingController _deliveryFee;
+  late final TextEditingController _minOrder;
+  late final TextEditingController _etaFrom;
+  late final TextEditingController _etaTo;
+
+  late String _opensAt;
+  late String _closesAt;
+  late bool _isOpen;
+
+  final _mapController = MapController();
+  late double _lat;
+  late double _lng;
+  bool _locatingMe = false;
+
+  late String _coverUrl;
+  late String _logoUrl;
+
+  bool get _hasLocation => _lat != 0 && _lng != 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.station;
+    _lat = s.latitude;
+    _lng = s.longitude;
+    _name = TextEditingController(text: s.name);
+    _description = TextEditingController(text: s.description);
+    _coverUrl = s.imageUrl;
+    _logoUrl = s.logoUrl;
+    _city = TextEditingController(text: s.city);
+    _region = TextEditingController(text: s.region);
+    _phone = TextEditingController(text: s.phone);
+    _deliveryFee = TextEditingController(
+        text: s.deliveryFee == 0 ? '' : s.deliveryFee.toStringAsFixed(2));
+    _minOrder = TextEditingController(
+        text: s.minOrderGallons == 0 ? '' : '${s.minOrderGallons}');
+    _etaFrom =
+        TextEditingController(text: s.etaMinFrom == 0 ? '' : '${s.etaMinFrom}');
+    _etaTo = TextEditingController(text: s.etaMinTo == 0 ? '' : '${s.etaMinTo}');
+    _opensAt = s.opensAt;
+    _closesAt = s.closesAt;
+    _isOpen = s.isOpen;
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _name,
+      _description,
+      _city,
+      _region,
+      _phone,
+      _deliveryFee,
+      _minOrder,
+      _etaFrom,
+      _etaTo,
+    ]) {
+      c.dispose();
+    }
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = ref.watch(saveStationInfoProvider).isLoading;
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: AppColors.navy),
+        title: const Text('بيانات المحطة',
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: AppColors.navy)),
+        centerTitle: true,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Text(
+              'هذه البيانات تظهر للعميل عند فتح محطتك. الحقول المعلّمة بـ * إلزامية.',
+              style: TextStyle(color: AppColors.primaryDark, fontSize: 12),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _label('اسم المحطة *'),
+          _field(_name, hint: 'مثال: محطة نبع النقاء'),
+          const SizedBox(height: 12),
+          _label('نبذة تعريفية'),
+          _field(_description, hint: 'وصف مختصر للمحطة...', lines: 2),
+          const SizedBox(height: 12),
+          _label('المحافظة *'),
+          _field(_city, hint: 'مثال: عمّان'),
+          const SizedBox(height: 12),
+          _label('المنطقة *'),
+          _field(_region, hint: 'مثال: مخيم سوف - جرش'),
+          const SizedBox(height: 12),
+          _label('موقع المحطة على الخريطة *'),
+          _locationPicker(),
+          const SizedBox(height: 4),
+          Text(
+            _hasLocation
+                ? 'الإحداثيات: ${_lat.toStringAsFixed(5)}، ${_lng.toStringAsFixed(5)}'
+                : 'اضغط على الخريطة لتحديد موقع محطتك بدقّة — هذا الموقع هو ما يظهر للعميل ويُحسب منه القرب.',
+            style: TextStyle(
+                color: _hasLocation ? Colors.grey : Colors.orange.shade800,
+                fontSize: 10),
+          ),
+          const SizedBox(height: 12),
+          _label('رقم الهاتف *'),
+          _field(_phone, hint: '07XXXXXXXX', number: true),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: _timeField('يفتح *', _opensAt, (t) {
+                setState(() => _opensAt = t);
+              })),
+              const SizedBox(width: 12),
+              Expanded(child: _timeField('يغلق *', _closesAt, (t) {
+                setState(() => _closesAt = t);
+              })),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('رسوم التوصيل'),
+                    _field(_deliveryFee,
+                        hint: '0 = مجاني', suffix: 'د.أ', number: true),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('أقل طلب (جالون)'),
+                    _field(_minOrder, hint: '0', number: true),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _label('مدة التوصيل المتوقعة (دقيقة) *'),
+          Row(
+            children: [
+              Expanded(child: _field(_etaFrom, hint: 'من', number: true)),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Text('-'),
+              ),
+              Expanded(child: _field(_etaTo, hint: 'إلى', number: true)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _label('صورة واجهة المحطة'),
+          ImageUploadField(
+            initialUrl: _coverUrl,
+            folder: 'stations/${widget.station.id}',
+            placeholder: 'إضافة صورة الواجهة',
+            onChanged: (url) => _coverUrl = url,
+          ),
+          const SizedBox(height: 12),
+          _label('شعار المحطة'),
+          ImageUploadField(
+            initialUrl: _logoUrl,
+            folder: 'stations/${widget.station.id}',
+            placeholder: 'شعار',
+            height: 90,
+            circle: true,
+            onChanged: (url) => _logoUrl = url,
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+            child: Row(
+              children: [
+                Switch(
+                    value: _isOpen,
+                    activeColor: AppColors.primary,
+                    onChanged: (v) => setState(() => _isOpen = v)),
+                const Spacer(),
+                Text(_isOpen ? 'المحطة مفتوحة الآن' : 'المحطة مغلقة',
+                    style: const TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: SizedBox(
+          height: 50,
+          child: ElevatedButton(
+            onPressed: busy ? null : _save,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryDark,
+              elevation: 0,
+              shape:
+                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: busy
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
+                : const Text('حفظ ونشر البيانات',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ــــــــــ مكوّنات ــــــــــ
+
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Text(text,
+              style: const TextStyle(
+                  color: AppColors.navy,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold)),
+        ),
+      );
+
+  Widget _field(TextEditingController controller,
+      {String? hint, String? suffix, bool number = false, int lines = 1}) {
+    return TextField(
+      controller: controller,
+      textAlign: TextAlign.right,
+      maxLines: lines,
+      keyboardType: number
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : TextInputType.text,
+      inputFormatters: number
+          ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
+          : null,
+      decoration: InputDecoration(
+        hintText: hint,
+        suffixText: suffix,
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.grey.shade300),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.grey.shade300),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: AppColors.primary),
+        ),
+      ),
+    );
+  }
+
+  Widget _locationPicker() {
+    final center = LatLng(_hasLocation ? _lat : 31.9539,
+        _hasLocation ? _lng : 35.9106);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        height: 200,
+        child: Stack(
+          children: [
+            FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: center,
+                initialZoom: 14,
+                onTap: (_, point) => setState(() {
+                  _lat = point.latitude;
+                  _lng = point.longitude;
+                }),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+                  retinaMode: RetinaMode.isHighDensity(context),
+                  userAgentPackageName: 'com.maak.maak',
+                ),
+                if (_hasLocation)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: LatLng(_lat, _lng),
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.topCenter,
+                        child: const Icon(Icons.location_on,
+                            color: AppColors.navy, size: 40),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+            Positioned(
+              top: 8,
+              left: 8,
+              child: FloatingActionButton.small(
+                heroTag: 'locateMeStation',
+                backgroundColor: Colors.white,
+                foregroundColor: AppColors.primary,
+                onPressed: _locatingMe ? null : _useMyLocation,
+                child: _locatingMe
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.my_location),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _useMyLocation() async {
+    setState(() => _locatingMe = true);
+    final result =
+        await ref.read(locationServiceProvider).requestCurrentPosition();
+    if (!mounted) return;
+    setState(() => _locatingMe = false);
+    switch (result) {
+      case LocationGranted(:final latitude, :final longitude):
+        setState(() {
+          _lat = latitude;
+          _lng = longitude;
+        });
+        _mapController.move(LatLng(latitude, longitude), 15);
+      case LocationDenied(:final message):
+        _snack(message);
+    }
+  }
+
+  Widget _timeField(String label, String value, ValueChanged<String> onPick) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _label(label),
+        InkWell(
+          onTap: () async {
+            final now = TimeOfDay.now();
+            final picked = await showTimePicker(
+              context: context,
+              initialTime: _parse(value) ?? now,
+            );
+            if (picked != null) {
+              final h = picked.hour.toString().padLeft(2, '0');
+              final m = picked.minute.toString().padLeft(2, '0');
+              onPick('$h:$m');
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.access_time,
+                    size: 18, color: AppColors.primary),
+                const Spacer(),
+                Text(value.isEmpty ? 'اختر الوقت' : value,
+                    style: TextStyle(
+                        color: value.isEmpty ? Colors.grey : AppColors.navy,
+                        fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  TimeOfDay? _parse(String hhmm) {
+    final parts = hhmm.split(':');
+    if (parts.length != 2) return null;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null) return null;
+    return TimeOfDay(hour: h, minute: m);
+  }
+
+  Future<void> _save() async {
+    final missing = <String>[];
+    if (_name.text.trim().isEmpty) missing.add('اسم المحطة');
+    if (_city.text.trim().isEmpty) missing.add('المحافظة');
+    if (_region.text.trim().isEmpty) missing.add('المنطقة');
+    if (_phone.text.trim().isEmpty) missing.add('رقم الهاتف');
+    if (_opensAt.isEmpty || _closesAt.isEmpty) missing.add('ساعات العمل');
+    if (!_hasLocation) missing.add('موقع المحطة على الخريطة');
+    final etaFrom = int.tryParse(_etaFrom.text.trim()) ?? 0;
+    final etaTo = int.tryParse(_etaTo.text.trim()) ?? 0;
+    if (etaFrom <= 0 || etaTo <= 0) missing.add('مدة التوصيل');
+
+    if (missing.isNotEmpty) {
+      _snack('أكمل الحقول الإلزامية: ${missing.join('، ')}');
+      return;
+    }
+
+    final updated = widget.station.copyWith(
+      name: _name.text.trim(),
+      description: _description.text.trim(),
+      imageUrl: _coverUrl,
+      logoUrl: _logoUrl,
+      city: _city.text.trim(),
+      region: _region.text.trim(),
+      latitude: _lat,
+      longitude: _lng,
+      phone: _phone.text.trim(),
+      deliveryFee: double.tryParse(_deliveryFee.text.trim()) ?? 0,
+      minOrderGallons: int.tryParse(_minOrder.text.trim()) ?? 0,
+      etaMinFrom: etaFrom,
+      etaMinTo: etaTo,
+      opensAt: _opensAt,
+      closesAt: _closesAt,
+      isOpen: _isOpen,
+    );
+
+    final ok = await ref.read(saveStationInfoProvider.notifier).save(updated);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+      _snack('تم حفظ بيانات المحطة، صارت ظاهرة للعملاء');
+    } else {
+      _snack('تعذّر الحفظ، حاول مجدداً');
+    }
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+}

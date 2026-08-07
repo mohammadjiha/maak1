@@ -77,6 +77,7 @@ class _MapAndList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final parts = ref.watch(partitionedStationsProvider);
     // الخريطة ثابتة والقائمة تنزلق فوقها، كما في التصميم.
     return Stack(
       children: [
@@ -102,7 +103,7 @@ class _MapAndList extends ConsumerWidget {
                   BoxShadow(color: Colors.black26, blurRadius: 16),
                 ],
               ),
-              child: ListView.separated(
+              child: ListView(
                 controller: controller,
                 padding: EdgeInsets.fromLTRB(
                   context.pagePadding,
@@ -110,17 +111,36 @@ class _MapAndList extends ConsumerWidget {
                   context.pagePadding,
                   24,
                 ),
-                itemCount: stations.length + 1,
-                separatorBuilder: (context, index) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  if (index == 0) return _SheetHeader(count: stations.length);
-                  final station = stations[index - 1];
-                  return StationCard(
-                    station: station,
-                    distanceKm: station.distanceKmFrom(origin.lat, origin.lng),
-                    onTap: () => _openStation(context, station),
-                  );
-                },
+                children: [
+                  const _SheetHandle(),
+                  if (parts.nearby.isEmpty && parts.farther.isEmpty)
+                    const _EmptySheet(),
+                  if (parts.nearby.isNotEmpty) ...[
+                    const _SheetSectionTitle('محطات قريبة منك'),
+                    for (final station in parts.nearby) ...[
+                      StationCard(
+                        station: station,
+                        distanceKm:
+                            station.distanceKmFrom(origin.lat, origin.lng),
+                        onTap: () => _openStation(context, station),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
+                  if (parts.farther.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    const _SheetSectionTitle('محطات أبعد'),
+                    for (final station in parts.farther) ...[
+                      StationCard(
+                        station: station,
+                        distanceKm:
+                            station.distanceKmFrom(origin.lat, origin.lng),
+                        onTap: () => _openStation(context, station),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
+                ],
               ),
             );
           },
@@ -138,37 +158,58 @@ void _openStation(BuildContext context, Station station) {
   );
 }
 
-class _SheetHeader extends StatelessWidget {
-  const _SheetHeader({required this.count});
-
-  final int count;
+class _SheetHandle extends StatelessWidget {
+  const _SheetHandle();
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Container(
-          width: 44,
-          height: 4,
-          margin: const EdgeInsets.only(bottom: 14),
-          decoration: BoxDecoration(
-            color: AppColors.dotInactive,
-            borderRadius: BorderRadius.circular(2),
+    return Center(
+      child: Container(
+        width: 44,
+        height: 4,
+        margin: const EdgeInsets.only(bottom: 14),
+        decoration: BoxDecoration(
+          color: AppColors.dotInactive,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetSectionTitle extends StatelessWidget {
+  const _SheetSectionTitle(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: context.scale(18),
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimary,
           ),
         ),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Text(
-            'محطات قريبة منك',
-            style: TextStyle(
-              fontSize: context.scale(18),
-              fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
-            ),
-          ),
-        ),
-        if (count == 0) ...[
-          SizedBox(height: context.scale(32)),
+      ),
+    );
+  }
+}
+
+class _EmptySheet extends StatelessWidget {
+  const _EmptySheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32),
+      child: Column(
+        children: [
           const Icon(
             Icons.water_drop_outlined,
             size: 48,
@@ -176,15 +217,14 @@ class _SheetHeader extends StatelessWidget {
           ),
           SizedBox(height: context.scale(12)),
           Text(
-            'لا توجد محطات مطابقة',
+            'لا توجد محطات قريبة منك حالياً',
             style: TextStyle(
               fontSize: context.scale(14),
               color: AppColors.textSecondary,
             ),
           ),
         ],
-        SizedBox(height: context.scale(12)),
-      ],
+      ),
     );
   }
 }

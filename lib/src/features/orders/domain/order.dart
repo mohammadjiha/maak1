@@ -3,8 +3,10 @@ import 'package:flutter/foundation.dart';
 /// مراحل الطلب كما يراها العميل وصاحب المحطة.
 enum OrderStatus {
   pending('قيد المراجعة'),
-  preparing('قيد التحضير'),
+  preparing('قيد التجهيز'),
+  ready('جاهز'),
   onTheWay('في الطريق'),
+  arrived('وصل'),
   delivered('تم التوصيل'),
   cancelled('ملغى');
 
@@ -12,7 +14,20 @@ enum OrderStatus {
 
   final String label;
 
-  bool get isOpen => this == pending || this == preparing || this == onTheWay;
+  /// الطلب ما يزال جارياً (لم يُوصَّل ولم يُلغَ).
+  bool get isOpen => this != delivered && this != cancelled;
+
+  /// موضع الحالة في شريط المراحل ذي الخمس خطوات:
+  /// تم الطلب ← قيد التجهيز ← جاهز ← في الطريق ← تم التوصيل.
+  int get stepIndex => switch (this) {
+        OrderStatus.pending => 0,
+        OrderStatus.preparing => 1,
+        OrderStatus.ready => 2,
+        OrderStatus.onTheWay => 3,
+        OrderStatus.arrived => 3,
+        OrderStatus.delivered => 4,
+        OrderStatus.cancelled => 0,
+      };
 
   static OrderStatus fromId(String? id) {
     return values.firstWhere(
@@ -21,6 +36,15 @@ enum OrderStatus {
     );
   }
 }
+
+/// أسماء الخطوات الخمس المعروضة في شريط مراحل الطلب.
+const kOrderStepLabels = [
+  'تم الطلب',
+  'قيد التجهيز',
+  'جاهز',
+  'في الطريق',
+  'تم التوصيل',
+];
 
 /// طريقة الدفع المختارة
 enum PaymentMethod {
@@ -81,6 +105,7 @@ class Order {
   const Order({
     required this.id,
     required this.customerId,
+    this.customerName = '',
     required this.stationId,
     required this.stationName,
     required this.items,
@@ -109,6 +134,9 @@ class Order {
 
   final String id;
   final String customerId;
+
+  /// اسم العميل وقت الطلب، ليظهر لصاحب المحطة.
+  final String customerName;
   final String stationId;
 
   /// اسم المحطة وقت الطلب، فلا يختفي إن غيّرت اسمها.
@@ -146,6 +174,7 @@ class Order {
   Order copyWith({
     String? id,
     String? customerId,
+    String? customerName,
     String? stationId,
     String? stationName,
     List<OrderItem>? items,
@@ -174,6 +203,7 @@ class Order {
     return Order(
       id: id ?? this.id,
       customerId: customerId ?? this.customerId,
+      customerName: customerName ?? this.customerName,
       stationId: stationId ?? this.stationId,
       stationName: stationName ?? this.stationName,
       items: items ?? this.items,
@@ -211,6 +241,7 @@ class Order {
 
   Map<String, dynamic> toMap() => {
         'customerId': customerId,
+        if (customerName.isNotEmpty) 'customerName': customerName,
         'stationId': stationId,
         'stationName': stationName,
         'items': items.map((item) => item.toMap()).toList(),
@@ -247,6 +278,7 @@ class Order {
     return Order(
       id: id,
       customerId: map['customerId'] as String? ?? '',
+      customerName: map['customerName'] as String? ?? '',
       stationId: map['stationId'] as String? ?? '',
       stationName: map['stationName'] as String? ?? '',
       items: rawItems

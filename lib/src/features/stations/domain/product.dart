@@ -28,6 +28,12 @@ class Product {
     required this.category,
     required this.isAvailable,
     this.imageUrl = '',
+    this.packageSize = 0,
+    this.sizeUnit = 'لتر',
+    this.freeShipping = false,
+    this.floorDeliveryAvailable = false,
+    this.floorDeliveryFee = 0,
+    this.published = true,
   });
 
   final String id;
@@ -37,8 +43,77 @@ class Product {
   /// السعر بالدينار الأردني.
   final double price;
   final ProductCategory category;
+
+  /// متوفر (وليس نافداً).
   final bool isAvailable;
   final String imageUrl;
+
+  /// حجم العبوة ووحدته (لتر / مل).
+  final double packageSize;
+  final String sizeUnit;
+
+  final bool freeShipping;
+
+  /// متاح للتوصيل للطوابق العليا.
+  final bool floorDeliveryAvailable;
+  final double floorDeliveryFee;
+
+  /// معروض على المتجر (true) أو محفوظ كمسودة/مخفي (false).
+  final bool published;
+
+  String get sizeLabel =>
+      packageSize <= 0 ? '' : '${trimNum(packageSize)} $sizeUnit';
+
+  /// يزيل الكسور الصفرية: 18.0 ← "18"، 13.2 ← "13.2".
+  static String trimNum(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+  Product copyWith({
+    String? name,
+    String? description,
+    double? price,
+    ProductCategory? category,
+    bool? isAvailable,
+    String? imageUrl,
+    double? packageSize,
+    String? sizeUnit,
+    bool? freeShipping,
+    bool? floorDeliveryAvailable,
+    double? floorDeliveryFee,
+    bool? published,
+  }) {
+    return Product(
+      id: id,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      price: price ?? this.price,
+      category: category ?? this.category,
+      isAvailable: isAvailable ?? this.isAvailable,
+      imageUrl: imageUrl ?? this.imageUrl,
+      packageSize: packageSize ?? this.packageSize,
+      sizeUnit: sizeUnit ?? this.sizeUnit,
+      freeShipping: freeShipping ?? this.freeShipping,
+      floorDeliveryAvailable:
+          floorDeliveryAvailable ?? this.floorDeliveryAvailable,
+      floorDeliveryFee: floorDeliveryFee ?? this.floorDeliveryFee,
+      published: published ?? this.published,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'description': description,
+        'price': price,
+        'category': category.name,
+        'isAvailable': isAvailable,
+        'imageUrl': imageUrl,
+        'packageSize': packageSize,
+        'sizeUnit': sizeUnit,
+        'freeShipping': freeShipping,
+        'floorDeliveryAvailable': floorDeliveryAvailable,
+        'floorDeliveryFee': floorDeliveryFee,
+        'published': published,
+      };
 
   factory Product.fromMap(String id, Map<String, dynamic> map) {
     return Product(
@@ -49,6 +124,12 @@ class Product {
       category: ProductCategory.fromId(map['category'] as String?),
       isAvailable: map['isAvailable'] as bool? ?? true,
       imageUrl: map['imageUrl'] as String? ?? '',
+      packageSize: (map['packageSize'] as num?)?.toDouble() ?? 0,
+      sizeUnit: map['sizeUnit'] as String? ?? 'لتر',
+      freeShipping: map['freeShipping'] as bool? ?? false,
+      floorDeliveryAvailable: map['floorDeliveryAvailable'] as bool? ?? false,
+      floorDeliveryFee: (map['floorDeliveryFee'] as num?)?.toDouble() ?? 0,
+      published: map['published'] as bool? ?? true,
     );
   }
 }

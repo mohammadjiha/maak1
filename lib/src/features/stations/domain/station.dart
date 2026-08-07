@@ -20,9 +20,12 @@ class Station {
     required this.isOpen,
     required this.isVerified,
     this.imageUrl = '',
+    this.logoUrl = '',
+    this.description = '',
     this.opensAt = '',
     this.closesAt = '',
     this.phone = '',
+    this.ownerId = '',
   });
 
   final String id;
@@ -47,12 +50,35 @@ class Station {
   /// صورة الواجهة التي يرفعها صاحب المحطة.
   final String imageUrl;
 
+  /// شعار المحطة.
+  final String logoUrl;
+
+  /// نبذة تعريفية تظهر للعميل.
+  final String description;
+
   /// ساعات العمل بصيغة 24 ساعة، مثل 08:00 و 22:00.
   final String opensAt;
   final String closesAt;
   final String phone;
 
+  /// معرّف المستخدم الذي يملك المحطة ويدير طلباتها.
+  final String ownerId;
+
   bool get hasWorkingHours => opensAt.isNotEmpty && closesAt.isNotEmpty;
+
+  /// حُدّد للمحطة موقع دقيق على الخريطة.
+  bool get hasLocation => latitude != 0 && longitude != 0;
+
+  /// اكتملت البيانات الإلزامية التي تظهر للعميل.
+  bool get isInfoComplete =>
+      name.trim().isNotEmpty &&
+      city.trim().isNotEmpty &&
+      region.trim().isNotEmpty &&
+      phone.trim().isNotEmpty &&
+      hasWorkingHours &&
+      hasLocation &&
+      etaMinFrom > 0 &&
+      etaMinTo > 0;
 
   bool get isFreeDelivery => deliveryFee == 0;
 
@@ -74,9 +100,78 @@ class Station {
       isOpen: map['isOpen'] as bool? ?? false,
       isVerified: map['isVerified'] as bool? ?? false,
       imageUrl: map['imageUrl'] as String? ?? '',
+      logoUrl: map['logoUrl'] as String? ?? '',
+      description: map['description'] as String? ?? '',
       opensAt: map['opensAt'] as String? ?? '',
       closesAt: map['closesAt'] as String? ?? '',
       phone: map['phone'] as String? ?? '',
+      ownerId: map['ownerId'] as String? ?? '',
+    );
+  }
+
+  /// خريطة للحفظ في Firestore (تُستخدم مع merge لتحديث بيانات المحطة).
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'city': city,
+        'region': region,
+        'location': {'lat': latitude, 'lng': longitude},
+        'rating': rating,
+        'ratingCount': ratingCount,
+        'deliveryFee': deliveryFee,
+        'minOrderGallons': minOrderGallons,
+        'etaMinFrom': etaMinFrom,
+        'etaMinTo': etaMinTo,
+        'isOpen': isOpen,
+        'isVerified': isVerified,
+        'imageUrl': imageUrl,
+        'logoUrl': logoUrl,
+        'description': description,
+        'opensAt': opensAt,
+        'closesAt': closesAt,
+        'phone': phone,
+        'ownerId': ownerId,
+      };
+
+  Station copyWith({
+    String? name,
+    String? city,
+    String? region,
+    double? latitude,
+    double? longitude,
+    double? deliveryFee,
+    int? minOrderGallons,
+    int? etaMinFrom,
+    int? etaMinTo,
+    bool? isOpen,
+    String? imageUrl,
+    String? logoUrl,
+    String? description,
+    String? opensAt,
+    String? closesAt,
+    String? phone,
+  }) {
+    return Station(
+      id: id,
+      name: name ?? this.name,
+      city: city ?? this.city,
+      region: region ?? this.region,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      rating: rating,
+      ratingCount: ratingCount,
+      deliveryFee: deliveryFee ?? this.deliveryFee,
+      minOrderGallons: minOrderGallons ?? this.minOrderGallons,
+      etaMinFrom: etaMinFrom ?? this.etaMinFrom,
+      etaMinTo: etaMinTo ?? this.etaMinTo,
+      isOpen: isOpen ?? this.isOpen,
+      isVerified: isVerified,
+      imageUrl: imageUrl ?? this.imageUrl,
+      logoUrl: logoUrl ?? this.logoUrl,
+      description: description ?? this.description,
+      opensAt: opensAt ?? this.opensAt,
+      closesAt: closesAt ?? this.closesAt,
+      phone: phone ?? this.phone,
+      ownerId: ownerId,
     );
   }
 

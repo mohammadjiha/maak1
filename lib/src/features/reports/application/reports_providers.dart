@@ -1,0 +1,100 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../auth/application/auth_providers.dart';
+import '../../onboarding/application/onboarding_providers.dart';
+import '../../orders/application/order_providers.dart';
+import '../../orders/domain/order.dart';
+import '../../profile/application/profile_providers.dart';
+import '../../stations/application/station_providers.dart';
+import '../data/reports_local_cache.dart';
+import '../domain/station_report.dart';
+import 'reports_analytics.dart';
+
+/// الفترة المختارة في أعلى شاشة التقارير.
+final selectedPeriodProvider =
+    NotifierProvider<SelectedPeriodNotifier, ReportPeriod>(
+        SelectedPeriodNotifier.new);
+
+class SelectedPeriodNotifier extends Notifier<ReportPeriod> {
+  @override
+  ReportPeriod build() => ReportPeriod.month;
+
+  void select(ReportPeriod period) => state = period;
+}
+
+final reportsLocalCacheProvider = Provider<ReportsLocalCache>((ref) {
+  return ReportsLocalCache(ref.watch(sharedPreferencesProvider));
+});
+
+/// معرّف محطة صاحب الحساب الحالي، مع تراجع لمحطة العرض في وضع التطوير.
+final ownerStationIdProvider = Provider<String?>((ref) {
+  final fromProfile = ref.watch(currentProfileProvider).value?.stationId;
+  if (fromProfile != null && fromProfile.isNotEmpty) return fromProfile;
+  if (!ref.watch(firebaseReadyProvider)) return 'naqaa';
+  return null;
+});
+
+/// طلبات محطة صاحب الحساب، متابَعة لحظياً.
+final stationOrdersProvider = StreamProvider<List<Order>>((ref) {
+  final stationId = ref.watch(ownerStationIdProvider);
+  if (stationId == null) return Stream.value(const []);
+  return ref.watch(orderRepositoryProvider).watchForStation(stationId);
+});
+
+/// تقييم المحطة من وثيقتها (لبطاقة "متوسط التقييم").
+final ownerStationRatingProvider = Provider<double>((ref) {
+  final stationId = ref.watch(ownerStationIdProvider);
+  if (stationId == null) return 0;
+  return ref.watch(stationProvider(stationId)).value?.rating ?? 0;
+});
+
+/// زيارات المتجر: تحتاج مصدر أحداث منفصل. نعرض قيمة تجريبية في وضع التطوير،
+/// و null في وضع Firebase حتى يُضاف مصدر حقيقي (فيظهر "—").
+final storeVisitsProvider = Provider<int?>((ref) {
+  if (ref.watch(firebaseReadyProvider)) return null;
+  return switch (ref.watch(selectedPeriodProvider)) {
+    ReportPeriod.day => 62,
+    ReportPeriod.week => 430,
+    ReportPeriod.month => 1840,
+    ReportPeriod.year => 22000,
+  };
+});
+
+/// التقرير الحالي:
+/// - يُحسب لحظياً من طلبات المحطة كلما تغيّرت.
+/// - يُبذر من كاش الجهاز أثناء التحميل فتظهر الأرقام فوراً.
+/// - يُحفظ على الجهاز مع كل حساب جديد.
+final stationReportProvider = Provider<AsyncValue<StationReport>>((ref) {
+  final period = ref.watch(selectedPeriodProvider);
+  final rating = ref.watch(ownerStationRatingProvider);
+  final visits = ref.watch(storeVisitsProvider);
+  final uid = ref.watch(authStateProvider).value;
+  final cache = ref.watch(reportsLocalCacheProvider);
+  final ordersAsync = ref.watch(stationOrdersProvider);
+
+  StationReport? cached() => uid == null ? null : cache.read(uid, period);
+
+  return ordersAsync.when(
+    data: (orders) {
+      final report = buildStationReport(
+        orders: orders,
+        period: period,
+        rating: rating,
+        visits: visits,
+      );
+      if (uid != null) {
+        // حفظ على الجهاز (fire-and-forget).
+        cache.write(uid, period, report);
+      }
+      return AsyncData(report);
+    },
+    loading: () {
+      final c = cached();
+      return c != null ? AsyncData(c) : const AsyncLoading();
+    },
+    error: (error, stack) {
+      final c = cached();
+      return c != null ? AsyncData(c) : AsyncError(error, stack);
+    },
+  );
+});

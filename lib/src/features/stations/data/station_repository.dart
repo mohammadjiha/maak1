@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../domain/product.dart';
@@ -13,6 +15,14 @@ abstract class StationRepository {
   Stream<List<Product>> watchProducts(String stationId);
 
   Stream<List<Review>> watchReviews(String stationId);
+
+  /// ينشئ منتجاً (id فارغ) أو يحدّثه — لصاحب المحطة.
+  Future<void> saveProduct(String stationId, Product product);
+
+  Future<void> deleteProduct(String stationId, String productId);
+
+  /// يحفظ/يحدّث بيانات المحطة التي تظهر للعميل — لصاحب المحطة.
+  Future<void> saveStation(Station station);
 }
 
 class FirestoreStationRepository implements StationRepository {
@@ -65,25 +75,109 @@ class FirestoreStationRepository implements StationRepository {
               .toList(),
         );
   }
+
+  CollectionReference<Map<String, dynamic>> _products(String stationId) =>
+      _firestore.collection('stations').doc(stationId).collection('products');
+
+  @override
+  Future<void> saveProduct(String stationId, Product product) async {
+    if (product.id.isEmpty) {
+      await _products(stationId).add(product.toMap());
+    } else {
+      await _products(stationId).doc(product.id).set(product.toMap());
+    }
+  }
+
+  @override
+  Future<void> deleteProduct(String stationId, String productId) {
+    return _products(stationId).doc(productId).delete();
+  }
+
+  @override
+  Future<void> saveStation(Station station) {
+    return _firestore
+        .collection('stations')
+        .doc(station.id)
+        .set(station.toMap(), SetOptions(merge: true));
+  }
 }
 
-/// محطات ثابتة لتشغيل الواجهة بدون Firebase.
+/// محطات قابلة للتعديل في الذاكرة لتشغيل الواجهة بدون Firebase.
 class DevStationRepository implements StationRepository {
-  @override
-  Stream<List<Station>> watchAll() => Stream.value(demoStations);
+  final Map<String, Station> _stations = {
+    for (final s in demoStations) s.id: s,
+  };
+  final _stationsController = StreamController<List<Station>>.broadcast();
 
-  @override
-  Stream<Station?> watchOne(String stationId) => Stream.value(
-        demoStations.where((s) => s.id == stationId).firstOrNull,
+  final _products = <String, List<Product>>{};
+  final _controllers = <String, StreamController<List<Product>>>{};
+
+  List<Station> get _allStations => _stations.values.toList();
+
+  List<Product> _listFor(String stationId) => _products.putIfAbsent(
+        stationId,
+        () => stationId == 'naqaa' ? [...demoProducts] : <Product>[],
       );
 
+  StreamController<List<Product>> _controllerFor(String stationId) =>
+      _controllers.putIfAbsent(
+        stationId,
+        () => StreamController<List<Product>>.broadcast(),
+      );
+
+  void _emit(String stationId) =>
+      _controllerFor(stationId).add(List.unmodifiable(_listFor(stationId)));
+
   @override
-  Stream<List<Product>> watchProducts(String stationId) =>
-      Stream.value(demoProducts);
+  Stream<List<Station>> watchAll() async* {
+    yield _allStations;
+    yield* _stationsController.stream;
+  }
+
+  @override
+  Stream<Station?> watchOne(String stationId) async* {
+    yield _stations[stationId];
+    yield* _stationsController.stream.map((_) => _stations[stationId]);
+  }
+
+  @override
+  Stream<List<Product>> watchProducts(String stationId) async* {
+    yield List.unmodifiable(_listFor(stationId));
+    yield* _controllerFor(stationId).stream;
+  }
 
   @override
   Stream<List<Review>> watchReviews(String stationId) =>
       Stream.value(demoReviews);
+
+  @override
+  Future<void> saveProduct(String stationId, Product product) async {
+    final list = _listFor(stationId);
+    if (product.id.isEmpty) {
+      final id = 'p${DateTime.now().microsecondsSinceEpoch}';
+      list.insert(0, Product.fromMap(id, product.toMap()));
+    } else {
+      final index = list.indexWhere((p) => p.id == product.id);
+      if (index == -1) {
+        list.insert(0, product);
+      } else {
+        list[index] = product;
+      }
+    }
+    _emit(stationId);
+  }
+
+  @override
+  Future<void> deleteProduct(String stationId, String productId) async {
+    _listFor(stationId).removeWhere((p) => p.id == productId);
+    _emit(stationId);
+  }
+
+  @override
+  Future<void> saveStation(Station station) async {
+    _stations[station.id] = station;
+    _stationsController.add(_allStations);
+  }
 }
 
 const demoProducts = <Product>[
@@ -124,7 +218,7 @@ const demoStations = <Station>[
     region: 'شمال عمّان',
     latitude: 32.0225,
     longitude: 35.8700,
-    rating: 4.8,
+    rating: 4.9,
     ratingCount: 312,
     deliveryFee: 0,
     minOrderGallons: 5,
@@ -132,6 +226,7 @@ const demoStations = <Station>[
     etaMinTo: 45,
     isOpen: true,
     isVerified: true,
+    ownerId: 'dev-user',
   ),
   Station(
     id: 'manzil',

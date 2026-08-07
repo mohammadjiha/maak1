@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../alerts/presentation/order_alerts_listener.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../../orders/presentation/my_orders_screen.dart';
@@ -41,15 +42,18 @@ class _CustomerShellState extends ConsumerState<CustomerShell> {
     final index = ref.watch(customerTabIndexProvider);
 
     return Scaffold(
-      body: IndexedStack(
-        index: index,
-        children: [
-          const CustomerHomeScreen(),
-          const MyOrdersScreen(),
-          const FavoritesScreen(),
-          const MessagesScreen(),
-          const ProfileScreen(),
-        ],
+      // يستمع لطلبات العميل لحظياً فينبّهه عند تغيّر حالة أي طلب.
+      body: CustomerAlertsListener(
+        child: IndexedStack(
+          index: index,
+          children: const [
+            CustomerHomeScreen(),
+            MyOrdersScreen(),
+            FavoritesScreen(),
+            MessagesScreen(),
+            ProfileScreen(),
+          ],
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,

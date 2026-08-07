@@ -46,9 +46,13 @@ final visibleStationsProvider = Provider<List<Station>>((ref) {
   final sort = ref.watch(stationSortProvider);
   final origin = ref.watch(userLocationProvider);
 
+  // نعرض فقط المحطات التي حدّد أصحابها موقعها على الخريطة، فلا تظهر محطة
+  // بلا موقع (0,0) في القائمة أو على الخريطة.
+  final located = stations.where((s) => s.hasLocation);
+
   final filtered = query.isEmpty
-      ? [...stations]
-      : stations
+      ? located.toList()
+      : located
           .where(
             (s) => s.name.contains(query) || s.region.contains(query),
           )
@@ -65,10 +69,40 @@ final visibleStationsProvider = Provider<List<Station>>((ref) {
   return filtered;
 });
 
-/// منتجات محطة بعينها، كما يضبطها صاحبها.
+/// نصف القطر (كم) الذي تُعتبر المحطة ضمنه "قريبة منك".
+final nearbyRadiusKmProvider = Provider<double>((ref) => 8.0);
+
+/// تقسيم المحطات الظاهرة إلى قريبة (ضمن نصف القطر) وأبعد.
+/// إن لم توجد أي محطة قريبة، تُعتبر أقرب ثلاث محطات هي "القريبة" احتياطياً،
+/// فلا يبقى العميل بلا محطات إذا كانت منطقته خالية.
+final partitionedStationsProvider =
+    Provider<({List<Station> nearby, List<Station> farther})>((ref) {
+  final list = ref.watch(visibleStationsProvider);
+  final origin = ref.watch(userLocationProvider);
+  final radius = ref.watch(nearbyRadiusKmProvider);
+
+  double dist(Station s) => s.distanceKmFrom(origin.lat, origin.lng);
+
+  final nearby = list.where((s) => dist(s) <= radius).toList();
+
+  if (nearby.isEmpty && list.isNotEmpty) {
+    final byDistance = [...list]..sort((a, b) => dist(a).compareTo(dist(b)));
+    final near = byDistance.take(3).toList();
+    final nearSet = near.toSet();
+    final far = list.where((s) => !nearSet.contains(s)).toList();
+    return (nearby: near, farther: far);
+  }
+
+  final farther = list.where((s) => dist(s) > radius).toList();
+  return (nearby: nearby, farther: farther);
+});
+
+/// منتجات محطة بعينها كما يراها العميل — المنشورة فقط (تُستثنى المسودات).
 final stationProductsProvider =
     StreamProvider.family<List<Product>, String>((ref, stationId) {
-  return ref.watch(stationRepositoryProvider).watchProducts(stationId);
+  return ref.watch(stationRepositoryProvider).watchProducts(stationId).map(
+        (products) => products.where((p) => p.published).toList(),
+      );
 });
 
 final stationReviewsProvider =

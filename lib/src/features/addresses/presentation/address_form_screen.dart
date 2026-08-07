@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../core/location/location_service.dart';
 import '../../../core/responsive/responsive.dart';
@@ -42,6 +44,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
   bool _locationLoading = false;
   String? _locationError;
   final _errors = <String, String?>{};
+  final _mapController = MapController();
 
   bool get _isEditing => widget.existing != null;
 
@@ -70,6 +73,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
     ]) {
       controller.dispose();
     }
+    _mapController.dispose();
     super.dispose();
   }
 
@@ -89,6 +93,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
         case LocationGranted(:final latitude, :final longitude):
           _latitude = latitude;
           _longitude = longitude;
+          _mapController.move(LatLng(latitude, longitude), 16);
         case LocationDenied(:final message):
           _locationError = message;
       }
@@ -162,6 +167,57 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
             hasLocation: _latitude != null && _longitude != null,
             errorText: _locationError,
             onTap: _useCurrentLocation,
+          ),
+          SizedBox(height: context.scale(12)),
+          // منتقي موقع البيت على الخريطة — وجهة التوصيل الدقيقة.
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              height: 180,
+              child: FlutterMap(
+                mapController: _mapController,
+                options: MapOptions(
+                  initialCenter: LatLng(
+                      _latitude ?? 31.9539, _longitude ?? 35.9106),
+                  initialZoom: 14,
+                  onTap: (_, point) => setState(() {
+                    _latitude = point.latitude;
+                    _longitude = point.longitude;
+                  }),
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate:
+                        'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+                    retinaMode: RetinaMode.isHighDensity(context),
+                    userAgentPackageName: 'com.maak.maak',
+                  ),
+                  if (_latitude != null && _longitude != null)
+                    MarkerLayer(markers: [
+                      Marker(
+                        point: LatLng(_latitude!, _longitude!),
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.topCenter,
+                        child: const Icon(Icons.location_on,
+                            color: AppColors.navy, size: 40),
+                      ),
+                    ]),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(height: context.scale(4)),
+          Text(
+            _latitude == null
+                ? 'اضغط على الخريطة لتحديد موقع بيتك بدقّة — يصل إليه السائق مباشرة.'
+                : 'تم تحديد موقع البيت بدقّة على الخريطة.',
+            style: TextStyle(
+              fontSize: 11,
+              color: _latitude == null
+                  ? Colors.orange.shade800
+                  : AppColors.textSecondary,
+            ),
           ),
           SizedBox(height: context.scale(20)),
           AuthTextField(

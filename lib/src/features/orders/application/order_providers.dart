@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../addresses/domain/address.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../profile/application/profile_providers.dart';
 import '../../stations/application/cart_providers.dart';
 import '../../stations/domain/station.dart';
 import '../data/order_repository.dart';
@@ -21,6 +22,12 @@ final myOrdersProvider = StreamProvider<List<Order>>((ref) {
   final uid = ref.watch(authStateProvider).value;
   if (uid == null) return Stream.value(const []);
   return ref.watch(orderRepositoryProvider).watchForCustomer(uid);
+});
+
+/// طلب واحد متابَع لحظياً — للتتبّع الحيّ عند العميل والسائق.
+final orderStreamProvider =
+    StreamProvider.family<Order?, String>((ref, orderId) {
+  return ref.watch(orderRepositoryProvider).watchOne(orderId);
 });
 
 final placeOrderProvider =
@@ -50,9 +57,12 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       final lines = ref.read(cartProvider(station.id));
       if (lines.isEmpty) throw Exception('السلة فارغة.');
 
+      final customerName = ref.read(currentProfileProvider).value?.fullName ?? '';
+
       final order = Order(
         id: '',
         customerId: uid,
+        customerName: customerName,
         stationId: station.id,
         stationName: station.name,
         items: [
@@ -95,6 +105,53 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
     state = result;
     return result.value;
   }
+}
+
+/// إجراءات تغيير حالة الطلب — يستخدمها صاحب المحطة والعميل.
+///
+/// انتقالات صاحب المحطة: قبول ← تجهيز، تحديد جاهز، إخراج للتوصيل (في الطريق)،
+/// تأكيد وصول المركبة. وانتقال العميل: تأكيد الاستلام (تم التوصيل).
+final orderActionsProvider =
+    AsyncNotifierProvider<OrderActionsController, void>(
+  OrderActionsController.new,
+);
+
+class OrderActionsController extends AsyncNotifier<void> {
+  @override
+  FutureOr<void> build() {}
+
+  Future<bool> _setStatus(String orderId, OrderStatus status) async {
+    state = const AsyncValue.loading();
+    final result = await AsyncValue.guard(() async {
+      await ref.read(orderRepositoryProvider).updateStatus(orderId, status);
+    });
+    state = result;
+    return !result.hasError;
+  }
+
+  /// صاحب المحطة يقبل الطلب فيصبح قيد التجهيز مباشرة.
+  Future<bool> acceptAndPrepare(String orderId) =>
+      _setStatus(orderId, OrderStatus.preparing);
+
+  /// صاحب المحطة يحدّد الطلب جاهزاً.
+  Future<bool> markReady(String orderId) =>
+      _setStatus(orderId, OrderStatus.ready);
+
+  /// صاحب المحطة يُخرج الطلب للتوصيل.
+  Future<bool> dispatch(String orderId) =>
+      _setStatus(orderId, OrderStatus.onTheWay);
+
+  /// وصول المركبة إلى موقع العميل (يُنبَّه العميل لتأكيد الاستلام).
+  Future<bool> markArrived(String orderId) =>
+      _setStatus(orderId, OrderStatus.arrived);
+
+  /// صاحب المحطة يلغي الطلب.
+  Future<bool> reject(String orderId) =>
+      _setStatus(orderId, OrderStatus.cancelled);
+
+  /// العميل يؤكّد استلام الطلب فيصبح تم التوصيل.
+  Future<bool> confirmDelivery(String orderId) =>
+      _setStatus(orderId, OrderStatus.delivered);
 }
 
 final updateOrderProvider =
