@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../application/wallet_providers.dart';
 import '../domain/wallet_account.dart';
+import 'wallet_amount_sheet.dart';
+import 'wallet_transactions_screen.dart';
 
 /// تنسيق المبلغ بفواصل الآلاف وخانتين عشريتين، متبوعاً برمز العملة.
 String _money(double value) {
@@ -319,26 +321,42 @@ class _OperationsGrid extends StatelessWidget {
       mainAxisSpacing: 12,
       crossAxisSpacing: 12,
       childAspectRatio: 2.2,
-      children: const [
+      children: [
         _OperationCard(
-            title: 'إضافة رصيد', icon: Icons.account_balance_wallet_outlined),
-        _OperationCard(title: 'سحب', icon: Icons.money_outlined),
-        _OperationCard(title: 'تحويل', icon: Icons.swap_horiz),
-        _OperationCard(title: 'سجل العمليات', icon: Icons.history),
+            title: 'إضافة رصيد',
+            icon: Icons.add_card,
+            onTap: () => showWalletAmountSheet(context, deposit: true)),
+        _OperationCard(
+            title: 'سحب',
+            icon: Icons.account_balance_outlined,
+            onTap: () => showWalletAmountSheet(context, deposit: false)),
+        _OperationCard(
+            title: 'تحويل',
+            icon: Icons.swap_horiz,
+            onTap: () => _comingSoon(context)),
+        _OperationCard(
+            title: 'سجل العمليات',
+            icon: Icons.history,
+            onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                      builder: (_) => const WalletTransactionsScreen()),
+                )),
       ],
     );
   }
 }
 
 class _OperationCard extends StatelessWidget {
-  const _OperationCard({required this.title, required this.icon});
+  const _OperationCard(
+      {required this.title, required this.icon, required this.onTap});
   final String title;
   final IconData icon;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () => _comingSoon(context),
+      onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         decoration: BoxDecoration(

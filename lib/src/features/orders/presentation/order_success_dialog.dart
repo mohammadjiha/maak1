@@ -29,11 +29,8 @@ class OrderSuccessDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // تنسيق رقم الطلب ليصبح مثلاً MW-20481 (استخدام جزء من الـ ID الحقيقي)
-    final shortId = order.id.length > 5
-        ? order.id.substring(order.id.length - 5).toUpperCase()
-        : order.id.toUpperCase();
-    final displayId = '#MW-$shortId';
+    // رقم الطلب الثابت الموحّد عبر كل الشاشات.
+    final displayId = order.displayNumber;
 
     return Container(
       decoration: const BoxDecoration(

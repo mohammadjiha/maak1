@@ -6,6 +6,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../payments/presentation/payment_methods_screen.dart';
+import '../../payments/presentation/payment_history_screen.dart';
 import '../application/profile_providers.dart';
 import '../domain/user_profile.dart';
 import 'edit_profile_screen.dart';
@@ -142,12 +144,18 @@ class ProfileScreen extends ConsumerWidget {
             _SettingsTile(
               title: 'طرق الدفع',
               icon: Icons.payments_outlined,
-              onTap: () {},
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                    builder: (_) => const PaymentMethodsScreen()),
+              ),
             ),
             _SettingsTile(
               title: 'سجل المدفوعات',
               icon: Icons.history,
-              onTap: () {},
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                    builder: (_) => const PaymentHistoryScreen()),
+              ),
             ),
           ],
         ),
@@ -343,7 +351,9 @@ class _SettingsTile extends StatelessWidget {
           color: AppColors.textPrimary,
         ),
       ),
-      trailing: trailing ?? const Icon(Icons.chevron_right, color: Colors.grey, size: 20),
+      // في RTL يشير سهم التنقّل لليسار (اتجاه الدخول).
+      trailing: trailing ??
+          const Icon(Icons.chevron_left, color: Colors.grey, size: 20),
     );
   }
 }

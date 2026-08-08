@@ -5,6 +5,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../chat/application/chat_providers.dart';
+import '../../chat/domain/chat_message.dart';
 import '../../reports/application/reports_providers.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
@@ -34,7 +36,7 @@ class OwnerOrderDetailsScreen extends ConsumerWidget {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        title: Text('تفاصيل الطلب #${_shortId(live.id)}',
+        title: Text('تفاصيل الطلب ${live.displayNumber}',
             style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 16,
@@ -47,6 +49,10 @@ class OwnerOrderDetailsScreen extends ConsumerWidget {
         children: [
           _StatusStepper(status: live.status),
           const SizedBox(height: 16),
+          if (live.statusHistory.isNotEmpty) ...[
+            _HistoryCard(events: live.statusHistory),
+            const SizedBox(height: 16),
+          ],
           _CustomerCard(order: live),
           const SizedBox(height: 16),
           _AddressCard(order: live),
@@ -65,9 +71,58 @@ class OwnerOrderDetailsScreen extends ConsumerWidget {
       bottomNavigationBar: _ActionBar(order: live),
     );
   }
+}
 
-  String _shortId(String id) =>
-      id.length <= 6 ? id : id.substring(id.length - 6);
+String _fmtDateTime(DateTime? d) {
+  if (d == null) return '—';
+  final l = d.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${l.year}/${two(l.month)}/${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
+}
+
+/// سجل حالة الطلب بالتوقيتات — للرجوع للتفاصيل عند أي مشكلة.
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({required this.events});
+  final List<OrderStatusEvent> events;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: _cardDeco(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _CardTitle('سجل حالة الطلب', icon: Icons.history),
+          const SizedBox(height: 12),
+          for (final e in events)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(_fmtDateTime(e.at),
+                      style: const TextStyle(
+                          color: Colors.grey, fontSize: 11)),
+                  Row(
+                    children: [
+                      Text(e.status.label,
+                          style: const TextStyle(
+                              color: AppColors.navy,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold)),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.check_circle,
+                          color: AppColors.primary, size: 14),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 // ــــــــــ شريط المراحل ــــــــــ
@@ -251,7 +306,15 @@ class _CustomerCard extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => ChatScreen(order: order),
+                      builder: (_) => ChatScreen(
+                        threadPath: orderThreadPath(order.id),
+                        title: order.customerName.isEmpty
+                            ? 'العميل'
+                            : order.customerName,
+                        role: ChatRole.owner,
+                        phone: order.addressPhone,
+                        trackingOrder: order,
+                      ),
                     ),
                   ),
                   icon: const Icon(Icons.chat_bubble_outline,

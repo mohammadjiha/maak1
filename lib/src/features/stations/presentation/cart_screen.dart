@@ -671,7 +671,8 @@ class _ConfirmBar extends ConsumerWidget {
                           ),
                         ),
                         SizedBox(width: 8),
-                        Icon(Icons.arrow_forward_ios, size: 16),
+                        // في RTL «للأمام» يشير لليسار.
+                        Icon(Icons.arrow_back_ios, size: 16),
                       ],
                     ),
             ),

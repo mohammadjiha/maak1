@@ -142,17 +142,28 @@ class Review {
     required this.rating,
     required this.comment,
     required this.createdAt,
+    this.authorId = '',
   });
 
   final String id;
+  final String authorId;
   final String authorName;
   final double rating;
   final String comment;
   final DateTime? createdAt;
 
+  Map<String, dynamic> toMap() => {
+        'authorId': authorId,
+        'authorName': authorName,
+        'rating': rating,
+        'comment': comment,
+        'createdAt': (createdAt ?? DateTime.now().toUtc()).toIso8601String(),
+      };
+
   factory Review.fromMap(String id, Map<String, dynamic> map) {
     return Review(
       id: id,
+      authorId: map['authorId'] as String? ?? '',
       authorName: map['authorName'] as String? ?? '',
       rating: (map['rating'] as num?)?.toDouble() ?? 0,
       comment: map['comment'] as String? ?? '',

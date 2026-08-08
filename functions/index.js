@@ -41,6 +41,30 @@ exports.onNewOrder = onDocumentCreated("orders/{orderId}", async (event) => {
   await sendToTokens(tokens, "طلب جديد", `لديك طلب جديد بقيمة ${total} د.أ`);
 });
 
+// تقييم جديد ← إعادة حساب متوسط تقييم المحطة وعدد التقييمات.
+exports.onReviewCreated = onDocumentCreated(
+    "stations/{stationId}/reviews/{reviewId}",
+    async (event) => {
+      const stationId = event.params.stationId;
+      const snap = await db
+          .collection("stations")
+          .doc(stationId)
+          .collection("reviews")
+          .get();
+      const count = snap.size;
+      if (count === 0) return;
+      let sum = 0;
+      snap.forEach((doc) => {
+        sum += Number(doc.data().rating || 0);
+      });
+      const rating = Math.round((sum / count) * 10) / 10;
+      await db
+          .collection("stations")
+          .doc(stationId)
+          .set({rating, ratingCount: count}, {merge: true});
+    },
+);
+
 // تغيّر حالة الطلب ← إشعار للعميل.
 exports.onOrderStatusChange = onDocumentUpdated(
     "orders/{orderId}",

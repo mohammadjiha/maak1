@@ -46,6 +46,26 @@ const kOrderStepLabels = [
   'تم التوصيل',
 ];
 
+/// حدث في سجل حالة الطلب: أي حالة وفي أي وقت — للرجوع للتفاصيل عند أي مشكلة.
+@immutable
+class OrderStatusEvent {
+  const OrderStatusEvent({required this.status, this.at});
+
+  final OrderStatus status;
+  final DateTime? at;
+
+  Map<String, dynamic> toMap() => {
+        'status': status.name,
+        'at': (at ?? DateTime.now().toUtc()).toIso8601String(),
+      };
+
+  factory OrderStatusEvent.fromMap(Map<String, dynamic> map) =>
+      OrderStatusEvent(
+        status: OrderStatus.fromId(map['status'] as String?),
+        at: DateTime.tryParse(map['at'] as String? ?? ''),
+      );
+}
+
 /// طريقة الدفع المختارة
 enum PaymentMethod {
   cash('الدفع نقداً عند الاستلام'),
@@ -104,11 +124,13 @@ class OrderItem {
 class Order {
   const Order({
     required this.id,
+    this.orderNumber = '',
     required this.customerId,
     this.customerName = '',
     required this.stationId,
     required this.stationName,
     required this.items,
+    this.statusHistory = const [],
     required this.deliveryFee,
     required this.status,
     required this.addressLabel,
@@ -119,6 +141,7 @@ class Order {
     this.floorNumber,
     this.discount = 0.0,
     this.note = '',
+    this.isTest = false,
     this.paymentMethod = PaymentMethod.cash,
     this.createdAt,
     this.driverName,
@@ -133,6 +156,9 @@ class Order {
   });
 
   final String id;
+
+  /// رقم طلب ثابت وواضح (مثل MW-482013) يُولّد وقت الإنشاء.
+  final String orderNumber;
   final String customerId;
 
   /// اسم العميل وقت الطلب، ليظهر لصاحب المحطة.
@@ -143,8 +169,16 @@ class Order {
   final String stationName;
 
   final List<OrderItem> items;
+
+  /// سجل انتقالات الحالة بتوقيتاتها — للرجوع لتاريخ الطلب عند أي مشكلة.
+  final List<OrderStatusEvent> statusHistory;
   final double deliveryFee;
   final OrderStatus status;
+
+  /// رقم للعرض: الرقم الثابت إن وُجد، وإلا مشتق من المعرّف.
+  String get displayNumber => orderNumber.isNotEmpty
+      ? orderNumber
+      : 'MW-${id.length > 5 ? id.substring(id.length - 5).toUpperCase() : id.toUpperCase()}';
 
   /// نسخة من العنوان وقت الطلب، لا إشارة إليه: تعديل العميل لعنوانه
   /// لاحقاً يجب ألا يغيّر وجهة طلب سابق.
@@ -157,6 +191,9 @@ class Order {
   final String? floorNumber;
   final double discount;
   final String note;
+
+  /// طلب تجريبي أنشأه العميل للتجربة (يديره بنفسه، ولا يخضع لقيود الطلب الحقيقي).
+  final bool isTest;
   final PaymentMethod paymentMethod;
   final DateTime? createdAt;
 
@@ -173,11 +210,13 @@ class Order {
 
   Order copyWith({
     String? id,
+    String? orderNumber,
     String? customerId,
     String? customerName,
     String? stationId,
     String? stationName,
     List<OrderItem>? items,
+    List<OrderStatusEvent>? statusHistory,
     double? deliveryFee,
     OrderStatus? status,
     String? addressLabel,
@@ -202,11 +241,13 @@ class Order {
   }) {
     return Order(
       id: id ?? this.id,
+      orderNumber: orderNumber ?? this.orderNumber,
       customerId: customerId ?? this.customerId,
       customerName: customerName ?? this.customerName,
       stationId: stationId ?? this.stationId,
       stationName: stationName ?? this.stationName,
       items: items ?? this.items,
+      statusHistory: statusHistory ?? this.statusHistory,
       deliveryFee: deliveryFee ?? this.deliveryFee,
       status: status ?? this.status,
       addressLabel: addressLabel ?? this.addressLabel,
@@ -240,11 +281,13 @@ class Order {
       items.fold<int>(0, (sum, item) => sum + item.quantity);
 
   Map<String, dynamic> toMap() => {
+        if (orderNumber.isNotEmpty) 'orderNumber': orderNumber,
         'customerId': customerId,
         if (customerName.isNotEmpty) 'customerName': customerName,
         'stationId': stationId,
         'stationName': stationName,
         'items': items.map((item) => item.toMap()).toList(),
+        'statusHistory': statusHistory.map((e) => e.toMap()).toList(),
         'deliveryFee': deliveryFee,
         'subtotal': subtotal,
         'total': total,
@@ -258,6 +301,7 @@ class Order {
           'floorNumber': floorNumber,
         'discount': discount,
         'note': note,
+        if (isTest) 'isTest': true,
         'paymentMethod': paymentMethod.name,
         'createdAt': (createdAt ?? DateTime.now().toUtc()).toIso8601String(),
         if (driverName != null) 'driverName': driverName,
@@ -275,14 +319,20 @@ class Order {
     final location = map['location'] as Map<String, dynamic>?;
     final rawItems = map['items'] as List<dynamic>? ?? const [];
 
+    final rawHistory = map['statusHistory'] as List<dynamic>? ?? const [];
+
     return Order(
       id: id,
+      orderNumber: map['orderNumber'] as String? ?? '',
       customerId: map['customerId'] as String? ?? '',
       customerName: map['customerName'] as String? ?? '',
       stationId: map['stationId'] as String? ?? '',
       stationName: map['stationName'] as String? ?? '',
       items: rawItems
           .map((item) => OrderItem.fromMap(item as Map<String, dynamic>))
+          .toList(),
+      statusHistory: rawHistory
+          .map((e) => OrderStatusEvent.fromMap(e as Map<String, dynamic>))
           .toList(),
       deliveryFee: (map['deliveryFee'] as num?)?.toDouble() ?? 0,
       status: OrderStatus.fromId(map['status'] as String?),
@@ -294,6 +344,7 @@ class Order {
       floorNumber: map['floorNumber'] as String?,
       discount: (map['discount'] as num?)?.toDouble() ?? 0.0,
       note: map['note'] as String? ?? '',
+      isTest: map['isTest'] as bool? ?? false,
       paymentMethod: PaymentMethod.fromId(map['paymentMethod'] as String?),
       createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
       driverName: map['driverName'] as String?,

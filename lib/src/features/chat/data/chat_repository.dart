@@ -4,11 +4,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../domain/chat_message.dart';
 
+/// [threadPath] هو مسار مجموعة الرسائل في Firestore، ويحدّد نوع المحادثة:
+/// - محادثة طلب:  orders/{orderId}/messages
+/// - محادثة محطة: stations/{stationId}/customerChats/{customerId}/messages
 abstract class ChatRepository {
-  /// رسائل طلب واحد، الأقدم أولاً — متابَعة لحظياً.
-  Stream<List<ChatMessage>> watch(String orderId);
-
-  Future<void> send(String orderId, ChatMessage message);
+  Stream<List<ChatMessage>> watch(String threadPath);
+  Future<void> send(String threadPath, ChatMessage message);
 }
 
 class FirestoreChatRepository implements ChatRepository {
@@ -16,13 +17,10 @@ class FirestoreChatRepository implements ChatRepository {
 
   final FirebaseFirestore _firestore;
 
-  CollectionReference<Map<String, dynamic>> _messages(String orderId) =>
-      _firestore.collection('orders').doc(orderId).collection('messages');
-
   @override
-  Stream<List<ChatMessage>> watch(String orderId) {
-    // ترتيب بحقل واحد (createdAt) لا يحتاج فهرساً مركّباً.
-    return _messages(orderId)
+  Stream<List<ChatMessage>> watch(String threadPath) {
+    return _firestore
+        .collection(threadPath)
         .orderBy('createdAt')
         .snapshots()
         .map(
@@ -33,35 +31,35 @@ class FirestoreChatRepository implements ChatRepository {
   }
 
   @override
-  Future<void> send(String orderId, ChatMessage message) async {
-    await _messages(orderId).add(message.toMap());
+  Future<void> send(String threadPath, ChatMessage message) async {
+    await _firestore.collection(threadPath).add(message.toMap());
   }
 }
 
 /// نسخة في الذاكرة لتشغيل الواجهة بدون Firebase.
 class DevChatRepository implements ChatRepository {
-  final _byOrder = <String, List<ChatMessage>>{};
+  final _byThread = <String, List<ChatMessage>>{};
   final _controllers = <String, StreamController<List<ChatMessage>>>{};
   var _nextId = 1;
 
-  StreamController<List<ChatMessage>> _controllerFor(String orderId) =>
+  StreamController<List<ChatMessage>> _controllerFor(String path) =>
       _controllers.putIfAbsent(
-        orderId,
+        path,
         () => StreamController<List<ChatMessage>>.broadcast(),
       );
 
-  List<ChatMessage> _listFor(String orderId) =>
-      _byOrder.putIfAbsent(orderId, () => <ChatMessage>[]);
+  List<ChatMessage> _listFor(String path) =>
+      _byThread.putIfAbsent(path, () => <ChatMessage>[]);
 
   @override
-  Stream<List<ChatMessage>> watch(String orderId) async* {
-    yield List.unmodifiable(_listFor(orderId));
-    yield* _controllerFor(orderId).stream;
+  Stream<List<ChatMessage>> watch(String threadPath) async* {
+    yield List.unmodifiable(_listFor(threadPath));
+    yield* _controllerFor(threadPath).stream;
   }
 
   @override
-  Future<void> send(String orderId, ChatMessage message) async {
-    final list = _listFor(orderId);
+  Future<void> send(String threadPath, ChatMessage message) async {
+    final list = _listFor(threadPath);
     list.add(ChatMessage(
       id: 'm${_nextId++}',
       senderId: message.senderId,
@@ -69,6 +67,6 @@ class DevChatRepository implements ChatRepository {
       text: message.text,
       createdAt: DateTime.now(),
     ));
-    _controllerFor(orderId).add(List.unmodifiable(list));
+    _controllerFor(threadPath).add(List.unmodifiable(list));
   }
 }

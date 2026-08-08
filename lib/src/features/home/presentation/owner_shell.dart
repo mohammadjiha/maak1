@@ -27,7 +27,8 @@ class OwnerShell extends ConsumerStatefulWidget {
 class _OwnerShellState extends ConsumerState<OwnerShell> {
 
   static const _tabs = [
-    (icon: Icons.home_outlined, active: Icons.home, label: 'الرئيسية'),
+    // «الرئيسية» هي لوحة التقارير والتحليلات، فأيقونتها تعبّر عن ذلك.
+    (icon: Icons.insights_outlined, active: Icons.insights, label: 'الرئيسية'),
     (icon: Icons.receipt_long_outlined, active: Icons.receipt_long, label: 'الطلبات'),
     (icon: Icons.water_drop_outlined, active: Icons.water_drop, label: 'المنتجات'),
     (icon: Icons.account_balance_wallet_outlined, active: Icons.account_balance_wallet, label: 'المحفظة'),

@@ -148,6 +148,23 @@ class WalletAccount {
   final Dues dues;
   final List<SavedPaymentMethod> paymentMethods;
 
+  WalletAccount copyWith({
+    double? balance,
+    double? pendingBalance,
+    double? lastTransactionAmount,
+  }) {
+    return WalletAccount(
+      publicId: publicId,
+      balance: balance ?? this.balance,
+      pendingBalance: pendingBalance ?? this.pendingBalance,
+      lastTransactionAmount:
+          lastTransactionAmount ?? this.lastTransactionAmount,
+      subscription: subscription,
+      dues: dues,
+      paymentMethods: paymentMethods,
+    );
+  }
+
   Map<String, dynamic> toMap() => {
         'publicId': publicId,
         'balance': balance,

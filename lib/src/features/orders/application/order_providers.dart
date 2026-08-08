@@ -7,6 +7,7 @@ import '../../addresses/domain/address.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../profile/application/profile_providers.dart';
 import '../../stations/application/cart_providers.dart';
+import '../../stations/application/station_providers.dart';
 import '../../stations/domain/station.dart';
 import '../data/order_repository.dart';
 import '../domain/order.dart';
@@ -29,6 +30,140 @@ final orderStreamProvider =
     StreamProvider.family<Order?, String>((ref, orderId) {
   return ref.watch(orderRepositoryProvider).watchOne(orderId);
 });
+
+/// ينشئ طلباً تجريبياً حقيقياً في Firebase باسم العميل الحالي على محطة موجودة،
+/// ليجرّب العميل التتبّع والمحادثة والتقييم دون الحاجة لطلب فعلي.
+final createTestOrderProvider =
+    AsyncNotifierProvider<CreateTestOrderController, void>(
+  CreateTestOrderController.new,
+);
+
+class CreateTestOrderController extends AsyncNotifier<void> {
+  Timer? _timer;
+
+  @override
+  FutureOr<void> build() {
+    ref.onDispose(() => _timer?.cancel());
+  }
+
+  Future<bool> create() async {
+    state = const AsyncValue.loading();
+    final result = await AsyncValue.guard(() async {
+      final uid = ref.read(authRepositoryProvider).currentUserId;
+      if (uid == null) throw Exception('انتهت الجلسة، سجّل الدخول من جديد.');
+
+      final stations = ref.read(stationsProvider).value ?? const <Station>[];
+      if (stations.isEmpty) {
+        throw Exception('لا توجد محطات متاحة لإنشاء طلب تجريبي.');
+      }
+      final station = stations.firstWhere(
+        (s) => s.hasLocation,
+        orElse: () => stations.first,
+      );
+
+      final profile = ref.read(currentProfileProvider).value;
+      // وجهة قريبة من المحطة (~1 كم) لتظهر الحركة بسرعة، لا بعيدة في عمّان.
+      final destLat = station.latitude + 0.009;
+      final destLng = station.longitude + 0.009;
+
+      final now = DateTime.now();
+      final orderNumber =
+          'MW-${now.millisecondsSinceEpoch.remainder(1000000)}';
+
+      final order = Order(
+        id: '',
+        orderNumber: orderNumber,
+        customerId: uid,
+        customerName: profile?.fullName ?? 'عميل',
+        stationId: station.id,
+        stationName: station.name,
+        items: const [
+          OrderItem(
+              productId: 'demo1',
+              name: 'جالون مياه 18 لتر',
+              price: 1.5,
+              quantity: 2),
+          OrderItem(
+              productId: 'demo2',
+              name: 'مياه 330 مل (كرتونة)',
+              price: 2.5,
+              quantity: 1),
+        ],
+        statusHistory: [
+          OrderStatusEvent(
+              status: OrderStatus.pending,
+              at: now.subtract(const Duration(minutes: 3))),
+          OrderStatusEvent(
+              status: OrderStatus.preparing,
+              at: now.subtract(const Duration(minutes: 2))),
+          OrderStatusEvent(
+              status: OrderStatus.ready,
+              at: now.subtract(const Duration(minutes: 1))),
+          OrderStatusEvent(status: OrderStatus.onTheWay, at: now),
+        ],
+        deliveryFee: station.deliveryFee,
+        // نبدأ الطلب "في الطريق" ليتحرّك السائق مباشرة.
+        status: OrderStatus.onTheWay,
+        addressLabel: 'المنزل (تجريبي)',
+        addressSummary: station.region.isEmpty ? 'قرب المحطة' : station.region,
+        addressPhone: profile?.phone ?? '',
+        latitude: destLat,
+        longitude: destLng,
+        note: 'طلب تجريبي للتجربة',
+        isTest: true,
+        paymentMethod: PaymentMethod.cash,
+        createdAt: now,
+        driverName: 'أحمد محمد',
+        driverPhone: '0791234567',
+        driverCarType: 'نيسان بيك أب - 12-3456',
+        driverRating: 4.9,
+        driverLat: station.latitude,
+        driverLng: station.longitude,
+        stationLat: station.latitude,
+        stationLng: station.longitude,
+      );
+
+      final orderId = await ref.read(orderRepositoryProvider).place(order);
+      _simulateMovement(
+        orderId: orderId,
+        fromLat: station.latitude,
+        fromLng: station.longitude,
+        toLat: destLat,
+        toLng: destLng,
+      );
+    });
+    state = result;
+    return !result.hasError;
+  }
+
+  /// يحرّك السائق تدريجياً من المحطة إلى الوجهة (يكتب موقعه في Firebase كل
+  /// ثانيتين)، ثم يعلن الوصول — فيراه العميل يتحرّك على الخريطة لحظياً.
+  void _simulateMovement({
+    required String orderId,
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+  }) {
+    _timer?.cancel();
+    const steps = 30;
+    var step = 0;
+    final repo = ref.read(orderRepositoryProvider);
+    _timer = Timer.periodic(const Duration(seconds: 2), (t) {
+      step++;
+      final f = step / steps;
+      repo.updateDriverLocation(
+        orderId,
+        fromLat + (toLat - fromLat) * f,
+        fromLng + (toLng - fromLng) * f,
+      );
+      if (step >= steps) {
+        t.cancel();
+        repo.updateStatus(orderId, OrderStatus.arrived);
+      }
+    });
+  }
+}
 
 final placeOrderProvider =
     AsyncNotifierProvider<PlaceOrderController, Order?>(
@@ -58,9 +193,13 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       if (lines.isEmpty) throw Exception('السلة فارغة.');
 
       final customerName = ref.read(currentProfileProvider).value?.fullName ?? '';
+      final now = DateTime.now();
+      final orderNumber =
+          'MW-${now.millisecondsSinceEpoch.remainder(1000000)}';
 
       final order = Order(
         id: '',
+        orderNumber: orderNumber,
         customerId: uid,
         customerName: customerName,
         stationId: station.id,
@@ -76,6 +215,8 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         ],
         deliveryFee: station.deliveryFee,
         status: OrderStatus.pending,
+        statusHistory: [OrderStatusEvent(status: OrderStatus.pending, at: now)],
+        createdAt: now,
         addressLabel: address.label,
         addressSummary: address.summary,
         addressPhone: address.phone,

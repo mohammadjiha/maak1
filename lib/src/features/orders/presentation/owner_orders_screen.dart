@@ -181,7 +181,7 @@ class _OrderCard extends ConsumerWidget {
                         color: AppColors.primaryDark,
                         fontWeight: FontWeight.bold,
                         fontSize: 14)),
-                Text('#${_shortId(order.id)}',
+                Text(order.displayNumber,
                     style:
                         const TextStyle(color: Colors.grey, fontSize: 11)),
               ],
@@ -196,9 +196,6 @@ class _OrderCard extends ConsumerWidget {
       ),
     );
   }
-
-  String _shortId(String id) =>
-      id.length <= 6 ? id : id.substring(id.length - 6);
 }
 
 class _AcceptRejectRow extends ConsumerWidget {

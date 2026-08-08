@@ -23,6 +23,9 @@ abstract class StationRepository {
 
   /// يحفظ/يحدّث بيانات المحطة التي تظهر للعميل — لصاحب المحطة.
   Future<void> saveStation(Station station);
+
+  /// يضيف تقييم عميل للمحطة (بعد الطلب/التوصيل).
+  Future<void> submitReview(String stationId, Review review);
 }
 
 class FirestoreStationRepository implements StationRepository {
@@ -100,6 +103,17 @@ class FirestoreStationRepository implements StationRepository {
         .doc(station.id)
         .set(station.toMap(), SetOptions(merge: true));
   }
+
+  @override
+  Future<void> submitReview(String stationId, Review review) async {
+    // نضيف التقييم فقط؛ متوسط تقييم المحطة يُعاد حسابه من الخادم
+    // (Cloud Function) لأن العميل لا يملك صلاحية الكتابة على وثيقة المحطة.
+    await _firestore
+        .collection('stations')
+        .doc(stationId)
+        .collection('reviews')
+        .add(review.toMap());
+  }
 }
 
 /// محطات قابلة للتعديل في الذاكرة لتشغيل الواجهة بدون Firebase.
@@ -111,8 +125,21 @@ class DevStationRepository implements StationRepository {
 
   final _products = <String, List<Product>>{};
   final _controllers = <String, StreamController<List<Product>>>{};
+  final _reviews = <String, List<Review>>{};
+  final _reviewControllers = <String, StreamController<List<Review>>>{};
 
   List<Station> get _allStations => _stations.values.toList();
+
+  List<Review> _reviewsFor(String stationId) => _reviews.putIfAbsent(
+        stationId,
+        () => stationId == 'naqaa' ? [...demoReviews] : <Review>[],
+      );
+
+  StreamController<List<Review>> _reviewControllerFor(String stationId) =>
+      _reviewControllers.putIfAbsent(
+        stationId,
+        () => StreamController<List<Review>>.broadcast(),
+      );
 
   List<Product> _listFor(String stationId) => _products.putIfAbsent(
         stationId,
@@ -147,8 +174,30 @@ class DevStationRepository implements StationRepository {
   }
 
   @override
-  Stream<List<Review>> watchReviews(String stationId) =>
-      Stream.value(demoReviews);
+  Stream<List<Review>> watchReviews(String stationId) async* {
+    yield List.unmodifiable(_reviewsFor(stationId));
+    yield* _reviewControllerFor(stationId).stream;
+  }
+
+  @override
+  Future<void> submitReview(String stationId, Review review) async {
+    final list = _reviewsFor(stationId);
+    list.insert(0, Review.fromMap('r${DateTime.now().microsecondsSinceEpoch}',
+        review.toMap()));
+    _reviewControllerFor(stationId).add(List.unmodifiable(list));
+
+    // إعادة حساب متوسط التقييم محلياً.
+    final count = list.length;
+    final avg = count == 0
+        ? 0.0
+        : list.fold<double>(0, (sum, r) => sum + r.rating) / count;
+    final station = _stations[stationId];
+    if (station != null) {
+      _stations[stationId] =
+          station.copyWith(rating: avg, ratingCount: count);
+      _stationsController.add(_allStations);
+    }
+  }
 
   @override
   Future<void> saveProduct(String stationId, Product product) async {

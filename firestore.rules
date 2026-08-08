@@ -5,9 +5,16 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // وثائق المشرفين: يقرأ كل مستخدم وثيقته للتحقق من صلاحيته. لا كتابة من التطبيق.
+    match /admins/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
     match /users/{userId} {
-      // كل مستخدم يقرأ ويكتب ملفه فقط.
-      allow read: if request.auth != null && request.auth.uid == userId;
+      // كل مستخدم يقرأ ملفه، والمشرف يقرأ الجميع.
+      allow read: if request.auth != null
+        && (request.auth.uid == userId || isAdmin());
 
       allow create: if request.auth != null
         && request.auth.uid == userId
@@ -23,6 +30,11 @@ service cloud.firestore {
 
       // عناوين التوصيل: يملكها صاحب الحساب وحده.
       match /addresses/{addressId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // طرق الدفع: يملكها صاحب الحساب وحده.
+      match /paymentMethods/{methodId} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
       }
     }
@@ -51,7 +63,7 @@ service cloud.firestore {
         && request.resource.data.ownerId == request.auth.uid;
 
       allow update: if request.auth != null
-        && resource.data.ownerId == request.auth.uid;
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
 
       allow delete: if false;
 
@@ -63,9 +75,26 @@ service cloud.firestore {
               .data.get('ownerId', '') == request.auth.uid;
       }
 
+      // التقييمات: يقرأها الجميع، ويضيفها أي عميل مسجّل باسمه وبتقييم 1..5.
+      // متوسط تقييم المحطة يُعاد حسابه من الخادم (Cloud Function).
       match /reviews/{reviewId} {
         allow read: if request.auth != null;
-        allow write: if false;
+        allow create: if request.auth != null
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.rating is number
+          && request.resource.data.rating >= 1
+          && request.resource.data.rating <= 5;
+        allow update, delete: if false;
+      }
+
+      // محادثة عامة بين العميل والمحطة (غير مرتبطة بطلب): طرفاها فقط.
+      match /customerChats/{customerId}/messages/{messageId} {
+        allow read: if request.auth != null
+          && (request.auth.uid == customerId || isStationOwner(stationId));
+        allow create: if request.auth != null
+          && (request.auth.uid == customerId || isStationOwner(stationId))
+          && request.resource.data.senderId == request.auth.uid;
+        allow update, delete: if false;
       }
     }
 
@@ -77,14 +106,19 @@ service cloud.firestore {
           resource.data.customerId == request.auth.uid
           || get(/databases/$(database)/documents/stations/$(resource.data.stationId))
               .data.get('ownerId', '') == request.auth.uid
+          || isAdmin()
         );
 
+      // إنشاء طلب حقيقي بحالة pending، أو طلب تجريبي يملكه العميل.
       allow create: if request.auth != null
         && request.resource.data.customerId == request.auth.uid
-        && request.resource.data.status == 'pending';
+        && (
+          request.resource.data.status == 'pending'
+          || request.resource.data.get('isTest', false) == true
+        );
 
-      // العميل: يلغي قبل التحضير، أو يؤكّد الاستلام بعد وصول المركبة.
-      // صاحب المحطة: يحدّث حالة الطلب خلال دورة حياته.
+      // العميل: يلغي قبل التحضير، أو يؤكّد الاستلام بعد الوصول، أو يدير طلبه
+      // التجريبي كاملاً. وصاحب المحطة: يحدّث حالة الطلب خلال دورة حياته.
       allow update: if request.auth != null
         && (
           (
@@ -94,6 +128,7 @@ service cloud.firestore {
                 && request.resource.data.status == 'cancelled')
               || (resource.data.status == 'arrived'
                 && request.resource.data.status == 'delivered')
+              || resource.data.get('isTest', false) == true
             )
           )
           || get(/databases/$(database)/documents/stations/$(resource.data.stationId))
@@ -118,28 +153,44 @@ service cloud.firestore {
     match /wallets/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
 
-      // يسمح للمالك بتفعيل محفظته لأول مرة بأرصدة صفرية فقط، فلا يستطيع
-      // منح نفسه رصيداً. أي تعديل لاحق (شحن/خصم) يتم من الخادم.
-      allow create: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.data.balance == 0
-        && request.resource.data.pendingBalance == 0;
+      // المالك ينشئ محفظته ويديرها (شحن/سحب) بنفسه — مناسب للتجربة.
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId;
+      allow delete: if false;
 
-      allow update, delete: if false;
+      // سجل عمليات المحفظة: يقرأه ويضيفه المالك.
+      match /transactions/{txId} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow create: if request.auth != null && request.auth.uid == userId;
+        allow update, delete: if false;
+      }
+    }
+
+    // هل الطالب مشرف عام؟ (وجود وثيقة admins/{uid}).
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // هل الطالب هو صاحب المحطة؟
+    function isStationOwner(stationId) {
+      return get(/databases/$(database)/documents/stations/$(stationId))
+          .data.get('ownerId', '') == request.auth.uid;
+    }
+
+    // طرفا الطلب: العميل صاحبه، أو صاحب المحطة الموجّه إليها.
+    // تُعرّف داخل كتلة المستندات ليكون المتغيّر database في نطاقها.
+    function isOrderParticipant(orderId) {
+      let order = get(/databases/$(database)/documents/orders/$(orderId)).data;
+      return order.customerId == request.auth.uid
+        || get(/databases/$(database)/documents/stations/$(order.stationId))
+            .data.get('ownerId', '') == request.auth.uid;
     }
 
     // أي مسار غير معرّف مرفوض افتراضياً.
     match /{document=**} {
       allow read, write: if false;
     }
-  }
-
-  // طرفا الطلب: العميل صاحبه، أو صاحب المحطة الموجّه إليها.
-  function isOrderParticipant(orderId) {
-    let order = get(/databases/$(database)/documents/orders/$(orderId)).data;
-    return order.customerId == request.auth.uid
-      || get(/databases/$(database)/documents/stations/$(order.stationId))
-          .data.get('ownerId', '') == request.auth.uid;
   }
 
   function isValidProfile(data) {

@@ -5,6 +5,7 @@ import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../alerts/presentation/alerts_bell_button.dart';
 import '../../stations/application/station_providers.dart';
+import '../../stations/presentation/rate_station_sheet.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 import 'order_details_screen.dart';
@@ -21,7 +22,14 @@ class MyOrdersScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('طلباتي'),
-        actions: const [AlertsBellButton()],
+        actions: [
+          IconButton(
+            tooltip: 'إنشاء طلب تجريبي',
+            icon: const Icon(Icons.science_outlined),
+            onPressed: () => _createTestOrder(context, ref),
+          ),
+          const AlertsBellButton(),
+        ],
       ),
       body: ordersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -61,6 +69,17 @@ class MyOrdersScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+
+  Future<void> _createTestOrder(BuildContext context, WidgetRef ref) async {
+    final ok = await ref.read(createTestOrderProvider.notifier).create();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+          content: Text(ok
+              ? 'تم إنشاء طلب تجريبي ✓'
+              : 'تعذّر إنشاء الطلب التجريبي')),
     );
   }
 }
@@ -175,6 +194,30 @@ class _OrderCard extends ConsumerWidget {
                       style: TextStyle(color: Colors.white)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.green.shade600,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+            // بعد التوصيل: يقدر العميل يقيّم المحطة.
+            if (order.status == OrderStatus.delivered) ...[
+              SizedBox(height: context.scale(10)),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => showRateStationSheet(
+                    context,
+                    stationId: order.stationId,
+                    stationName: order.stationName,
+                  ),
+                  icon: const Icon(Icons.star_border,
+                      size: 18, color: Colors.amber),
+                  label: const Text('قيّم المحطة',
+                      style: TextStyle(color: AppColors.textPrimary)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: Colors.amber.shade400),
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10)),

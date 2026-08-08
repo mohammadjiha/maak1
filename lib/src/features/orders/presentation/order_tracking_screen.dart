@@ -6,6 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../chat/application/chat_providers.dart';
+import '../../chat/domain/chat_message.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 import 'chat_screen.dart';
@@ -118,10 +120,6 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     }
     if (!arrived) _promptedForArrival = false;
 
-    final shortId = live.id.length > 5
-        ? live.id.substring(live.id.length - 5).toUpperCase()
-        : live.id.toUpperCase();
-
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(title: const Text('تتبع الطلب'), centerTitle: true),
@@ -209,7 +207,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('#MW-$shortId',
+                      Text(live.displayNumber,
                           style: const TextStyle(
                               fontWeight: FontWeight.bold,
                               color: AppColors.textPrimary)),
@@ -363,7 +361,14 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                 child: ElevatedButton.icon(
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                        builder: (_) => ChatScreen(order: live)),
+                      builder: (_) => ChatScreen(
+                        threadPath: orderThreadPath(live.id),
+                        title: 'محطة ${live.stationName}',
+                        role: ChatRole.customer,
+                        phone: live.driverPhone,
+                        trackingOrder: live,
+                      ),
+                    ),
                   ),
                   icon: const Icon(Icons.chat_bubble_outline,
                       color: AppColors.primaryDark),

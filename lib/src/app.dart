@@ -7,6 +7,7 @@ import 'core/notifications/push_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/account_type/presentation/account_type_screen.dart';
 import 'features/account_type/domain/account_type.dart';
+import 'features/admin/presentation/admin_web_gate.dart';
 import 'features/auth/application/auth_providers.dart';
 import 'features/home/presentation/customer_shell.dart';
 import 'features/home/presentation/owner_shell.dart';
@@ -70,6 +71,9 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
       }
     });
 
+    // الويب = لوحة المشرف فقط (لا عميل ولا صاحب محطة ولا تعريف).
+    if (kIsWeb) return const AdminWebGate();
+
     if (!_splashDone) return const SplashScreen();
 
     if (!ref.watch(onboardingSeenProvider)) {
@@ -83,20 +87,22 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
           error: (error, stack) => const AccountTypeScreen(),
           data: (userId) {
             if (userId == null) return const AccountTypeScreen();
-
-            // بعد المصادقة: أكمل البيانات إن لم يوجد ملف في Firestore.
-            // فشل القراءة ليس دليلاً على غياب الملف، فلا نطلب إدخال البيانات
-            // من جديد بل نعرض خطأً قابلاً لإعادة المحاولة.
-            return ref.watch(currentProfileProvider).when(
-                  loading: () => const SplashScreen(),
-                  error: (error, stack) => _ProfileLoadError(error: error),
-                  data: (profile) => profile == null
-                      ? const ProfileCompletionScreen()
-                      : profile.accountType == AccountType.stationOwner
-                          ? const OwnerShell()
-                          : const CustomerShell(),
-                );
+            // الجوال: عميل/صاحب محطة فقط (الأدمن على الويب).
+            return _profileFlow();
           },
+        );
+  }
+
+  /// تدفّق الحساب العادي: إكمال الملف ← لوحة صاحب المحطة أو العميل.
+  Widget _profileFlow() {
+    return ref.watch(currentProfileProvider).when(
+          loading: () => const SplashScreen(),
+          error: (error, stack) => _ProfileLoadError(error: error),
+          data: (profile) => profile == null
+              ? const ProfileCompletionScreen()
+              : profile.accountType == AccountType.stationOwner
+                  ? const OwnerShell()
+                  : const CustomerShell(),
         );
   }
 }

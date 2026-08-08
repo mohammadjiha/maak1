@@ -7,12 +7,26 @@ import '../../auth/application/auth_providers.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
 import '../domain/order.dart';
+import 'order_tracking_screen.dart';
 
-/// محادثة طلب حقيقية بين العميل وصاحب المحطة، مربوطة بـ Firestore.
+/// محادثة مربوطة بـ Firestore. تخدم نوعين:
+/// - محادثة طلب: يُمرَّر [trackingOrder] فيظهر زر «تتبّع الطلب».
+/// - محادثة محطة عامة: بلا طلب.
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, required this.order});
+  const ChatScreen({
+    super.key,
+    required this.threadPath,
+    required this.title,
+    required this.role,
+    this.phone,
+    this.trackingOrder,
+  });
 
-  final Order order;
+  final String threadPath;
+  final String title;
+  final ChatRole role;
+  final String? phone;
+  final Order? trackingOrder;
 
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
@@ -29,21 +43,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     super.dispose();
   }
 
-  Order get order => widget.order;
-
-  /// دور المستخدم الحالي في هذه المحادثة.
-  ChatRole get _myRole {
-    final uid = ref.read(authStateProvider).value;
-    return uid == order.customerId ? ChatRole.customer : ChatRole.owner;
-  }
-
   Future<void> _send() async {
     final text = _controller.text;
     if (text.trim().isEmpty) return;
     _controller.clear();
     await ref.read(sendMessageProvider.notifier).send(
-          orderId: order.id,
-          role: _myRole,
+          threadPath: widget.threadPath,
+          role: widget.role,
           text: text,
         );
     _scrollToBottom();
@@ -64,17 +70,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final uid = ref.watch(authStateProvider).value;
-    final messagesAsync = ref.watch(orderMessagesProvider(order.id));
-    final shortId = order.id.length > 5
-        ? order.id.substring(order.id.length - 5).toUpperCase()
-        : order.id.toUpperCase();
-
-    // من يظهر اسمه في العنوان يعتمد على الطرف المقابل.
-    final title = _myRole == ChatRole.customer
-        ? 'محطة ${order.stationName}'
-        : (order.customerName.isEmpty ? 'العميل' : order.customerName);
-    final phone =
-        _myRole == ChatRole.customer ? order.driverPhone : order.addressPhone;
+    final messagesAsync = ref.watch(chatMessagesProvider(widget.threadPath));
+    final order = widget.trackingOrder;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -86,22 +83,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title,
+            Text(widget.title,
                 style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
                     color: AppColors.navy)),
-            Text('طلب #MW-$shortId',
+            Text(order != null ? 'طلب ${order.displayNumber}' : 'محادثة مباشرة',
                 style: const TextStyle(
                     color: AppColors.textSecondary, fontSize: 11)),
           ],
         ),
         actions: [
-          if (phone != null && phone.isNotEmpty)
+          if (order != null)
+            IconButton(
+              tooltip: 'تتبّع الطلب',
+              icon: const Icon(Icons.location_on, color: AppColors.primary),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                    builder: (_) => OrderTrackingScreen(order: order)),
+              ),
+            ),
+          if (widget.phone != null && widget.phone!.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.call, color: AppColors.primary),
               onPressed: () async {
-                final uri = Uri(scheme: 'tel', path: phone);
+                final uri = Uri(scheme: 'tel', path: widget.phone);
                 if (await canLaunchUrl(uri)) await launchUrl(uri);
               },
             ),
@@ -109,6 +115,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
       body: Column(
         children: [
+          // شريط تتبّع مختصر داخل محادثة الطلب.
+          if (order != null) _TrackingBar(order: order),
           Expanded(
             child: messagesAsync.when(
               loading: () =>
@@ -127,8 +135,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   itemCount: messages.length,
                   itemBuilder: (_, i) {
                     final m = messages[i];
-                    final mine = m.senderId == uid;
-                    return _Bubble(message: m, mine: mine);
+                    return _Bubble(message: m, mine: m.senderId == uid);
                   },
                 );
               },
@@ -192,12 +199,57 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     color: AppColors.navy,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.send, color: Colors.white, size: 20),
+                  // في RTL أيقونة الإرسال تشير لليسار (اتجاه الإرسال).
+                  child: Transform.flip(
+                    flipX: true,
+                    child:
+                        const Icon(Icons.send, color: Colors.white, size: 20),
+                  ),
                 ),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// شريط حالة الطلب داخل محادثة الطلب + اختصار للتتبّع.
+class _TrackingBar extends StatelessWidget {
+  const _TrackingBar({required this.order});
+  final Order order;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.primary.withValues(alpha: 0.08),
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => OrderTrackingScreen(order: order)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              const Icon(Icons.location_on,
+                  size: 18, color: AppColors.primaryDark),
+              const SizedBox(width: 6),
+              const Text('تتبّع الطلب',
+                  style: TextStyle(
+                      color: AppColors.primaryDark,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12)),
+              const Spacer(),
+              Text('الحالة: ${order.status.label}',
+                  style: const TextStyle(
+                      color: AppColors.navy, fontSize: 12)),
+              const SizedBox(width: 6),
+              const Icon(Icons.chevron_left,
+                  size: 18, color: AppColors.primaryDark),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -227,7 +279,8 @@ class _Bubble extends StatelessWidget {
             padding:
                 const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: mine ? AppColors.navy : AppColors.border.withValues(alpha: 0.5),
+              color:
+                  mine ? AppColors.navy : AppColors.border.withValues(alpha: 0.5),
               borderRadius: BorderRadius.only(
                 topLeft: const Radius.circular(16),
                 topRight: const Radius.circular(16),

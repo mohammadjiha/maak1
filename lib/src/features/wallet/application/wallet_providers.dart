@@ -8,6 +8,7 @@ import '../../onboarding/application/onboarding_providers.dart';
 import '../data/wallet_local_cache.dart';
 import '../data/wallet_repository.dart';
 import '../domain/wallet_account.dart';
+import '../domain/wallet_transaction.dart';
 
 /// ينشئ للمستخدم الحالي وثيقة محفظة ابتدائية بأرصدة صفرية في Firestore،
 /// فتتحوّل الشاشة من "لا توجد محفظة" إلى عرض المحفظة. الرصيد يبقى تحت إدارة
@@ -47,6 +48,46 @@ class CreateWalletController extends AsyncNotifier<void> {
     state = result;
     return !result.hasError;
   }
+}
+
+/// سجل عمليات محفظة المستخدم الحالي، متابَع لحظياً.
+final walletTransactionsProvider =
+    StreamProvider<List<WalletTransaction>>((ref) {
+  final uid = ref.watch(authStateProvider).value;
+  if (uid == null) return Stream.value(const []);
+  return ref.watch(walletRepositoryProvider).watchTransactions(uid);
+});
+
+/// عمليات المحفظة: إيداع وسحب.
+final walletActionsProvider =
+    AsyncNotifierProvider<WalletActionsController, void>(
+  WalletActionsController.new,
+);
+
+class WalletActionsController extends AsyncNotifier<void> {
+  @override
+  FutureOr<void> build() {}
+
+  Future<bool> _apply(TxType type, double amount, String note) async {
+    if (amount <= 0) return false;
+    state = const AsyncValue.loading();
+    final result = await AsyncValue.guard(() async {
+      final uid = ref.read(authStateProvider).value;
+      if (uid == null) throw Exception('انتهت الجلسة، سجّل الدخول من جديد.');
+      await ref.read(walletRepositoryProvider).applyTransaction(
+            uid,
+            WalletTransaction(id: '', type: type, amount: amount, note: note),
+          );
+    });
+    state = result;
+    return !result.hasError;
+  }
+
+  Future<bool> deposit(double amount, {String note = ''}) =>
+      _apply(TxType.deposit, amount, note);
+
+  Future<bool> withdraw(double amount, {String note = ''}) =>
+      _apply(TxType.withdraw, amount, note);
 }
 
 final walletRepositoryProvider = Provider<WalletRepository>((ref) {

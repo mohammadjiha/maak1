@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ماءك — لوحة تحكم المسؤول</title>
+<style>
+  :root{
+    --navy:#0f2540; --primary:#1e88e5; --bg:#f4f6fa; --surface:#fff;
+    --text:#1a2b45; --muted:#7a8aa0; --green:#2e9e5b; --red:#e53935;
+    --amber:#f4a621; --border:#e4e9f0;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;font-family:"Segoe UI",Tahoma,Arial,sans-serif}
+  body{background:var(--bg);color:var(--text)}
+  button{cursor:pointer;font-family:inherit}
+  .hidden{display:none!important}
+
+  /* تسجيل الدخول */
+  #login{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--navy)}
+  .card{background:#fff;border-radius:20px;padding:34px;width:380px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+  .logo{width:60px;height:60px;border-radius:50%;background:var(--primary);display:flex;align-items:center;justify-content:center;margin:0 auto 16px;font-size:28px}
+  .card h1{text-align:center;font-size:20px;color:var(--navy)}
+  .card p.sub{text-align:center;color:var(--muted);font-size:13px;margin-top:4px;margin-bottom:22px}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:13px;margin-bottom:6px;color:var(--muted)}
+  .field input{width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:10px;font-size:14px}
+  .field input:focus{outline:none;border-color:var(--primary)}
+  .btn{width:100%;padding:13px;border:none;border-radius:10px;background:var(--primary);color:#fff;font-size:15px;font-weight:700}
+  .btn:disabled{opacity:.6}
+  .err{color:var(--red);font-size:13px;text-align:center;margin-top:12px}
+
+  /* الهيكل */
+  #app{display:flex;min-height:100vh}
+  .sidebar{width:250px;background:var(--navy);color:#fff;display:flex;flex-direction:column;flex-shrink:0}
+  .sidebar .brand{text-align:center;padding:26px 0 6px;font-size:22px;font-weight:bold}
+  .sidebar .brand small{display:block;color:rgba(255,255,255,.5);font-size:12px;font-weight:normal;margin-top:4px}
+  .nav{margin-top:20px;flex:1}
+  .nav a{display:flex;align-items:center;gap:10px;padding:14px 22px;color:rgba(255,255,255,.7);text-decoration:none;font-size:14px;border-right:3px solid transparent}
+  .nav a.active{background:rgba(255,255,255,.08);color:#fff;border-right-color:var(--primary);font-weight:bold}
+  .nav a:hover{background:rgba(255,255,255,.05)}
+  .logout{padding:16px 22px;border-top:1px solid rgba(255,255,255,.15)}
+  .logout button{background:none;border:none;color:#ff7a7a;font-size:14px;display:flex;gap:8px;align-items:center}
+  .main{flex:1;padding:26px 30px;overflow:auto}
+  .main h2{font-size:20px;margin-bottom:20px}
+
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:26px}
+  .kpi{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px}
+  .kpi .v{font-size:26px;font-weight:800}
+  .kpi .l{color:var(--muted);font-size:13px;margin-top:4px}
+  .kpi .ic{float:left;width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:20px}
+
+  .panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:22px}
+  .panel h3{font-size:16px;margin-bottom:14px}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:right;padding:12px 10px;font-size:14px;border-bottom:1px solid var(--border)}
+  th{color:var(--muted);font-weight:600;font-size:13px}
+  tr:last-child td{border-bottom:none}
+  .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600}
+  .b-green{background:#e3f6ea;color:var(--green)}
+  .b-amber{background:#fdf1dd;color:#b9781a}
+  .b-red{background:#fde4e3;color:var(--red)}
+  .b-gray{background:#eef1f5;color:var(--muted)}
+  .act{padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:#fff;font-size:13px;margin-left:6px}
+  .act.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .act.danger{color:var(--red);border-color:var(--red)}
+  .act.danger.on{background:var(--red);color:#fff}
+  .filters{margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap}
+  .chip{padding:7px 16px;border-radius:20px;border:1px solid var(--border);background:#fff;font-size:13px}
+  .chip.active{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .loading{text-align:center;padding:40px;color:var(--muted)}
+  @media(max-width:800px){.sidebar{display:none}.main{padding:16px}}
+</style>
+</head>
+<body>
+
+<!-- شاشة الدخول -->
+<div id="login">
+  <div class="card">
+    <div class="logo">💧</div>
+    <h1>لوحة تحكم المسؤول</h1>
+    <p class="sub">ماءك — إدارة المنصّة</p>
+    <div class="field">
+      <label>البريد الإلكتروني</label>
+      <input id="email" type="email" dir="ltr" placeholder="admin@maak.app" autocomplete="username">
+    </div>
+    <div class="field">
+      <label>كلمة المرور</label>
+      <input id="password" type="password" dir="ltr" placeholder="••••••••" autocomplete="current-password">
+    </div>
+    <button class="btn" id="loginBtn">تسجيل الدخول</button>
+    <div class="err hidden" id="loginErr"></div>
+  </div>
+</div>
+
+<!-- التطبيق -->
+<div id="app" class="hidden">
+  <aside class="sidebar">
+    <div class="brand">ماءك<small>لوحة تحكم المسؤول</small></div>
+    <nav class="nav">
+      <a data-sec="dash" class="active">📊 لوحة القيادة</a>
+      <a data-sec="stations">💧 المحطات</a>
+      <a data-sec="orders">🧾 الطلبات</a>
+    </nav>
+    <div class="logout"><button id="logoutBtn">🚪 تسجيل الخروج</button></div>
+  </aside>
+  <main class="main">
+    <div id="sec-dash"></div>
+    <div id="sec-stations" class="hidden"></div>
+    <div id="sec-orders" class="hidden"></div>
+  </main>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyApZcNdlRU2acEOOIySfx-vyn6y-J4L9uA",
+  authDomain: "maak-app-4f605.firebaseapp.com",
+  projectId: "maak-app-4f605",
+  storageBucket: "maak-app-4f605.firebasestorage.app",
+  messagingSenderId: "84763629903",
+  appId: "1:84763629903:web:2e9d29630a41d2b88d4d3a",
+  measurementId: "G-2VG8C9MB8K"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+const COMMISSION = 0.10;
+const $ = id => document.getElementById(id);
+const money = n => (Number(n)||0).toLocaleString('ar-JO',{maximumFractionDigits:1}) + ' د.أ';
+
+let STATIONS = [], ORDERS = [], USERS = {}, stationFilter = 'all';
+
+// ---------- تسجيل الدخول ----------
+$('loginBtn').onclick = doLogin;
+$('password').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
+
+async function doLogin(){
+  const btn = $('loginBtn'); const err = $('loginErr');
+  err.classList.add('hidden');
+  btn.disabled = true; btn.textContent = 'جارٍ الدخول…';
+  try{
+    await auth.signInWithEmailAndPassword($('email').value.trim(), $('password').value);
+  }catch(e){
+    err.textContent = 'تعذّر الدخول: تحقّق من البريد وكلمة المرور.';
+    err.classList.remove('hidden');
+  }finally{
+    btn.disabled = false; btn.textContent = 'تسجيل الدخول';
+  }
+}
+$('logoutBtn').onclick = () => auth.signOut();
+
+// ---------- حالة المصادقة ----------
+auth.onAuthStateChanged(async user => {
+  if(!user){ show('login'); return; }
+  // فحص الصلاحية
+  const adminDoc = await db.collection('admins').doc(user.uid).get();
+  if(!adminDoc.exists){
+    await auth.signOut();
+    const err = $('loginErr');
+    err.textContent = 'هذا الحساب ليس مشرفاً.';
+    err.classList.remove('hidden');
+    return;
+  }
+  show('app');
+  startListeners();
+});
+
+function show(which){
+  $('login').classList.toggle('hidden', which!=='login');
+  $('app').classList.toggle('hidden', which!=='app');
+}
+
+// ---------- المستمعون اللحظيون ----------
+function startListeners(){
+  db.collection('stations').onSnapshot(s => {
+    STATIONS = s.docs.map(d => ({id:d.id, ...d.data()}));
+    render();
+  });
+  db.collection('orders').orderBy('createdAt','desc').limit(300).onSnapshot(s => {
+    ORDERS = s.docs.map(d => ({id:d.id, ...d.data()}));
+    render();
+  }, () => {
+    // لو لا يوجد فهرس/حقل createdAt، اجلب بلا ترتيب
+    db.collection('orders').limit(300).onSnapshot(s2 => {
+      ORDERS = s2.docs.map(d => ({id:d.id, ...d.data()})); render();
+    });
+  });
+  db.collection('users').get().then(s => {
+    s.docs.forEach(d => USERS[d.id] = d.data());
+    render();
+  });
+}
+
+// ---------- التنقّل ----------
+document.querySelectorAll('.nav a').forEach(a => a.onclick = () => {
+  document.querySelectorAll('.nav a').forEach(x => x.classList.remove('active'));
+  a.classList.add('active');
+  ['dash','stations','orders'].forEach(s =>
+    $('sec-'+s).classList.toggle('hidden', s!==a.dataset.sec));
+});
+
+// ---------- حسابات مساعدة ----------
+const ordersOf = id => ORDERS.filter(o => o.stationId === id);
+const isDelivered = o => o.status === 'delivered';
+const commissionOf = orders => orders.filter(isDelivered).reduce((s,o)=>s+(Number(o.total)||0),0)*COMMISSION;
+function stationState(s){
+  if(s.blocked) return {t:'محظورة', c:'b-red'};
+  if(s.isVerified) return {t:'موثّقة', c:'b-green'};
+  return {t:'قيد المراجعة', c:'b-amber'};
+}
+const AR_STATUS = {pending:'بانتظار',preparing:'قيد التجهيز',ready:'جاهز',onTheWay:'في الطريق',arrived:'وصل',delivered:'تم التوصيل',cancelled:'ملغى'};
+
+// ---------- الرسم ----------
+function render(){
+  renderDash(); renderStations(); renderOrders();
+}
+
+function renderDash(){
+  const verified = STATIONS.filter(s=>s.isVerified).length;
+  const pending = STATIONS.filter(s=>!s.isVerified).length;
+  const blocked = STATIONS.filter(s=>s.blocked).length;
+  const today = new Date(); today.setHours(0,0,0,0);
+  let ordersToday=0, volume=0, comm=0, done=0, prog=0, canc=0;
+  ORDERS.forEach(o=>{
+    const t = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate() : null;
+    if(t && t>=today) ordersToday++;
+    if(o.status==='delivered'){done++;volume+=Number(o.total)||0;comm+=(Number(o.total)||0)*COMMISSION;}
+    else if(o.status==='cancelled'){canc++;}
+    else {prog++;volume+=Number(o.total)||0;}
+  });
+  const kpi=(v,l,ic,bg)=>`<div class="kpi"><div class="ic" style="background:${bg}22;color:${bg}">${ic}</div><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  $('sec-dash').innerHTML = `
+    <h2>لوحة القيادة</h2>
+    <div class="kpis">
+      ${kpi(STATIONS.length,'إجمالي المحطات','💧','#1e88e5')}
+      ${kpi(verified,'محطات موثّقة','✔️','#2e9e5b')}
+      ${kpi(pending,'قيد المراجعة','⏳','#f4a621')}
+      ${kpi(Object.keys(USERS).length||'—','العملاء','👥','#7b57e0')}
+      ${kpi(ordersToday,'طلبات اليوم','🧾','#1e88e5')}
+      ${kpi(money(volume),'حجم التداول','💰','#2e9e5b')}
+      ${kpi(money(comm),'عمولات المنصّة','🏦','#0f2540')}
+      ${kpi(blocked,'محطات محظورة','⛔','#e53935')}
+    </div>
+    <div class="panel">
+      <h3>توزيع حالات الطلبات</h3>
+      ${bar('تم التوصيل',done,'#2e9e5b')}
+      ${bar('قيد التنفيذ',prog,'#f4a621')}
+      ${bar('ملغاة',canc,'#e53935')}
+    </div>`;
+}
+function bar(label,val,color){
+  const total = ORDERS.length||1;
+  const pct = Math.round(val/total*100);
+  return `<div style="margin-bottom:12px">
+    <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
+      <span>${label}</span><span>${val} (${pct}%)</span></div>
+    <div style="background:#eef1f5;border-radius:6px;height:10px">
+      <div style="width:${pct}%;height:100%;background:${color};border-radius:6px"></div></div></div>`;
+}
+
+function renderStations(){
+  const verified = STATIONS.filter(s=>s.isVerified).length;
+  const pending = STATIONS.filter(s=>!s.isVerified).length;
+  const totalComm = STATIONS.reduce((s,st)=>s+commissionOf(ordersOf(st.id)),0);
+  const kpi=(v,l)=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+
+  let list = STATIONS.slice();
+  if(stationFilter==='verified') list=list.filter(s=>s.isVerified && !s.blocked);
+  else if(stationFilter==='pending') list=list.filter(s=>!s.isVerified);
+  else if(stationFilter==='blocked') list=list.filter(s=>s.blocked);
+
+  const rows = list.map(s=>{
+    const os = ordersOf(s.id); const st = stationState(s);
+    return `<tr>
+      <td><b>${s.name||'—'}</b></td>
+      <td>${s.city||'—'}</td>
+      <td><span class="badge ${st.c}">${st.t}</span></td>
+      <td>${os.length}</td>
+      <td>⭐ ${(s.rating||0).toFixed(1)}</td>
+      <td>${money(commissionOf(os))}</td>
+      <td style="white-space:nowrap">
+        <button class="act ${s.isVerified?'on':''}" onclick="setVerified('${s.id}',${!s.isVerified})">${s.isVerified?'موثّقة':'توثيق'}</button>
+        <button class="act ${s.isOpen?'on':''}" onclick="setActive('${s.id}',${!s.isOpen})">${s.isOpen?'مفعّل':'تفعيل'}</button>
+        <button class="act danger ${s.blocked?'on':''}" onclick="setBlocked('${s.id}',${!s.blocked})">${s.blocked?'محظورة':'حظر'}</button>
+      </td></tr>`;
+  }).join('');
+
+  $('sec-stations').innerHTML = `
+    <h2>إدارة المحطات</h2>
+    <div class="kpis">
+      ${kpi(STATIONS.length,'إجمالي المحطات')}
+      ${kpi(verified,'موثّقة')}
+      ${kpi(pending,'قيد المراجعة')}
+      ${kpi(money(totalComm),'إجمالي العمولات')}
+    </div>
+    <div class="filters">
+      ${chip('all','الكل')}${chip('verified','موثّقة')}${chip('pending','قيد المراجعة')}${chip('blocked','محظورة')}
+    </div>
+    <div class="panel">
+      <table><thead><tr>
+        <th>المحطة</th><th>المدينة</th><th>الحالة</th><th>الطلبات</th><th>التقييم</th><th>العمولة</th><th>إجراءات</th>
+      </tr></thead><tbody>${rows||'<tr><td colspan=7 class=loading>لا توجد محطات</td></tr>'}</tbody></table>
+    </div>`;
+}
+function chip(v,label){return `<button class="chip ${stationFilter===v?'active':''}" onclick="setFilter('${v}')">${label}</button>`;}
+window.setFilter = v => { stationFilter=v; renderStations(); };
+
+function renderOrders(){
+  const rows = ORDERS.slice(0,100).map(o=>{
+    const st = STATIONS.find(s=>s.id===o.stationId);
+    const t = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate().toLocaleString('ar-JO') : '—';
+    const cls = o.status==='delivered'?'b-green':o.status==='cancelled'?'b-red':'b-amber';
+    return `<tr>
+      <td>#${o.orderNumber||o.id.slice(0,6)}</td>
+      <td>${st?st.name:'—'}</td>
+      <td>${o.customerName||'—'}</td>
+      <td><span class="badge ${cls}">${AR_STATUS[o.status]||o.status||'—'}</span></td>
+      <td>${money(o.total)}</td>
+      <td style="color:var(--muted);font-size:13px">${t}</td>
+    </tr>`;
+  }).join('');
+  $('sec-orders').innerHTML = `
+    <h2>الطلبات</h2>
+    <div class="panel">
+      <table><thead><tr>
+        <th>الرقم</th><th>المحطة</th><th>العميل</th><th>الحالة</th><th>القيمة</th><th>التاريخ</th>
+      </tr></thead><tbody>${rows||'<tr><td colspan=6 class=loading>لا توجد طلبات</td></tr>'}</tbody></table>
+    </div>`;
+}
+
+// ---------- إجراءات (تكتب في Firestore) ----------
+window.setVerified = (id,v) => db.collection('stations').doc(id).set({isVerified:v},{merge:true});
+window.setActive   = (id,v) => db.collection('stations').doc(id).set({isOpen:v},{merge:true});
+window.setBlocked  = (id,v) => db.collection('stations').doc(id).set(v?{blocked:true,isOpen:false}:{blocked:false},{merge:true});
+</script>
+</body>
+</html>

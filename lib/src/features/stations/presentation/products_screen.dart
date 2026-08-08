@@ -134,10 +134,10 @@ class _IncompleteBanner extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              Icon(Icons.chevron_left, color: Colors.orange.shade700),
-              const Spacer(),
+              // في RTL: التحذير على اليمين (البداية)، وسهم الدخول على اليسار.
+              Icon(Icons.warning_amber_rounded, color: Colors.orange.shade700),
+              const SizedBox(width: 8),
               Expanded(
-                flex: 6,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -154,8 +154,7 @@ class _IncompleteBanner extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Icon(Icons.warning_amber_rounded,
-                  color: Colors.orange.shade700),
+              Icon(Icons.chevron_left, color: Colors.orange.shade700),
             ],
           ),
         ),

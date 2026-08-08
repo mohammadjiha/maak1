@@ -96,9 +96,14 @@ class FirestoreOrderRepository implements OrderRepository {
 
   @override
   Future<void> updateStatus(String orderId, OrderStatus status) {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
     return _orders.doc(orderId).update({
       'status': status.name,
-      'statusUpdatedAt': DateTime.now().toUtc().toIso8601String(),
+      'statusUpdatedAt': nowIso,
+      // نُلحق الحدث بسجل الحالات ليبقى تاريخ الطلب كاملاً.
+      'statusHistory': FieldValue.arrayUnion([
+        {'status': status.name, 'at': nowIso},
+      ]),
     });
   }
 }
@@ -191,7 +196,14 @@ class DevOrderRepository implements OrderRepository {
   Future<void> updateStatus(String orderId, OrderStatus status) async {
     final index = _orders.indexWhere((o) => o.id == orderId);
     if (index == -1) return;
-    _orders[index] = _orders[index].copyWith(status: status);
+    final current = _orders[index];
+    _orders[index] = current.copyWith(
+      status: status,
+      statusHistory: [
+        ...current.statusHistory,
+        OrderStatusEvent(status: status, at: DateTime.now()),
+      ],
+    );
     _emit();
   }
 

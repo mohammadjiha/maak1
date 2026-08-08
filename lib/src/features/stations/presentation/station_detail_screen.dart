@@ -3,6 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../auth/application/auth_providers.dart';
+import '../../chat/application/chat_providers.dart';
+import '../../chat/domain/chat_message.dart';
+import '../../orders/presentation/chat_screen.dart';
+import 'rate_station_sheet.dart';
+import 'station_map_screen.dart';
 import '../application/cart_providers.dart';
 import '../application/location_providers.dart';
 import '../application/station_providers.dart';
@@ -105,7 +111,7 @@ class StationDetailScreen extends ConsumerWidget {
                 SizedBox(height: context.scale(24)),
                 const _SectionTitle(title: 'آراء العملاء'),
                 SizedBox(height: context.scale(12)),
-                _Reviews(stationId: station.id),
+                _Reviews(stationId: station.id, stationName: station.name),
               ],
             ),
           ),
@@ -241,22 +247,40 @@ class _DeliveryAndHours extends StatelessWidget {
   }
 }
 
-class _ActionButtons extends StatelessWidget {
+class _ActionButtons extends ConsumerWidget {
   const _ActionButtons({required this.station});
 
   final Station station;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     void soon(String what) => ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('$what لم تُضَف بعد.')),
         );
+
+    void openStationChat() {
+      final uid = ref.read(authStateProvider).value;
+      if (uid == null) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatScreen(
+            threadPath: stationThreadPath(station.id, uid),
+            title: 'محطة ${station.name}',
+            role: ChatRole.customer,
+            phone: station.phone,
+          ),
+        ),
+      );
+    }
 
     return Row(
       children: [
         Expanded(
           child: OutlinedButton.icon(
-            onPressed: () => soon('عرض المحطة على الخريطة'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                  builder: (_) => StationMapScreen(station: station)),
+            ),
             icon: const Icon(Icons.map_outlined, size: 18),
             label: const Text('عرض على الخريطة'),
             style: OutlinedButton.styleFrom(
@@ -269,7 +293,7 @@ class _ActionButtons extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: OutlinedButton.icon(
-            onPressed: () => soon('المحادثة'),
+            onPressed: openStationChat,
             icon: const Icon(Icons.chat_bubble_outline, size: 18),
             label: const Text('تحدث مع المحطة'),
             style: OutlinedButton.styleFrom(
@@ -419,13 +443,28 @@ class _Products extends StatelessWidget {
 }
 
 class _Reviews extends ConsumerWidget {
-  const _Reviews({required this.stationId});
+  const _Reviews({required this.stationId, required this.stationName});
 
   final String stationId;
+  final String stationName;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final reviewsAsync = ref.watch(stationReviewsProvider(stationId));
+
+    final addButton = Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: OutlinedButton.icon(
+        onPressed: () => showRateStationSheet(context,
+            stationId: stationId, stationName: stationName),
+        icon: const Icon(Icons.star_border, size: 18, color: Colors.amber),
+        label: const Text('أضف تقييمك'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.textPrimary,
+          side: const BorderSide(color: AppColors.border),
+        ),
+      ),
+    );
 
     return reviewsAsync.when(
       loading: () => const Padding(
@@ -434,23 +473,26 @@ class _Reviews extends ConsumerWidget {
       ),
       error: (error, _) => _InlineError(message: '$error'),
       data: (reviews) {
-        if (reviews.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Text(
-              'لا توجد تقييمات بعد',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-            ),
-          );
-        }
-
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final review in reviews) ...[
-              _ReviewCard(review: review),
-              const SizedBox(height: 10),
-            ],
+            addButton,
+            const SizedBox(height: 12),
+            if (reviews.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Text(
+                  'لا توجد تقييمات بعد — كن أول من يقيّم',
+                  textAlign: TextAlign.center,
+                  style:
+                      TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                ),
+              )
+            else
+              for (final review in reviews) ...[
+                _ReviewCard(review: review),
+                const SizedBox(height: 10),
+              ],
           ],
         );
       },

@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
 /// نتيجة توجيه: نقاط المسار على الطرق + المسافة والزمن الحقيقيان.
@@ -29,15 +29,14 @@ class RouteService {
       '?overview=full&geometries=geojson',
     );
 
-    final client = HttpClient();
     try {
-      final request = await client.getUrl(url);
-      request.headers.set(HttpHeaders.userAgentHeader, 'MaakApp/1.0');
-      final response = await request.close();
+      final response = await http.get(
+        url,
+        headers: const {'User-Agent': 'MaakApp/1.0'},
+      );
       if (response.statusCode != 200) return null;
 
-      final body = await response.transform(utf8.decoder).join();
-      final json = jsonDecode(body) as Map<String, dynamic>;
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
       final routes = json['routes'] as List<dynamic>?;
       if (routes == null || routes.isEmpty) return null;
 
@@ -59,8 +58,6 @@ class RouteService {
     } catch (error) {
       debugPrint('تعذّر جلب المسار: $error');
       return null;
-    } finally {
-      client.close();
     }
   }
 }

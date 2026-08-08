@@ -359,7 +359,8 @@ class _Header extends StatelessWidget {
           IconButton(
             onPressed: onBack,
             tooltip: 'رجوع',
-            icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+            // في RTL زر الرجوع يشير لليمين.
+            icon: const Icon(Icons.arrow_forward, color: AppColors.textPrimary),
           ),
           Text(
             'أكمل بياناتك',

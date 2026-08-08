@@ -7,6 +7,13 @@ import '../../auth/application/auth_providers.dart';
 import '../data/chat_repository.dart';
 import '../domain/chat_message.dart';
 
+/// مسار رسائل محادثة طلب.
+String orderThreadPath(String orderId) => 'orders/$orderId/messages';
+
+/// مسار رسائل محادثة عامة بين عميل ومحطة (غير مرتبطة بطلب).
+String stationThreadPath(String stationId, String customerId) =>
+    'stations/$stationId/customerChats/$customerId/messages';
+
 final chatRepositoryProvider = Provider<ChatRepository>((ref) {
   if (ref.watch(firebaseReadyProvider)) {
     return FirestoreChatRepository(FirebaseFirestore.instance);
@@ -14,22 +21,22 @@ final chatRepositoryProvider = Provider<ChatRepository>((ref) {
   return DevChatRepository();
 });
 
-/// رسائل طلب معيّن، متابَعة لحظياً.
-final orderMessagesProvider =
-    StreamProvider.family<List<ChatMessage>, String>((ref, orderId) {
-  return ref.watch(chatRepositoryProvider).watch(orderId);
+/// رسائل محادثة (طلب أو محطة) متابَعة لحظياً — المفتاح هو مسار الرسائل.
+final chatMessagesProvider =
+    StreamProvider.family<List<ChatMessage>, String>((ref, threadPath) {
+  return ref.watch(chatRepositoryProvider).watch(threadPath);
 });
 
-/// آخر رسالة في محادثة طلب — لمعاينة قائمة الرسائل.
+/// آخر رسالة في محادثة — لمعاينة قائمة الرسائل.
 final lastMessageProvider =
-    StreamProvider.family<ChatMessage?, String>((ref, orderId) {
+    StreamProvider.family<ChatMessage?, String>((ref, threadPath) {
   return ref
       .watch(chatRepositoryProvider)
-      .watch(orderId)
+      .watch(threadPath)
       .map((list) => list.isEmpty ? null : list.last);
 });
 
-/// إرسال رسالة في محادثة طلب.
+/// إرسال رسالة إلى محادثة محدّدة بمسارها.
 final sendMessageProvider =
     AsyncNotifierProvider<SendMessageController, void>(
   SendMessageController.new,
@@ -40,7 +47,7 @@ class SendMessageController extends AsyncNotifier<void> {
   FutureOr<void> build() {}
 
   Future<bool> send({
-    required String orderId,
+    required String threadPath,
     required ChatRole role,
     required String text,
   }) async {
@@ -53,7 +60,7 @@ class SendMessageController extends AsyncNotifier<void> {
     state = const AsyncValue.loading();
     final result = await AsyncValue.guard(() async {
       await ref.read(chatRepositoryProvider).send(
-            orderId,
+            threadPath,
             ChatMessage(id: '', senderId: uid, role: role, text: trimmed),
           );
     });

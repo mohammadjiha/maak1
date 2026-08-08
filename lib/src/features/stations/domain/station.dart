@@ -26,6 +26,7 @@ class Station {
     this.closesAt = '',
     this.phone = '',
     this.ownerId = '',
+    this.blocked = false,
   });
 
   final String id;
@@ -63,6 +64,9 @@ class Station {
 
   /// معرّف المستخدم الذي يملك المحطة ويدير طلباتها.
   final String ownerId;
+
+  /// محظورة من الإدارة — تُخفى عن العملاء.
+  final bool blocked;
 
   bool get hasWorkingHours => opensAt.isNotEmpty && closesAt.isNotEmpty;
 
@@ -106,6 +110,7 @@ class Station {
       closesAt: map['closesAt'] as String? ?? '',
       phone: map['phone'] as String? ?? '',
       ownerId: map['ownerId'] as String? ?? '',
+      blocked: map['blocked'] as bool? ?? false,
     );
   }
 
@@ -130,6 +135,7 @@ class Station {
         'closesAt': closesAt,
         'phone': phone,
         'ownerId': ownerId,
+        'blocked': blocked,
       };
 
   Station copyWith({
@@ -138,6 +144,8 @@ class Station {
     String? region,
     double? latitude,
     double? longitude,
+    double? rating,
+    int? ratingCount,
     double? deliveryFee,
     int? minOrderGallons,
     int? etaMinFrom,
@@ -149,6 +157,7 @@ class Station {
     String? opensAt,
     String? closesAt,
     String? phone,
+    bool? blocked,
   }) {
     return Station(
       id: id,
@@ -157,8 +166,8 @@ class Station {
       region: region ?? this.region,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
-      rating: rating,
-      ratingCount: ratingCount,
+      rating: rating ?? this.rating,
+      ratingCount: ratingCount ?? this.ratingCount,
       deliveryFee: deliveryFee ?? this.deliveryFee,
       minOrderGallons: minOrderGallons ?? this.minOrderGallons,
       etaMinFrom: etaMinFrom ?? this.etaMinFrom,
@@ -172,6 +181,7 @@ class Station {
       closesAt: closesAt ?? this.closesAt,
       phone: phone ?? this.phone,
       ownerId: ownerId,
+      blocked: blocked ?? this.blocked,
     );
   }
 

@@ -2,17 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../auth/application/auth_providers.dart';
 import '../../chat/application/chat_providers.dart';
-import '../domain/order.dart';
+import '../../chat/domain/chat_message.dart';
 import '../application/order_providers.dart';
 import 'chat_screen.dart';
 
-/// قائمة المحادثات للعميل: محادثة لكل طلب، مع آخر رسالة حيّة من Firestore.
+/// قائمة محادثات العميل مع المحطات (محادثة عامة لكل محطة، لا ترتبط بطلب).
 class MessagesScreen extends ConsumerWidget {
   const MessagesScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final uid = ref.watch(authStateProvider).value;
     final ordersAsync = ref.watch(myOrdersProvider);
 
     return Scaffold(
@@ -26,13 +28,27 @@ class MessagesScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text('حدث خطأ: $error')),
         data: (orders) {
-          if (orders.isEmpty) return const _Empty();
+          if (uid == null) return const _Empty();
+          // محطات فريدة تعامل معها العميل.
+          final seen = <String>{};
+          final stations = <({String id, String name})>[];
+          for (final o in orders) {
+            if (o.stationId.isNotEmpty && seen.add(o.stationId)) {
+              stations.add((id: o.stationId, name: o.stationName));
+            }
+          }
+          if (stations.isEmpty) return const _Empty();
+
           return ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            itemCount: orders.length,
+            itemCount: stations.length,
             separatorBuilder: (_, __) =>
                 Divider(height: 1, color: Colors.grey.shade200, indent: 80),
-            itemBuilder: (_, i) => _ConversationTile(order: orders[i]),
+            itemBuilder: (_, i) => _StationTile(
+              stationId: stations[i].id,
+              stationName: stations[i].name,
+              customerId: uid,
+            ),
           );
         },
       ),
@@ -40,13 +56,21 @@ class MessagesScreen extends ConsumerWidget {
   }
 }
 
-class _ConversationTile extends ConsumerWidget {
-  const _ConversationTile({required this.order});
-  final Order order;
+class _StationTile extends ConsumerWidget {
+  const _StationTile({
+    required this.stationId,
+    required this.stationName,
+    required this.customerId,
+  });
+
+  final String stationId;
+  final String stationName;
+  final String customerId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final last = ref.watch(lastMessageProvider(order.id)).value;
+    final path = stationThreadPath(stationId, customerId);
+    final last = ref.watch(lastMessageProvider(path)).value;
     final preview = last?.text ?? 'ابدأ المحادثة مع المحطة';
     final time = last?.createdAt == null
         ? ''
@@ -54,7 +78,13 @@ class _ConversationTile extends ConsumerWidget {
 
     return InkWell(
       onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => ChatScreen(order: order)),
+        MaterialPageRoute(
+          builder: (_) => ChatScreen(
+            threadPath: path,
+            title: 'محطة $stationName',
+            role: ChatRole.customer,
+          ),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -74,7 +104,7 @@ class _ConversationTile extends ConsumerWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text('محطة ${order.stationName}',
+                        child: Text('محطة $stationName',
                             style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15,
