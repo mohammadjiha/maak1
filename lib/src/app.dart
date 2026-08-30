@@ -10,7 +10,7 @@ import 'features/account_type/domain/account_type.dart';
 import 'features/admin/presentation/admin_web_gate.dart';
 import 'features/auth/application/auth_providers.dart';
 import 'features/home/presentation/customer_shell.dart';
-import 'features/home/presentation/owner_shell.dart';
+import 'features/stations/presentation/owner_gate.dart';
 import 'features/onboarding/application/onboarding_providers.dart';
 import 'features/onboarding/presentation/onboarding_screen.dart';
 import 'features/profile/application/profile_providers.dart';
@@ -101,7 +101,7 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
           data: (profile) => profile == null
               ? const ProfileCompletionScreen()
               : profile.accountType == AccountType.stationOwner
-                  ? const OwnerShell()
+                  ? const OwnerGate()
                   : const CustomerShell(),
         );
   }

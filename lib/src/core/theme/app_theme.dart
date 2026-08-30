@@ -31,6 +31,22 @@ class AppTheme {
           backgroundColor: WidgetStatePropertyAll(AppColors.surface),
         ),
       ),
+      // ستايل موحّد لكل التنبيهات المنبثقة (SnackBar): عائمة، حواف دائرية،
+      // لون العلامة التجارية — يناسب هوية التطبيق.
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.navy,
+        contentTextStyle: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+          fontSize: 13.5,
+        ),
+        elevation: 6,
+        insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+      ),
       textTheme: textTheme,
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,

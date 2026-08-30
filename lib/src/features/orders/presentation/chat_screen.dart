@@ -80,17 +80,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         elevation: 1,
         shadowColor: Colors.black12,
         iconTheme: const IconThemeData(color: AppColors.navy),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Text(widget.title,
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    color: AppColors.navy)),
-            Text(order != null ? 'طلب ${order.displayNumber}' : 'محادثة مباشرة',
-                style: const TextStyle(
-                    color: AppColors.textSecondary, fontSize: 11)),
+            // أيقونة تميّز نوع المحادثة: مندوب توصيل (طلب) أو محطة (عام).
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+              child: Icon(
+                order != null ? Icons.delivery_dining : Icons.storefront,
+                color: AppColors.primary,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(widget.title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: AppColors.navy)),
+                Text(
+                    order != null
+                        ? 'توصيل الطلب ${order.displayNumber}'
+                        : 'محادثة المحطة',
+                    style: const TextStyle(
+                        color: AppColors.textSecondary, fontSize: 11)),
+              ],
+            ),
           ],
         ),
         actions: [

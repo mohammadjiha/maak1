@@ -6,11 +6,39 @@ import '../../orders/application/order_providers.dart';
 import '../../orders/domain/order.dart';
 
 /// سجل مدفوعات العميل — مشتقّ من طلباته في Firebase (كل طلب دفعة).
-class PaymentHistoryScreen extends ConsumerWidget {
+class PaymentHistoryScreen extends ConsumerStatefulWidget {
   const PaymentHistoryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PaymentHistoryScreen> createState() =>
+      _PaymentHistoryScreenState();
+}
+
+/// نطاق تاريخي لتصفية سجل المدفوعات.
+enum _Range {
+  all('الكل'),
+  week('٧ أيام'),
+  month('٣٠ يوم'),
+  year('سنة');
+
+  const _Range(this.label);
+  final String label;
+
+  DateTime? get cutoff => switch (this) {
+        _Range.all => null,
+        _Range.week => DateTime.now().subtract(const Duration(days: 7)),
+        _Range.month => DateTime.now().subtract(const Duration(days: 30)),
+        _Range.year => DateTime.now().subtract(const Duration(days: 365)),
+      };
+}
+
+class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
+  static const _pageStep = 20;
+  int _limit = _pageStep;
+  _Range _range = _Range.all;
+
+  @override
+  Widget build(BuildContext context) {
     final ordersAsync = ref.watch(myOrdersProvider);
 
     return Scaffold(
@@ -34,20 +62,65 @@ class PaymentHistoryScreen extends ConsumerWidget {
         ),
         data: (orders) {
           if (orders.isEmpty) return const _Empty();
-          final paid = orders
+          final cutoff = _range.cutoff;
+          final filtered = orders
+              .where((o) =>
+                  cutoff == null ||
+                  (o.createdAt != null && o.createdAt!.isAfter(cutoff)))
+              .toList();
+          final paid = filtered
               .where((o) => o.status != OrderStatus.cancelled)
               .toList();
           final total =
               paid.fold<double>(0, (sum, o) => sum + o.total);
+          final visible = filtered.take(_limit).toList();
 
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
               _SummaryCard(count: paid.length, total: total),
-              const SizedBox(height: 16),
-              for (final o in orders) ...[
-                _PaymentTile(order: o),
-                const SizedBox(height: 10),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                reverse: true,
+                child: Row(
+                  children: [
+                    for (final r in _Range.values)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: ChoiceChip(
+                          label: Text(r.label),
+                          selected: _range == r,
+                          onSelected: (_) => setState(() {
+                            _range = r;
+                            _limit = _pageStep;
+                          }),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (visible.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 30),
+                  child: Center(
+                    child: Text('لا مدفوعات في هذه الفترة',
+                        style: TextStyle(color: AppColors.textSecondary)),
+                  ),
+                )
+              else ...[
+                for (final o in visible) ...[
+                  _PaymentTile(order: o),
+                  const SizedBox(height: 10),
+                ],
+                if (filtered.length > _limit)
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => _limit += _pageStep),
+                    icon: const Icon(Icons.expand_more),
+                    label: Text(
+                        'تحميل المزيد (${filtered.length - _limit} متبقٍّ)'),
+                  ),
               ],
             ],
           );

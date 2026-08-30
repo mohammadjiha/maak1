@@ -1,13 +1,22 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/responsive/responsive.dart';
+import '../../../core/storage/image_upload_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../payments/presentation/payment_methods_screen.dart';
 import '../../payments/presentation/payment_history_screen.dart';
+import '../../support/presentation/support_screen.dart';
+import '../../subscriptions/presentation/subscription_screen.dart';
+import '../../subscriptions/presentation/owner_finance_screen.dart';
+import '../../announcements/announcements.dart';
+import '../../account_type/domain/account_type.dart';
 import '../application/profile_providers.dart';
 import '../domain/user_profile.dart';
 import 'edit_profile_screen.dart';
@@ -26,16 +35,6 @@ class ProfileScreen extends ConsumerWidget {
         centerTitle: true,
         backgroundColor: Colors.transparent,
         elevation: 0,
-        actions: [
-          IconButton(
-            onPressed: () {}, // Settings icon on top right in screenshot
-            icon: const Icon(Icons.settings_outlined, color: AppColors.primary),
-          ),
-        ],
-        leading: IconButton(
-          onPressed: () {}, // Notifications icon on top left
-          icon: const Icon(Icons.notifications_none_outlined, color: AppColors.primary),
-        ),
       ),
       body: profileAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -48,6 +47,68 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
+  String _initials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return '👤';
+    final first = parts.first.characters.first;
+    final second = parts.length > 1 ? parts[1].characters.first : '';
+    return (first + second).toUpperCase();
+  }
+
+  /// يختار صورة (كاميرا/معرض) يرفعها ويحفظها في الملف الشخصي فتظهر للجميع.
+  Future<void> _changeAvatar(
+      BuildContext context, WidgetRef ref, UserProfile profile) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('اختيار من المعرض'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('التقاط صورة'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            if (profile.photoUrl.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text('إزالة الصورة',
+                    style: TextStyle(color: Colors.red)),
+                onTap: () => Navigator.pop(context, null),
+              ),
+          ],
+        ),
+      ),
+    );
+    // ملاحظة: إغلاق الورقة يعيد null؛ لا نميّز هنا بين الإزالة والإلغاء إلا
+    // بزرّها الخاص، فنكتفي بالرفع عند اختيار مصدر.
+    if (source == null) return;
+    try {
+      final url = await ref.read(imageUploadServiceProvider).pickAndUpload(
+            folder: 'users/${profile.uid}/avatar',
+            source: source,
+          );
+      if (url == null) return;
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(profile.uid)
+          .set({'photoUrl': url}, SetOptions(merge: true));
+      if (context.mounted) {
+        showAppSnack(context, 'تم تحديث صورتك', type: SnackType.success);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showAppSnack(context, 'تعذّر رفع الصورة، حاول ثانية',
+            type: SnackType.error);
+      }
+    }
+  }
+
   Widget _buildBody(BuildContext context, WidgetRef ref, UserProfile profile) {
     return ListView(
       padding: EdgeInsets.symmetric(horizontal: context.pagePadding, vertical: 16),
@@ -56,26 +117,39 @@ class ProfileScreen extends ConsumerWidget {
         Center(
           child: Column(
             children: [
-              Stack(
-                alignment: Alignment.bottomRight,
-                children: [
-                  CircleAvatar(
-                    radius: 40,
-                    backgroundColor: Colors.blue.shade100,
-                    backgroundImage: const NetworkImage(
-                      'https://ui-avatars.com/api/?name=User&background=random&size=128',
+              GestureDetector(
+                onTap: () => _changeAvatar(context, ref, profile),
+                child: Stack(
+                  alignment: Alignment.bottomRight,
+                  children: [
+                    CircleAvatar(
+                      radius: 40,
+                      backgroundColor: Colors.blue.shade100,
+                      backgroundImage: profile.photoUrl.isNotEmpty
+                          ? NetworkImage(profile.photoUrl)
+                          : null,
+                      child: profile.photoUrl.isEmpty
+                          ? Text(
+                              _initials(profile.fullName),
+                              style: const TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.navy),
+                            )
+                          : null,
                     ),
-                  ),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.navy,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.navy,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                      ),
+                      padding: const EdgeInsets.all(4),
+                      child: const Icon(Icons.camera_alt,
+                          color: Colors.white, size: 14),
                     ),
-                    padding: const EdgeInsets.all(4),
-                    child: const Icon(Icons.edit, color: Colors.white, size: 14),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               Text(
@@ -178,21 +252,34 @@ class ProfileScreen extends ConsumerWidget {
             _SettingsTile(
               title: 'اللغة: العربية',
               icon: Icons.language,
-              trailing: const Icon(Icons.translate, color: AppColors.textSecondary, size: 18),
-              onTap: () {},
-            ),
-            _SettingsTile(
-              title: 'الوضع الداكن',
-              icon: Icons.dark_mode_outlined,
-              trailing: Switch(
-                value: false,
-                onChanged: (val) {},
-                activeColor: AppColors.primaryDark,
-              ),
-              onTap: () {},
+              trailing: const Icon(Icons.translate,
+                  color: AppColors.textSecondary, size: 18),
+              onTap: () =>
+                  showAppSnack(context, 'اللغة العربية فقط متاحة حالياً'),
             ),
           ],
         ),
+
+        // قسم الاشتراك (لصاحب المحطة فقط)
+        if (profile.accountType == AccountType.stationOwner) ...[
+          const _SectionTitle(title: 'الاشتراك'),
+          _SettingsGroup(
+            children: [
+              _SettingsTile(
+                title: 'باقتي والاشتراك',
+                icon: Icons.workspace_premium_outlined,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const SubscriptionScreen())),
+              ),
+              _SettingsTile(
+                title: 'العمولات والمستحقات',
+                icon: Icons.account_balance_outlined,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const OwnerFinanceScreen())),
+              ),
+            ],
+          ),
+        ],
 
         // قسم الدعم
         const _SectionTitle(title: 'الدعم'),
@@ -209,9 +296,16 @@ class ProfileScreen extends ConsumerWidget {
               onTap: () {},
             ),
             _SettingsTile(
-              title: 'الشكاوى والصيانة',
+              title: 'الإعلانات',
+              icon: Icons.campaign_outlined,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const AnnouncementsScreen())),
+            ),
+            _SettingsTile(
+              title: 'الشكاوى والدعم',
               icon: Icons.build_circle_outlined,
-              onTap: () {},
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const SupportScreen())),
             ),
           ],
         ),

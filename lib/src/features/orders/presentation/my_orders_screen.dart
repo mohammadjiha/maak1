@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../alerts/presentation/alerts_bell_button.dart';
 import '../../stations/application/station_providers.dart';
 import '../../stations/presentation/rate_station_sheet.dart';
@@ -12,22 +14,32 @@ import 'order_details_screen.dart';
 import 'order_tracking_screen.dart';
 
 /// طلبات العميل: الجارية أولاً ثم المنتهية.
-class MyOrdersScreen extends ConsumerWidget {
+class MyOrdersScreen extends ConsumerStatefulWidget {
   const MyOrdersScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyOrdersScreen> createState() => _MyOrdersScreenState();
+}
+
+class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
+  static const _pageStep = 20;
+  int _pastLimit = _pageStep;
+
+  @override
+  Widget build(BuildContext context) {
     final ordersAsync = ref.watch(myOrdersProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('طلباتي'),
         actions: [
-          IconButton(
-            tooltip: 'إنشاء طلب تجريبي',
-            icon: const Icon(Icons.science_outlined),
-            onPressed: () => _createTestOrder(context, ref),
-          ),
+          // زر الطلب التجريبي للتطوير فقط، يُخفى في النسخة المنشورة.
+          if (kDebugMode)
+            IconButton(
+              tooltip: 'إنشاء طلب تجريبي',
+              icon: const Icon(Icons.science_outlined),
+              onPressed: () => _createTestOrder(context, ref),
+            ),
           const AlertsBellButton(),
         ],
       ),
@@ -38,7 +50,8 @@ class MyOrdersScreen extends ConsumerWidget {
           if (orders.isEmpty) return const _Empty();
 
           final open = orders.where((o) => o.status.isOpen).toList();
-          final closed = orders.where((o) => !o.status.isOpen).toList();
+          final closedAll = orders.where((o) => !o.status.isOpen).toList();
+          final closed = closedAll.take(_pastLimit).toList();
 
           return ListView(
             padding: EdgeInsets.fromLTRB(
@@ -56,7 +69,7 @@ class MyOrdersScreen extends ConsumerWidget {
                   SizedBox(height: context.scale(12)),
                 ],
               ],
-              if (closed.isNotEmpty) ...[
+              if (closedAll.isNotEmpty) ...[
                 SizedBox(height: context.scale(8)),
                 const _SectionTitle('طلبات سابقة'),
                 SizedBox(height: context.scale(10)),
@@ -64,6 +77,14 @@ class MyOrdersScreen extends ConsumerWidget {
                   _OrderCard(order: order),
                   SizedBox(height: context.scale(12)),
                 ],
+                if (closedAll.length > _pastLimit)
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        setState(() => _pastLimit += _pageStep),
+                    icon: const Icon(Icons.expand_more),
+                    label: Text(
+                        'تحميل المزيد (${closedAll.length - _pastLimit} متبقٍّ)'),
+                  ),
               ],
             ],
           );
@@ -75,12 +96,9 @@ class MyOrdersScreen extends ConsumerWidget {
   Future<void> _createTestOrder(BuildContext context, WidgetRef ref) async {
     final ok = await ref.read(createTestOrderProvider.notifier).create();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-          content: Text(ok
+    showAppSnack(context, ok
               ? 'تم إنشاء طلب تجريبي ✓'
-              : 'تعذّر إنشاء الطلب التجريبي')),
-    );
+              : 'تعذّر إنشاء الطلب التجريبي');
   }
 }
 
@@ -303,12 +321,7 @@ class _OrderCard extends ConsumerWidget {
     final ok =
         await ref.read(orderActionsProvider.notifier).confirmDelivery(order.id);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-            ok ? 'تم تأكيد استلام طلبك، شكراً لك' : 'تعذّر تأكيد الاستلام'),
-      ),
-    );
+    showAppSnack(context, ok ? 'تم تأكيد استلام طلبك، شكراً لك' : 'تعذّر تأكيد الاستلام');
   }
 }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../announcements/announcements.dart';
 import '../application/alerts_providers.dart';
 import '../domain/app_alert.dart';
 
@@ -24,7 +25,20 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final alerts = ref.watch(alertsProvider);
+    // تنبيهات الطلبات (لحظية) + إعلانات المشرف/المحطة (دائمة) في قائمة واحدة.
+    final orderAlerts = ref.watch(alertsProvider);
+    final announcements = ref.watch(announcementsProvider).value ?? const [];
+    final alerts = <AppAlert>[
+      ...orderAlerts,
+      for (final a in announcements)
+        AppAlert(
+          id: 'ann_${a.id}',
+          kind: AlertKind.announcement,
+          title: a.title,
+          body: a.body,
+          createdAt: a.createdAt ?? DateTime.now(),
+        ),
+    ]..sort((x, y) => y.createdAt.compareTo(x.createdAt));
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -35,10 +49,10 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
         backgroundColor: Colors.white,
         elevation: 0,
         actions: [
-          if (alerts.isNotEmpty)
+          if (orderAlerts.isNotEmpty)
             TextButton(
               onPressed: () => ref.read(alertsProvider.notifier).clear(),
-              child: const Text('مسح الكل'),
+              child: const Text('مسح تنبيهات الطلبات'),
             ),
         ],
       ),
@@ -125,6 +139,7 @@ class _AlertTile extends StatelessWidget {
         AlertKind.arrived => (Icons.pin_drop_outlined, Colors.indigo),
         AlertKind.delivered => (Icons.check_circle_outline, Colors.green),
         AlertKind.cancelled => (Icons.cancel_outlined, Colors.red),
+        AlertKind.announcement => (Icons.campaign, AppColors.primary),
         AlertKind.general => (Icons.notifications_none, Colors.grey),
       };
 

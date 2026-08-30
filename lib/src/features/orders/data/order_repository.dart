@@ -20,6 +20,13 @@ abstract class OrderRepository {
   /// يحدّث موقع السائق أثناء التوصيل — يبثّه صاحب المحطة/السائق.
   Future<void> updateDriverLocation(String orderId, double lat, double lng);
 
+  /// يحجز توصيل الطلب لهذا الجهاز فيمنع بثّ جهاز آخر. يعيد true إن نجح الحجز
+  /// (لا جهاز آخر يحجزه)، وfalse إن كان محجوزاً من جهاز مختلف.
+  Future<bool> claimDelivery(String orderId, String deviceId);
+
+  /// يحرّر حجز التوصيل إن كان هذا الجهاز هو الحاجز.
+  Future<void> releaseDelivery(String orderId, String deviceId);
+
   Future<void> cancel(String orderId);
 
   Future<void> update(String orderId, Order order);
@@ -81,6 +88,30 @@ class FirestoreOrderRepository implements OrderRepository {
   Future<void> updateDriverLocation(String orderId, double lat, double lng) {
     return _orders.doc(orderId).update({
       'driverLocation': {'lat': lat, 'lng': lng},
+    });
+  }
+
+  @override
+  Future<bool> claimDelivery(String orderId, String deviceId) {
+    final ref = _orders.doc(orderId);
+    return _firestore.runTransaction<bool>((tx) async {
+      final snap = await tx.get(ref);
+      final current = (snap.data()?['driverDeviceId'] as String?) ?? '';
+      if (current.isNotEmpty && current != deviceId) return false;
+      tx.set(ref, {'driverDeviceId': deviceId}, SetOptions(merge: true));
+      return true;
+    });
+  }
+
+  @override
+  Future<void> releaseDelivery(String orderId, String deviceId) {
+    final ref = _orders.doc(orderId);
+    return _firestore.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      final current = (snap.data()?['driverDeviceId'] as String?) ?? '';
+      if (current == deviceId) {
+        tx.set(ref, {'driverDeviceId': ''}, SetOptions(merge: true));
+      }
     });
   }
 
@@ -171,6 +202,13 @@ class DevOrderRepository implements OrderRepository {
         _orders[index].copyWith(driverLat: lat, driverLng: lng);
     _emit();
   }
+
+  // في وضع التطوير (جهاز واحد) الحجز ينجح دائماً.
+  @override
+  Future<bool> claimDelivery(String orderId, String deviceId) async => true;
+
+  @override
+  Future<void> releaseDelivery(String orderId, String deviceId) async {}
 
   @override
   Future<void> cancel(String orderId) async {

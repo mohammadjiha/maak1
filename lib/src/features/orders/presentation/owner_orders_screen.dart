@@ -33,11 +33,39 @@ class OwnerOrdersScreen extends ConsumerWidget {
   }
 }
 
-class _OrdersList extends ConsumerWidget {
+/// نطاق تاريخي لتصفية الطلبات المنتهية (الأرشيف) وتخفيف الحمل.
+enum _Range {
+  today('اليوم'),
+  week('٧ أيام'),
+  month('٣٠ يوم'),
+  all('الكل');
+
+  const _Range(this.label);
+  final String label;
+
+  DateTime? get cutoff => switch (this) {
+        _Range.today => DateTime(
+            DateTime.now().year, DateTime.now().month, DateTime.now().day),
+        _Range.week => DateTime.now().subtract(const Duration(days: 7)),
+        _Range.month => DateTime.now().subtract(const Duration(days: 30)),
+        _Range.all => null,
+      };
+}
+
+class _OrdersList extends ConsumerStatefulWidget {
   const _OrdersList();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_OrdersList> createState() => _OrdersListState();
+}
+
+class _OrdersListState extends ConsumerState<_OrdersList> {
+  static const _pageStep = 25;
+  _Range _range = _Range.month; // نعرض آخر شهر افتراضياً لتخفيف السجلات.
+  int _doneLimit = _pageStep;
+
+  @override
+  Widget build(BuildContext context) {
     final ordersAsync = ref.watch(stationOrdersProvider);
 
     return ordersAsync.when(
@@ -59,8 +87,15 @@ class _OrdersList extends ConsumerWidget {
             .where((o) =>
                 o.status != OrderStatus.pending && o.status.isOpen)
             .toList();
-        final done =
-            orders.where((o) => !o.status.isOpen).toList();
+        // المنتهية (الأرشيف): تُصفّى بالتاريخ ثم تُعرض على دفعات.
+        final cutoff = _range.cutoff;
+        final doneAll = orders
+            .where((o) => !o.status.isOpen)
+            .where((o) =>
+                cutoff == null ||
+                (o.createdAt != null && o.createdAt!.isAfter(cutoff)))
+            .toList();
+        final doneVisible = doneAll.take(_doneLimit).toList();
 
         return ListView(
           padding: const EdgeInsets.all(16),
@@ -75,13 +110,57 @@ class _OrdersList extends ConsumerWidget {
               for (final o in active) _OrderCard(order: o),
               const SizedBox(height: 8),
             ],
-            if (done.isNotEmpty) ...[
-              _Header('منتهية', count: done.length),
-              for (final o in done) _OrderCard(order: o),
+            _Header('منتهية (الأرشيف)', count: doneAll.length),
+            _rangeChips(),
+            const SizedBox(height: 8),
+            if (doneVisible.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: Text('لا طلبات منتهية في هذه الفترة',
+                      style: TextStyle(color: AppColors.textSecondary)),
+                ),
+              )
+            else ...[
+              for (final o in doneVisible) _OrderCard(order: o),
+              if (doneAll.length > _doneLimit)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        setState(() => _doneLimit += _pageStep),
+                    icon: const Icon(Icons.expand_more),
+                    label: Text(
+                        'تحميل المزيد (${doneAll.length - _doneLimit} متبقٍّ)'),
+                  ),
+                ),
             ],
           ],
         );
       },
+    );
+  }
+
+  Widget _rangeChips() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      reverse: true,
+      child: Row(
+        children: [
+          for (final r in _Range.values)
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: ChoiceChip(
+                label: Text(r.label),
+                selected: _range == r,
+                onSelected: (_) => setState(() {
+                  _range = r;
+                  _doneLimit = _pageStep; // نعيد ضبط الصفحة عند تغيير الفترة.
+                }),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

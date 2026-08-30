@@ -1,23 +1,34 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-// مزود لإدارة معرفات المحطات المفضلة محلياً (في الذاكرة)
+import '../../auth/application/auth_providers.dart';
+import '../../onboarding/application/onboarding_providers.dart';
+
+/// يدير معرّفات المحطات المفضّلة ويحفظها على الجهاز (تبقى بعد إغلاق التطبيق).
 class FavoritesNotifier extends Notifier<Set<String>> {
+  static const _prefix = 'favorites_';
+
+  String get _key {
+    final uid = ref.read(authStateProvider).value ?? 'guest';
+    return '$_prefix$uid';
+  }
+
   @override
   Set<String> build() {
-    return {};
+    // يُعاد البناء عند تغيّر المستخدم فتُحمّل مفضّلته الخاصة.
+    ref.watch(authStateProvider);
+    final prefs = ref.watch(sharedPreferencesProvider);
+    return prefs.getStringList(_key)?.toSet() ?? <String>{};
   }
 
   void toggleFavorite(String stationId) {
-    if (state.contains(stationId)) {
-      state = {...state}..remove(stationId);
-    } else {
-      state = {...state, stationId};
-    }
+    final next = {...state};
+    if (!next.remove(stationId)) next.add(stationId);
+    state = next;
+    ref.read(sharedPreferencesProvider).setStringList(_key, next.toList());
   }
 
-  bool isFavorite(String stationId) {
-    return state.contains(stationId);
-  }
+  bool isFavorite(String stationId) => state.contains(stationId);
 }
 
-final favoritesProvider = NotifierProvider<FavoritesNotifier, Set<String>>(FavoritesNotifier.new);
+final favoritesProvider =
+    NotifierProvider<FavoritesNotifier, Set<String>>(FavoritesNotifier.new);

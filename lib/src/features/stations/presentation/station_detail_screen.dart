@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
@@ -12,6 +13,7 @@ import 'station_map_screen.dart';
 import '../application/cart_providers.dart';
 import '../application/location_providers.dart';
 import '../application/station_providers.dart';
+import '../application/review_providers.dart';
 import '../application/favorites_provider.dart';
 import '../domain/product.dart';
 import '../domain/station.dart';
@@ -60,9 +62,8 @@ class StationDetailScreen extends ConsumerWidget {
             },
           ),
           IconButton(
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('المشاركة لم تُضَف بعد.')),
-            ),
+            onPressed: () =>
+                showAppSnack(context, 'ميزة المشاركة قريباً'),
             tooltip: 'مشاركة',
             icon: const Icon(Icons.share_outlined),
           ),
@@ -451,16 +452,22 @@ class _Reviews extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final reviewsAsync = ref.watch(stationReviewsProvider(stationId));
+    final canReview = ref.watch(canReviewStationProvider(stationId));
 
     final addButton = Align(
       alignment: AlignmentDirectional.centerStart,
       child: OutlinedButton.icon(
-        onPressed: () => showRateStationSheet(context,
-            stationId: stationId, stationName: stationName),
-        icon: const Icon(Icons.star_border, size: 18, color: Colors.amber),
-        label: const Text('أضف تقييمك'),
+        onPressed: canReview
+            ? () => showRateStationSheet(context,
+                stationId: stationId, stationName: stationName)
+            : () => showAppSnack(
+                context, 'لا يمكنك تقييم المحطة إلا بعد استلام طلب منها.'),
+        icon: Icon(canReview ? Icons.star_border : Icons.lock_outline,
+            size: 18, color: canReview ? Colors.amber : Colors.grey),
+        label: Text(canReview ? 'أضف تقييمك' : 'التقييم بعد استلام طلب'),
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.textPrimary,
+          foregroundColor:
+              canReview ? AppColors.textPrimary : AppColors.textSecondary,
           side: const BorderSide(color: AppColors.border),
         ),
       ),
@@ -523,10 +530,16 @@ class _ReviewCard extends StatelessWidget {
               CircleAvatar(
                 radius: 16,
                 backgroundColor: AppColors.primary,
-                child: Text(
-                  initial,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                ),
+                backgroundImage: review.authorPhotoUrl.isNotEmpty
+                    ? NetworkImage(review.authorPhotoUrl)
+                    : null,
+                child: review.authorPhotoUrl.isEmpty
+                    ? Text(
+                        initial,
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 13),
+                      )
+                    : null,
               ),
               const SizedBox(width: 10),
               Text(

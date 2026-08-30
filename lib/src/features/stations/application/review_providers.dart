@@ -3,9 +3,28 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_providers.dart';
+import '../../orders/application/order_providers.dart';
+import '../../orders/domain/order.dart';
 import '../../profile/application/profile_providers.dart';
 import '../domain/product.dart';
 import 'station_providers.dart';
+
+/// أهلية العميل لتقييم محطة: يجب أن يكون له طلب موصَّل منها.
+/// يعيد معرّف أحدث طلب موصَّل إن وُجد، وإلا فارغاً.
+final reviewEligibilityProvider =
+    Provider.family<String?, String>((ref, stationId) {
+  final orders = ref.watch(myOrdersProvider).value ?? const <Order>[];
+  for (final o in orders) {
+    if (o.stationId == stationId && o.status == OrderStatus.delivered) {
+      return o.id;
+    }
+  }
+  return null;
+});
+
+/// هل يستطيع العميل تقييم هذه المحطة الآن؟
+final canReviewStationProvider = Provider.family<bool, String>(
+    (ref, stationId) => ref.watch(reviewEligibilityProvider(stationId)) != null);
 
 /// يرسل تقييم العميل للمحطة إلى Firestore.
 final submitReviewProvider =
@@ -28,16 +47,22 @@ class SubmitReviewController extends AsyncNotifier<void> {
       if (uid == null) {
         throw Exception('انتهت الجلسة، سجّل الدخول من جديد.');
       }
-      final name =
-          ref.read(currentProfileProvider).value?.fullName ?? 'عميل';
+      // لا يُسمح بالتقييم إلا لمن له طلب موصَّل من هذه المحطة.
+      final orderId = ref.read(reviewEligibilityProvider(stationId));
+      if (orderId == null) {
+        throw Exception('لا يمكنك التقييم إلا بعد استلام طلب من هذه المحطة.');
+      }
+      final profile = ref.read(currentProfileProvider).value;
       await ref.read(stationRepositoryProvider).submitReview(
             stationId,
             Review(
               id: '',
               authorId: uid,
-              authorName: name,
+              authorName: profile?.fullName ?? 'عميل',
+              authorPhotoUrl: profile?.photoUrl ?? '',
               rating: rating,
               comment: comment.trim(),
+              orderId: orderId,
               createdAt: DateTime.now(),
             ),
           );

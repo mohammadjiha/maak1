@@ -143,6 +143,8 @@ class Review {
     required this.comment,
     required this.createdAt,
     this.authorId = '',
+    this.orderId = '',
+    this.authorPhotoUrl = '',
   });
 
   final String id;
@@ -152,11 +154,19 @@ class Review {
   final String comment;
   final DateTime? createdAt;
 
+  /// معرّف الطلب الموصَّل الذي يثبت أهلية العميل للتقييم.
+  final String orderId;
+
+  /// صورة كاتب التقييم وقت كتابته (لتظهر لكل من يقرأ التقييم).
+  final String authorPhotoUrl;
+
   Map<String, dynamic> toMap() => {
         'authorId': authorId,
         'authorName': authorName,
         'rating': rating,
         'comment': comment,
+        'orderId': orderId,
+        'authorPhotoUrl': authorPhotoUrl,
         'createdAt': (createdAt ?? DateTime.now().toUtc()).toIso8601String(),
       };
 
@@ -167,6 +177,8 @@ class Review {
       authorName: map['authorName'] as String? ?? '',
       rating: (map['rating'] as num?)?.toDouble() ?? 0,
       comment: map['comment'] as String? ?? '',
+      orderId: map['orderId'] as String? ?? '',
+      authorPhotoUrl: map['authorPhotoUrl'] as String? ?? '',
       createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
     );
   }

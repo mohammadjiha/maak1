@@ -68,7 +68,37 @@
   .chip{padding:7px 16px;border-radius:20px;border:1px solid var(--border);background:#fff;font-size:13px}
   .chip.active{background:var(--navy);color:#fff;border-color:var(--navy)}
   .loading{text-align:center;padding:40px;color:var(--muted)}
-  @media(max-width:800px){.sidebar{display:none}.main{padding:16px}}
+
+  /* لوحة تفاصيل المحطة */
+  .overlay{position:fixed;inset:0;background:rgba(15,37,64,.45);display:flex;justify-content:flex-start;z-index:50}
+  .drawer{width:400px;max-width:92vw;height:100%;background:#fff;overflow:auto;box-shadow:-10px 0 40px rgba(0,0,0,.2);animation:slide .2s ease}
+  @keyframes slide{from{transform:translateX(-30px);opacity:.5}to{transform:none;opacity:1}}
+  .d-head{display:flex;align-items:center;gap:12px;padding:18px 20px;border-bottom:1px solid var(--border)}
+  .d-head .x{background:none;border:none;font-size:22px;color:var(--muted)}
+  .d-head .info{flex:1}
+  .d-head .info b{font-size:17px}
+  .d-head .info small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+  .d-head img,.d-head .ph{width:46px;height:46px;border-radius:12px;object-fit:cover;background:#eef1f5;display:flex;align-items:center;justify-content:center;font-size:22px}
+  .d-actions{display:flex;gap:10px;padding:16px 20px}
+  .d-actions button{flex:1;background:#f4f6fa;border:1px solid var(--border);border-radius:12px;padding:12px 4px;font-size:12px;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:6px}
+  .d-actions button .i{font-size:18px}
+  .d-actions button.on{background:#e3f0fb;border-color:var(--primary);color:var(--primary)}
+  .d-sec{padding:16px 20px;border-top:1px solid var(--border)}
+  .d-sec .t{font-size:14px;font-weight:700;margin-bottom:12px;display:flex;gap:6px;align-items:center}
+  .d-row{display:flex;justify-content:space-between;padding:9px 0;font-size:14px}
+  .d-row .k{color:var(--muted)}
+  .d-row a{color:var(--primary);text-decoration:none}
+  .spark{display:flex;align-items:flex-end;gap:8px;height:120px;background:#f4f6fa;border-radius:12px;padding:14px}
+  .spark .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+  .spark .col .bar{width:70%;background:var(--primary);border-radius:5px 5px 0 0;min-height:3px}
+  .spark .col small{font-size:10px;color:var(--muted)}
+  .d-order{display:flex;justify-content:space-between;align-items:center;background:#f9fafc;border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:8px}
+  .d-order .amt{color:var(--muted);font-size:13px}
+  .d-foot{display:flex;gap:10px;padding:16px 20px;position:sticky;bottom:0;background:#fff;border-top:1px solid var(--border)}
+  .d-foot button{flex:1;padding:13px;border-radius:12px;font-size:14px;font-weight:600;border:1px solid var(--border);background:#fff}
+  .d-foot .block{color:var(--red);border-color:var(--red)}
+  .edit-inp{width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;margin-bottom:8px}
+  @media(max-width:800px){.sidebar{display:none}.main{padding:16px}.drawer{width:100%}}
 </style>
 </head>
 <body>
@@ -98,21 +128,47 @@
     <div class="brand">ماءك<small>لوحة تحكم المسؤول</small></div>
     <nav class="nav">
       <a data-sec="dash" class="active">📊 لوحة القيادة</a>
+      <a data-sec="reports">📈 التقارير والتحليلات</a>
+      <a data-sec="kyc">🛡️ طلبات التوثيق <span id="kycCount" class="badge b-amber" style="margin-right:auto"></span></a>
+      <a data-sec="subs">📦 الباقات والاشتراكات</a>
+      <a data-sec="users">👥 المستخدمون</a>
+      <a data-sec="reviews">⭐ التقييمات</a>
+      <a data-sec="announce">📣 الإعلانات</a>
+      <a data-sec="support">🎧 تذاكر الدعم <span id="supCount" class="badge b-amber" style="margin-right:auto"></span></a>
+      <a data-sec="fin">💰 العمولات والديون</a>
+      <a data-sec="payments">🏦 المدفوعات والمحافظ</a>
       <a data-sec="stations">💧 المحطات</a>
       <a data-sec="orders">🧾 الطلبات</a>
+      <a data-sec="settings">⚙️ الإعدادات</a>
     </nav>
     <div class="logout"><button id="logoutBtn">🚪 تسجيل الخروج</button></div>
   </aside>
   <main class="main">
     <div id="sec-dash"></div>
+    <div id="sec-reports" class="hidden"></div>
+    <div id="sec-reviews" class="hidden"></div>
+    <div id="sec-announce" class="hidden"></div>
+    <div id="sec-kyc" class="hidden"></div>
+    <div id="sec-subs" class="hidden"></div>
+    <div id="sec-users" class="hidden"></div>
+    <div id="sec-support" class="hidden"></div>
+    <div id="sec-fin" class="hidden"></div>
+    <div id="sec-payments" class="hidden"></div>
     <div id="sec-stations" class="hidden"></div>
     <div id="sec-orders" class="hidden"></div>
+    <div id="sec-settings" class="hidden"></div>
   </main>
+</div>
+
+<!-- لوحة تفاصيل المحطة -->
+<div id="overlay" class="overlay hidden" onclick="if(event.target===this)closeOverlay()">
+  <div class="drawer" id="drawer"></div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
 const firebaseConfig = {
   apiKey: "AIzaSyApZcNdlRU2acEOOIySfx-vyn6y-J4L9uA",
@@ -132,6 +188,20 @@ const $ = id => document.getElementById(id);
 const money = n => (Number(n)||0).toLocaleString('ar-JO',{maximumFractionDigits:1}) + ' د.أ';
 
 let STATIONS = [], ORDERS = [], USERS = {}, stationFilter = 'all';
+let PLANS = [], SUBS = [], USERS_LIST = [], TICKETS = [], SETTLEMENTS = [], WALLETS = [], REVIEWS = [], ANNOUNCEMENTS = [];
+let commissionConfig = {rule:'monthly', threshold:500};
+let platformConfig = {commissionRate:10, supportPhone:'', supportEmail:'', cities:'', minOrderGallons:1};
+let userFilters = {q:'', city:'all', status:'all'};
+let finFilters = {q:'', status:'all'};
+// حدود العرض لكل جدول (تحميل تدريجي لتخفيف السجلات الكبيرة).
+let LIMITS = {orders:50, reviews:50, support:50, users:50};
+window.showMore = (k) => { LIMITS[k] = (LIMITS[k]||50) + 50; render(); };
+function moreBtn(k, total){
+  if(total <= LIMITS[k]) return '';
+  return `<div style="text-align:center;margin-top:12px">
+    <button class="act" style="padding:10px 20px" onclick="showMore('${k}')">
+      تحميل المزيد (${total - LIMITS[k]} متبقٍّ)</button></div>`;
+}
 
 // ---------- تسجيل الدخول ----------
 $('loginBtn').onclick = doLogin;
@@ -188,18 +258,49 @@ function startListeners(){
       ORDERS = s2.docs.map(d => ({id:d.id, ...d.data()})); render();
     });
   });
-  db.collection('users').get().then(s => {
-    s.docs.forEach(d => USERS[d.id] = d.data());
+  db.collection('users').onSnapshot(s => {
+    USERS = {}; USERS_LIST = [];
+    s.docs.forEach(d => { USERS[d.id] = d.data(); USERS_LIST.push({id:d.id, ...d.data()}); });
     render();
-  });
+  }, ()=>{});
+  db.collection('plans').onSnapshot(s => {
+    PLANS = s.docs.map(d => ({id:d.id, ...d.data()})); render();
+  }, ()=>{});
+  db.collection('subscriptions').onSnapshot(s => {
+    SUBS = s.docs.map(d => ({id:d.id, ...d.data()})); render();
+  }, ()=>{});
+  db.collection('tickets').onSnapshot(s => {
+    TICKETS = s.docs.map(d => ({id:d.id, ...d.data()})); render();
+  }, ()=>{});
+  db.collection('settlements').onSnapshot(s => {
+    SETTLEMENTS = s.docs.map(d => ({id:d.id, ...d.data()})); render();
+  }, ()=>{});
+  db.collection('config').doc('commission').onSnapshot(d => {
+    if(d.exists) commissionConfig = {rule:'monthly', threshold:500, ...d.data()};
+    render();
+  }, ()=>{});
+  db.collection('config').doc('platform').onSnapshot(d => {
+    if(d.exists) platformConfig = {...platformConfig, ...d.data()};
+    render();
+  }, ()=>{});
+  db.collection('wallets').onSnapshot(s => {
+    WALLETS = s.docs.map(d => ({id:d.id, ...d.data()})); render();
+  }, ()=>{});
+  db.collectionGroup('reviews').onSnapshot(s => {
+    REVIEWS = s.docs.map(d => ({id:d.id, stationId:d.ref.parent.parent.id, ...d.data()})); render();
+  }, ()=>{});
+  db.collection('announcements').onSnapshot(s => {
+    ANNOUNCEMENTS = s.docs.map(d => ({id:d.id, ...d.data()})); render();
+  }, ()=>{});
 }
 
 // ---------- التنقّل ----------
 document.querySelectorAll('.nav a').forEach(a => a.onclick = () => {
   document.querySelectorAll('.nav a').forEach(x => x.classList.remove('active'));
   a.classList.add('active');
-  ['dash','stations','orders'].forEach(s =>
+  ['dash','reports','reviews','announce','kyc','subs','users','support','fin','payments','stations','orders','settings'].forEach(s =>
     $('sec-'+s).classList.toggle('hidden', s!==a.dataset.sec));
+  if(a.dataset.sec==='reports') setTimeout(drawReportCharts, 50);
 });
 
 // ---------- حسابات مساعدة ----------
@@ -215,7 +316,11 @@ const AR_STATUS = {pending:'بانتظار',preparing:'قيد التجهيز',re
 
 // ---------- الرسم ----------
 function render(){
-  renderDash(); renderStations(); renderOrders();
+  renderDash(); renderStations(); renderOrders(); renderKyc(); renderSubs(); renderUsers(); renderSupport(); renderFin(); renderPayments(); renderSettings(); renderReviews(); renderAnnounce(); renderReports();
+  if(openStationId && !editing) renderDetail();
+  if(openUserId) renderUserDetail();
+  if(openTicketId) renderTicketDetail();
+  if(openOrderId) renderOrderDetail();
 }
 
 function renderDash(){
@@ -275,7 +380,7 @@ function renderStations(){
   const rows = list.map(s=>{
     const os = ordersOf(s.id); const st = stationState(s);
     return `<tr>
-      <td><b>${s.name||'—'}</b></td>
+      <td><b style="color:var(--primary);cursor:pointer" onclick="openStation('${s.id}')">${s.name||'—'}</b></td>
       <td>${s.city||'—'}</td>
       <td><span class="badge ${st.c}">${st.t}</span></td>
       <td>${os.length}</td>
@@ -309,12 +414,12 @@ function chip(v,label){return `<button class="chip ${stationFilter===v?'active':
 window.setFilter = v => { stationFilter=v; renderStations(); };
 
 function renderOrders(){
-  const rows = ORDERS.slice(0,100).map(o=>{
+  const rows = ORDERS.slice(0,LIMITS.orders).map(o=>{
     const st = STATIONS.find(s=>s.id===o.stationId);
     const t = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate().toLocaleString('ar-JO') : '—';
     const cls = o.status==='delivered'?'b-green':o.status==='cancelled'?'b-red':'b-amber';
     return `<tr>
-      <td>#${o.orderNumber||o.id.slice(0,6)}</td>
+      <td><b style="color:var(--primary);cursor:pointer" onclick="openOrder('${o.id}')">#${o.orderNumber||o.id.slice(0,6)}</b></td>
       <td>${st?st.name:'—'}</td>
       <td>${o.customerName||'—'}</td>
       <td><span class="badge ${cls}">${AR_STATUS[o.status]||o.status||'—'}</span></td>
@@ -323,18 +428,1130 @@ function renderOrders(){
     </tr>`;
   }).join('');
   $('sec-orders').innerHTML = `
-    <h2>الطلبات</h2>
+    <h2>الطلبات <span style="color:var(--muted);font-size:14px">(${ORDERS.length})</span></h2>
     <div class="panel">
       <table><thead><tr>
         <th>الرقم</th><th>المحطة</th><th>العميل</th><th>الحالة</th><th>القيمة</th><th>التاريخ</th>
       </tr></thead><tbody>${rows||'<tr><td colspan=6 class=loading>لا توجد طلبات</td></tr>'}</tbody></table>
+      ${moreBtn('orders', ORDERS.length)}
     </div>`;
 }
+
+// ---------- التقارير والتحليلات ----------
+let _charts = {};
+function renderReports(){
+  const el = $('sec-reports'); if(!el) return;
+  if(el.dataset.built){ if(!el.classList.contains('hidden')) drawReportCharts(); return; }
+  el.dataset.built = '1';
+  el.innerHTML = `
+    <h2>التقارير والتحليلات</h2>
+    <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px">
+      <div class="panel"><h3>المبيعات (آخر 14 يوماً)</h3><canvas id="ch-sales" height="120"></canvas></div>
+      <div class="panel"><h3>توزيع حالات الطلبات</h3><canvas id="ch-status" height="120"></canvas></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div class="panel"><h3>أعلى المحطات مبيعاً</h3><canvas id="ch-stations" height="140"></canvas></div>
+      <div class="panel"><h3>الطلبات الجديدة يومياً</h3><canvas id="ch-orders" height="140"></canvas></div>
+    </div>`;
+}
+function drawReportCharts(){
+  if(typeof Chart==='undefined') return;
+  const days=[], salesByDay=[], countByDay=[];
+  const today=new Date(); today.setHours(0,0,0,0);
+  for(let i=13;i>=0;i--){
+    const d=new Date(today); d.setDate(today.getDate()-i);
+    const next=new Date(d); next.setDate(d.getDate()+1);
+    let sum=0,cnt=0;
+    ORDERS.forEach(o=>{const t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null;
+      if(t&&t>=d&&t<next){cnt++; if(o.status==='delivered')sum+=Number(o.total)||0;}});
+    days.push(`${d.getMonth()+1}/${d.getDate()}`); salesByDay.push(sum); countByDay.push(cnt);
+  }
+  const statusCounts={}; ORDERS.forEach(o=>{const k=AR_STATUS[o.status]||o.status||'—'; statusCounts[k]=(statusCounts[k]||0)+1;});
+  const topSt = STATIONS.map(s=>({n:s.name, v:ordersOf(s.id).filter(isDelivered).reduce((x,o)=>x+(Number(o.total)||0),0)}))
+    .filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,6);
+  const C='#1e88e5';
+  const mk=(id,cfg)=>{ if(_charts[id])_charts[id].destroy(); const c=document.getElementById(id); if(c) _charts[id]=new Chart(c,cfg); };
+  mk('ch-sales',{type:'line',data:{labels:days,datasets:[{label:'مبيعات (د.أ)',data:salesByDay,borderColor:C,backgroundColor:'rgba(30,136,229,.1)',fill:true,tension:.3}]},options:{plugins:{legend:{display:false}}}});
+  mk('ch-status',{type:'doughnut',data:{labels:Object.keys(statusCounts),datasets:[{data:Object.values(statusCounts),backgroundColor:['#f4a621','#1e88e5','#7b57e0','#2e9e5b','#e53935','#90a4ae','#26a69a']}]}});
+  mk('ch-stations',{type:'bar',data:{labels:topSt.map(x=>x.n),datasets:[{label:'مبيعات',data:topSt.map(x=>x.v),backgroundColor:C}]},options:{indexAxis:'y',plugins:{legend:{display:false}}}});
+  mk('ch-orders',{type:'bar',data:{labels:days,datasets:[{label:'طلبات',data:countByDay,backgroundColor:'#2e9e5b'}]},options:{plugins:{legend:{display:false}}}});
+}
+
+// ---------- التقييمات والمراجعات ----------
+function stars(n){ n=Math.round(Number(n)||0); return '★'.repeat(n)+'☆'.repeat(5-n); }
+function renderReviews(){
+  const avg = REVIEWS.length ? (REVIEWS.reduce((s,r)=>s+(Number(r.rating)||0),0)/REVIEWS.length) : 0;
+  const low = REVIEWS.filter(r=>(Number(r.rating)||0)<=2).length;
+  const kpi=(v,l,ic,bg)=>`<div class="kpi"><div class="ic" style="background:${bg}22;color:${bg}">${ic}</div><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const rows = REVIEWS.slice().sort((a,b)=>{
+    const x=a.createdAt&&a.createdAt.toDate?a.createdAt.toDate():0, y=b.createdAt&&b.createdAt.toDate?b.createdAt.toDate():0; return y-x;
+  }).slice(0,LIMITS.reviews).map(r=>{
+    const st=STATIONS.find(s=>s.id===r.stationId);
+    return `<tr>
+      <td>${st?st.name:r.stationId||'—'}</td>
+      <td>${r.authorName||r.userName||'عميل'}</td>
+      <td style="color:#f4a621">${stars(r.rating)}</td>
+      <td>${r.comment||r.text||'—'}</td>
+      <td style="color:var(--muted);font-size:13px">${fmtDate(r.createdAt)}</td>
+      <td><button class="act danger" onclick="delReview('${r.stationId}','${r.id}')">حذف</button></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan=6 class=loading>لا توجد تقييمات</td></tr>';
+  $('sec-reviews').innerHTML = `
+    <h2>التقييمات والمراجعات</h2>
+    <div class="kpis">
+      ${kpi(REVIEWS.length,'إجمالي التقييمات','⭐','#f4a621')}
+      ${kpi(avg.toFixed(1),'متوسط التقييم','📊','#1e88e5')}
+      ${kpi(low,'تقييمات سلبية (≤2)','⚠️','#e53935')}
+    </div>
+    <div class="panel">
+      <table><thead><tr><th>المحطة</th><th>العميل</th><th>التقييم</th><th>التعليق</th><th>التاريخ</th><th>إجراء</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      ${moreBtn('reviews', REVIEWS.length)}
+    </div>`;
+}
+window.delReview = async (stationId,id) => {
+  if(!confirm('حذف هذا التقييم؟')) return;
+  try{ await db.collection('stations').doc(stationId).collection('reviews').doc(id).delete();
+  }catch(e){ alert('تعذّر الحذف: '+e.message); }
+};
+
+// ---------- الإعلانات ----------
+const AUD_LABEL = {all:'الجميع', customers:'العملاء', owners:'أصحاب المحطات'};
+function renderAnnounce(){
+  const rows = ANNOUNCEMENTS.slice().sort((a,b)=>{
+    const x=a.createdAt&&a.createdAt.toDate?a.createdAt.toDate():0, y=b.createdAt&&b.createdAt.toDate?b.createdAt.toDate():0; return y-x;
+  }).map(a=>`
+    <div class="d-order" style="flex-direction:column;align-items:stretch">
+      <div style="display:flex;justify-content:space-between">
+        <b>${a.title||''}</b>
+        <span><span class="badge b-gray">${AUD_LABEL[a.audience]||'الجميع'}</span>
+          <button class="act danger" onclick="delAnnounce('${a.id}')" style="margin-right:6px">حذف</button></span>
+      </div>
+      <div style="color:var(--text);margin-top:4px">${a.body||''}</div>
+      <div style="color:var(--muted);font-size:12px;margin-top:4px">${fmtDate(a.createdAt)}</div>
+    </div>`).join('') || '<span style="color:var(--muted)">لا إعلانات بعد</span>';
+  $('sec-announce').innerHTML = `
+    <h2>الإعلانات والإشعارات</h2>
+    <div class="panel" style="max-width:640px">
+      <h3>بثّ إعلان جديد</h3>
+      <label style="font-size:12px;color:var(--muted)">العنوان</label>
+      <input class="edit-inp" id="an-title" placeholder="عنوان الإعلان">
+      <label style="font-size:12px;color:var(--muted)">النص</label>
+      <textarea class="edit-inp" id="an-body" rows="3" placeholder="نص الإعلان الذي يظهر داخل التطبيق…"></textarea>
+      <label style="font-size:12px;color:var(--muted)">الجمهور المستهدف</label>
+      <select class="edit-inp" id="an-aud">
+        <option value="all">الجميع</option>
+        <option value="customers">العملاء فقط</option>
+        <option value="owners">أصحاب المحطات فقط</option>
+      </select>
+      <button class="btn" style="width:auto;padding:12px 22px;margin-top:12px" onclick="sendAnnounce()">بثّ الإعلان</button>
+    </div>
+    <div class="panel" style="max-width:640px"><h3>الإعلانات المنشورة</h3>${rows}</div>`;
+}
+window.sendAnnounce = async () => {
+  const t=$('an-title').value.trim(), b=$('an-body').value.trim(), aud=$('an-aud').value;
+  if(!t||!b){ alert('أدخل العنوان والنص.'); return; }
+  try{ await db.collection('announcements').add({title:t, body:b, audience:aud,
+    createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    alert('تم بثّ الإعلان ✅'); }catch(e){ alert('تعذّر البث: '+e.message); }
+};
+window.delAnnounce = (id) => { if(confirm('حذف الإعلان؟')) db.collection('announcements').doc(id).delete(); };
+
+// ---------- تفاصيل الطلب + تعديل الحالة (للأدمن) ----------
+let openOrderId = null;
+const ORDER_STATUS_FLOW = ['pending','preparing','ready','onTheWay','arrived','delivered','cancelled'];
+window.openOrder = (id) => { openOrderId=id; $('overlay').classList.remove('hidden'); renderOrderDetail(); };
+window.closeOrder = () => { openOrderId=null; $('overlay').classList.add('hidden'); };
+function renderOrderDetail(){
+  if(!openOrderId) return;
+  const o = ORDERS.find(x=>x.id===openOrderId); if(!o){ closeOrder(); return; }
+  const st = STATIONS.find(s=>s.id===o.stationId);
+  const items = (o.items||[]).map(it=>`<div class="d-row"><span class="k">${it.name||'منتج'} ×${it.quantity||it.qty||1}</span><span>${money((it.price||0)*(it.quantity||it.qty||1))}</span></div>`).join('') || '<span style="color:var(--muted)">لا تفاصيل أصناف</span>';
+  const hist = (o.statusHistory||[]).map(h=>{
+    const t=h.at&&h.at.toDate?h.at.toDate().toLocaleString('ar-JO'):'';
+    return `<div class="d-row"><span class="k">${AR_STATUS[h.status]||h.status}</span><span style="color:var(--muted);font-size:12px">${t}</span></div>`;
+  }).join('') || '';
+  $('drawer').innerHTML = `
+    <div class="d-head">
+      <button class="x" onclick="closeOrder()">✕</button>
+      <div class="info"><b>طلب #${o.orderNumber||o.id.slice(0,6)}</b>
+        <small>${st?st.name:''} · ${fmtDate(o.createdAt)}</small></div>
+    </div>
+    <div class="d-sec"><div class="t">👤 العميل</div>
+      ${row('الاسم', o.customerName||'—')}
+      ${row('الهاتف', o.customerPhone?`<a dir="ltr" href="tel:${o.customerPhone}">${o.customerPhone}</a>`:'—')}
+      ${row('العنوان', o.address||o.addressText||'—')}
+    </div>
+    <div class="d-sec"><div class="t">🧾 الأصناف</div>${items}
+      ${row('الإجمالي', `<b>${money(o.total)}</b>`)}
+    </div>
+    ${hist?`<div class="d-sec"><div class="t">🕓 سجل الحالة</div>${hist}</div>`:''}
+    <div class="d-sec"><div class="t">⚙️ تغيير حالة الطلب</div>
+      <select class="edit-inp" id="ord-status" onchange="setOrderStatus('${o.id}',this.value)">
+        ${ORDER_STATUS_FLOW.map(s=>`<option value="${s}" ${o.status===s?'selected':''}>${AR_STATUS[s]||s}</option>`).join('')}
+      </select>
+      <div style="color:var(--muted);font-size:12px">يظهر التغيير فوراً عند العميل وصاحب المحطة.</div>
+    </div>`;
+}
+window.setOrderStatus = (id,v) => db.collection('orders').doc(id).set(
+  {status:v, updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true})
+  .catch(e=>alert('تعذّر التحديث: '+e.message));
+
+// ---------- المدفوعات والمحافظ ----------
+function renderPayments(){
+  const totalBal = WALLETS.reduce((s,w)=>s+(Number(w.balance)||0),0);
+  const totalDebt = WALLETS.reduce((s,w)=>s+(Number(w.debt)||0),0);
+  const kpi=(v,l,ic,bg)=>`<div class="kpi"><div class="ic" style="background:${bg}22;color:${bg}">${ic}</div><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const rows = WALLETS.map(w=>{
+    const u=USERS[w.id]||{};
+    return `<tr>
+      <td><b>${u.fullName||w.id.slice(0,6)}</b><div style="color:var(--muted);font-size:12px">${u.phone||''}</div></td>
+      <td><b>${money(w.balance)}</b></td>
+      <td style="color:${(w.debt||0)>0?'var(--red)':'var(--muted)'}">${money(w.debt||0)}</td>
+      <td style="color:var(--muted);font-size:13px">${w.updatedAt&&w.updatedAt.toDate?w.updatedAt.toDate().toLocaleDateString('ar-JO'):'—'}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan=4 class=loading>لا محافظ بعد</td></tr>';
+  $('sec-payments').innerHTML = `
+    <h2>المدفوعات والمحافظ</h2>
+    <div class="kpis">
+      ${kpi(WALLETS.length,'محافظ نشطة','👛','#1e88e5')}
+      ${kpi(money(totalBal),'إجمالي الأرصدة','💰','#2e9e5b')}
+      ${kpi(money(totalDebt),'إجمالي المديونيات','⏰','#e53935')}
+    </div>
+    <div class="panel">
+      <h3>أرصدة المحافظ</h3>
+      <table><thead><tr><th>المستخدم</th><th>الرصيد</th><th>مديونية</th><th>آخر تحديث</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    </div>`;
+}
+
+// ---------- الإعدادات ----------
+window.savePlatform = async () => {
+  const g=id=>document.getElementById(id);
+  const data = {
+    commissionRate: parseFloat(g('set-comm').value)||0,
+    supportPhone: g('set-phone').value.trim(),
+    supportEmail: g('set-email').value.trim(),
+    cities: g('set-cities').value.trim(),
+    minOrderGallons: parseInt(g('set-min').value)||1,
+  };
+  try{ await db.collection('config').doc('platform').set(data,{merge:true});
+    alert('حُفظت إعدادات المنصّة ✅'); }catch(e){ alert('تعذّر الحفظ: '+e.message); }
+};
+function renderSettings(){
+  const p=platformConfig;
+  const fld=(id,label,val,type='text')=>`
+    <label style="display:block;font-size:12px;color:var(--muted);margin:10px 0 4px">${label}</label>
+    <input class="edit-inp" id="${id}" type="${type}" value="${(val==null?'':String(val)).replace(/"/g,'&quot;')}">`;
+  $('sec-settings').innerHTML = `
+    <h2>إعدادات المنصّة</h2>
+    <div class="panel" style="max-width:560px">
+      <h3>الإعدادات العامة</h3>
+      ${fld('set-comm','نسبة عمولة المنصّة الافتراضية (%)',p.commissionRate,'number')}
+      ${fld('set-min','أقل كمية للطلب (جالون)',p.minOrderGallons,'number')}
+      ${fld('set-phone','هاتف الدعم',p.supportPhone)}
+      ${fld('set-email','بريد الدعم',p.supportEmail)}
+      ${fld('set-cities','مدن التغطية (مفصولة بفاصلة)',p.cities)}
+      <button class="btn" style="width:auto;padding:12px 22px;margin-top:16px" onclick="savePlatform()">حفظ الإعدادات</button>
+    </div>
+    <div class="panel" style="max-width:560px">
+      <h3>معلومات</h3>
+      <div class="d-row"><span class="k">إصدار اللوحة</span><span>1.0</span></div>
+      <div class="d-row"><span class="k">المشروع</span><span dir="ltr">maak-app-4f605</span></div>
+    </div>`;
+}
+
+// ---------- العمولات والديون ----------
+const RULE_LABEL = {monthly:'شهري', cycle10:'كل 10 أيام', byVolume:'حسب المبيعات', custom:'مخصص'};
+const stationRate = s => (s.commissionRate!=null ? Number(s.commissionRate) : 0.10);
+const stationSales = id => ordersOf(id).filter(isDelivered).reduce((x,o)=>x+(Number(o.total)||0),0);
+const stationCollected = id => SETTLEMENTS.filter(x=>x.stationId===id).reduce((x,s)=>x+(Number(s.amount)||0),0);
+function stationFin(s){
+  const sales = stationSales(s.id);
+  const rate = stationRate(s);
+  const commission = sales*rate;
+  const collected = stationCollected(s.id);
+  const debt = Math.max(0, commission-collected);
+  let status = 'active';
+  if(debt<=0.01 && commission>0) status='collected';
+  else if(debt >= (commissionConfig.threshold||500)) status='overdue';
+  return {sales,rate,commission,collected,debt,status};
+}
+const FIN_ST = {overdue:{t:'متأخر',c:'b-red'}, collected:{t:'تم التحصيل',c:'b-green'}, active:{t:'نشط',c:'b-gray'}};
+
+window.applyFinFilters = () => {
+  finFilters = {q:(document.getElementById('fin-q')||{}).value||'', status:(document.getElementById('fin-status')||{}).value||'all'};
+  renderFin();
+};
+window.setRule = (r) => { commissionConfig={...commissionConfig, rule:r}; renderFin(); };
+window.saveRule = async () => {
+  const th=parseFloat((document.getElementById('fin-threshold')||{}).value)||0;
+  try{ await db.collection('config').doc('commission').set(
+    {rule:commissionConfig.rule, threshold:th},{merge:true});
+    alert('حُفظت قاعدة التسوية ✅'); }catch(e){ alert('تعذّر الحفظ: '+e.message); }
+};
+window.settleStation = async (id) => {
+  const s=STATIONS.find(x=>x.id===id); if(!s) return;
+  const fin=stationFin(s);
+  if(fin.debt<=0){ alert('لا مديونية على هذه المحطة.'); return; }
+  if(!confirm(`تأكيد تحصيل ${fin.debt.toFixed(1)} د.أ من ${s.name}؟`)) return;
+  try{
+    await db.collection('settlements').add({
+      stationId:id, ownerId:s.ownerId||'', stationName:s.name||'',
+      amount:fin.debt, note:'تسوية يدوية',
+      collectedAt:firebase.firestore.FieldValue.serverTimestamp()});
+    alert('تم تسجيل التحصيل ✅');
+  }catch(e){ alert('تعذّر: '+e.message); }
+};
+
+function renderFin(){
+  let totalComm=0, totalCollected=0, totalDebt=0, overdue=0;
+  STATIONS.forEach(s=>{const f=stationFin(s);totalComm+=f.commission;totalCollected+=f.collected;totalDebt+=f.debt;if(f.status==='overdue')overdue++;});
+  const kpi=(v,l,ic,bg)=>`<div class="kpi"><div class="ic" style="background:${bg}22;color:${bg}">${ic}</div><div class="v">${v}</div><div class="l">${l}</div></div>`;
+
+  let list = STATIONS.filter(s=>stationSales(s.id)>0 || stationCollected(s.id)>0);
+  if(finFilters.q){ const q=finFilters.q.trim(); list=list.filter(s=>(s.name||'').includes(q)); }
+  if(finFilters.status!=='all') list=list.filter(s=>stationFin(s).status===finFilters.status);
+
+  const rows = list.map(s=>{
+    const f=stationFin(s); const st=FIN_ST[f.status];
+    return `<tr>
+      <td><b>${s.name||'—'}</b><div style="color:var(--muted);font-size:12px">${s.city||''}</div></td>
+      <td>${money(f.sales)}</td>
+      <td><b>${money(f.commission)}</b><div style="color:var(--muted);font-size:12px">${Math.round(f.rate*100)}%</div></td>
+      <td style="color:${f.debt>0?'var(--red)':'var(--muted)'}"><b>${money(f.debt)}</b></td>
+      <td><span class="badge b-gray">${RULE_LABEL[commissionConfig.rule]||'—'}</span></td>
+      <td><span class="badge ${st.c}">${st.t}</span></td>
+      <td><button class="act" onclick="settleStation('${s.id}')" ${f.debt<=0?'disabled':''}>تحصيل</button></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan=7 class=loading>لا بيانات مالية بعد</td></tr>';
+
+  const ruleRadio = (key,title,sub)=>`
+    <div onclick="setRule('${key}')" style="cursor:pointer;padding:10px;border-radius:10px;margin-bottom:8px;border:1px solid ${commissionConfig.rule===key?'var(--primary)':'var(--border)'};background:${commissionConfig.rule===key?'#e3f0fb':'#fff'}">
+      <b style="font-size:13px">${commissionConfig.rule===key?'◉':'◯'} ${title}</b>
+      <div style="color:var(--muted);font-size:11px;margin-top:2px">${sub}</div>
+    </div>`;
+
+  $('sec-fin').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div><h2 style="margin:0">إدارة العمولات والديون</h2>
+        <span style="color:var(--muted);font-size:13px">متابعة تحصيل العمولات وتسوية المديونيات</span></div>
+      <div style="display:flex;gap:8px">
+        <button class="act" style="padding:10px 16px" onclick="alert('استخدم زر «تحصيل» بجانب كل محطة لتسوية مديونيتها.')">إجراء تسوية يدوية</button>
+      </div>
+    </div>
+    <div class="kpis">
+      ${kpi(money(totalComm),'إجمالي العمولات','🧮','#1e88e5')}
+      ${kpi(money(totalCollected),'عمولات محصّلة','✅','#2e9e5b')}
+      ${kpi(money(totalDebt),'مديونيات مستحقة','⏰','#e53935')}
+      ${kpi(overdue+' محطة','تسويات متأخرة','⚠️','#f4a621')}
+    </div>
+    <div style="display:grid;grid-template-columns:300px 1fr;gap:16px">
+      <div class="panel" style="background:var(--navy);color:#fff">
+        <h3 style="color:#fff">⚖️ قواعد التسوية</h3>
+        <div style="color:rgba(255,255,255,.6);font-size:12px;margin-bottom:12px">تخصيص نظام تحصيل العمولات للمحطات</div>
+        ${ruleRadio('monthly','تسوية شهرية','نهاية كل شهر ميلادي لكافة المبيعات')}
+        ${ruleRadio('cycle10','دورة 10 أيام','يتم طلب التحصيل كل 10 أيام آلياً')}
+        ${ruleRadio('byVolume','حسب حجم المبيعات','كل 10 قوارير مباعة يتم التحصيل')}
+        ${ruleRadio('custom','حد مالي مخصّص','التحصيل عند تجاوز مبلغ معيّن')}
+        <label style="color:rgba(255,255,255,.7);font-size:12px">الحد المالي (د.أ)</label>
+        <input id="fin-threshold" class="edit-inp" type="number" value="${commissionConfig.threshold||500}" style="color:#111">
+        <button class="btn" style="width:100%;margin-top:10px" onclick="saveRule()">حفظ التغييرات للقاعدة</button>
+      </div>
+      <div>
+        <div class="panel" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+          <div style="flex:2;min-width:160px"><label style="font-size:12px;color:var(--muted)">البحث عن محطة</label>
+            <input class="edit-inp" id="fin-q" placeholder="اسم المحطة…" value="${finFilters.q}"></div>
+          <div style="flex:1;min-width:120px"><label style="font-size:12px;color:var(--muted)">حالة التسوية</label>
+            <select class="edit-inp" id="fin-status">
+              <option value="all" ${finFilters.status==='all'?'selected':''}>الكل</option>
+              <option value="overdue" ${finFilters.status==='overdue'?'selected':''}>متأخر</option>
+              <option value="collected" ${finFilters.status==='collected'?'selected':''}>تم التحصيل</option>
+              <option value="active" ${finFilters.status==='active'?'selected':''}>نشط</option>
+            </select></div>
+          <button class="btn" style="width:auto;padding:11px 18px" onclick="applyFinFilters()">تصفية</button>
+        </div>
+        <div class="panel">
+          <table><thead><tr>
+            <th>المحطة</th><th>حجم المبيعات</th><th>العمولة</th><th>المديونية</th><th>قاعدة التسوية</th><th>الحالة</th><th>إجراء</th>
+          </tr></thead><tbody>${rows}</tbody></table>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ---------- تذاكر الدعم / الشكاوى ----------
+const TK_STATUS = {open:{t:'مفتوحة',c:'b-amber'}, inProgress:{t:'قيد المعالجة',c:'b-amber'},
+  waiting:{t:'بانتظار الرد',c:'b-gray'}, resolved:{t:'تم حلها',c:'b-green'}};
+const TK_PRIO = {high:{t:'مرتفعة',c:'b-red'}, medium:{t:'متوسطة',c:'b-amber'}, low:{t:'منخفضة',c:'b-gray'}};
+const tkStatus = t => t.status||'open';
+const tkPrio = t => t.priority||'medium';
+let openTicketId = null;
+const TK_MSGS = {};
+
+function renderSupport(){
+  const open = TICKETS.filter(t=>tkStatus(t)==='open').length;
+  const prog = TICKETS.filter(t=>tkStatus(t)==='inProgress').length;
+  const wait = TICKETS.filter(t=>tkStatus(t)==='waiting').length;
+  const done = TICKETS.filter(t=>tkStatus(t)==='resolved').length;
+  const active = TICKETS.filter(t=>tkStatus(t)!=='resolved').length;
+  const badge=$('supCount'); if(badge) badge.textContent = active || '';
+  const kpi=(v,l,ic,bg)=>`<div class="kpi"><div class="ic" style="background:${bg}22;color:${bg}">${ic}</div><div class="v">${v}</div><div class="l">${l}</div></div>`;
+
+  const rows = TICKETS.slice().sort((a,b)=>{
+    const x=a.createdAt&&a.createdAt.toDate?a.createdAt.toDate():0;
+    const y=b.createdAt&&b.createdAt.toDate?b.createdAt.toDate():0; return y-x;
+  }).slice(0,LIMITS.support).map(t=>{
+    const st=TK_STATUS[tkStatus(t)]||{t:tkStatus(t),c:'b-gray'};
+    const pr=TK_PRIO[tkPrio(t)]||{t:tkPrio(t),c:'b-gray'};
+    const target = t.stationName || (t.orderId?('طلب #'+t.orderId.slice(0,4)):'دعم عام');
+    return `<tr>
+      <td><b style="color:var(--primary);cursor:pointer" onclick="openTicket('${t.id}')">#${t.number||t.id.slice(0,4)}</b></td>
+      <td>${t.customerName||'—'}</td>
+      <td>${target}</td>
+      <td>${t.department||'—'}</td>
+      <td><span class="badge ${pr.c}">${pr.t}</span></td>
+      <td><span class="badge ${st.c}">${st.t}</span></td>
+      <td style="color:var(--muted);font-size:13px">${fmtDate(t.createdAt)}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan=7 class=loading>لا توجد تذاكر</td></tr>';
+
+  $('sec-support').innerHTML = `
+    <h2>إدارة تذاكر الدعم</h2>
+    <div class="kpis">
+      ${kpi(open,'تذاكر مفتوحة','📮','#1e88e5')}
+      ${kpi(prog,'قيد المعالجة','🔄','#f4a621')}
+      ${kpi(wait,'بانتظار الرد','⏳','#7b57e0')}
+      ${kpi(done,'تم حلها','✅','#2e9e5b')}
+    </div>
+    <div class="panel">
+      <h3>قائمة التذاكر الحالية <span class="badge b-gray">${active} نشطة</span></h3>
+      <table><thead><tr>
+        <th>رقم التذكرة</th><th>العميل</th><th>المحطة/الطلب</th><th>القسم</th><th>الأولوية</th><th>الحالة</th><th>التاريخ</th>
+      </tr></thead><tbody>${rows}</tbody></table>
+      ${moreBtn('support', TICKETS.length)}
+    </div>`;
+}
+
+window.openTicket = async (id) => {
+  openTicketId = id;
+  $('overlay').classList.remove('hidden');
+  try{const m=await db.collection('tickets').doc(id).collection('messages').orderBy('createdAt').get();
+    TK_MSGS[id]=m.docs.map(d=>d.data());}catch(e){TK_MSGS[id]=[];}
+  // استماع لحظي لردود هذه التذكرة
+  if(window._tkUnsub) window._tkUnsub();
+  window._tkUnsub = db.collection('tickets').doc(id).collection('messages').orderBy('createdAt')
+    .onSnapshot(s=>{TK_MSGS[id]=s.docs.map(d=>d.data()); if(openTicketId===id) renderTicketDetail();},()=>{});
+  renderTicketDetail();
+};
+window.closeTicket = () => { openTicketId=null; if(window._tkUnsub){window._tkUnsub();window._tkUnsub=null;} $('overlay').classList.add('hidden'); };
+
+function renderTicketDetail(){
+  if(!openTicketId) return;
+  const t = TICKETS.find(x=>x.id===openTicketId); if(!t){ closeTicket(); return; }
+  const st=TK_STATUS[tkStatus(t)]||{t:tkStatus(t),c:'b-gray'};
+  const pr=TK_PRIO[tkPrio(t)]||{t:tkPrio(t),c:'b-gray'};
+  const msgs = TK_MSGS[openTicketId]||[];
+  const thread = msgs.map(m=>{
+    const time = m.createdAt&&m.createdAt.toDate?m.createdAt.toDate().toLocaleString('ar-JO'):'';
+    return `<div class="d-order" style="flex-direction:column;align-items:stretch">
+      <div style="display:flex;justify-content:space-between"><b>${m.senderName||'مستخدم'}</b>
+        <span style="color:var(--muted);font-size:11px">${time}</span></div>
+      <div style="margin-top:4px">${m.body||''}</div></div>`;
+  }).join('') || '<span style="color:var(--muted)">لا ردود بعد</span>';
+
+  const target = t.stationName || (t.orderId?('طلب #'+t.orderId):'دعم عام');
+  $('drawer').innerHTML = `
+    <div class="d-head">
+      <button class="x" onclick="closeTicket()">✕</button>
+      <div class="info"><b>تذكرة #${t.number||t.id.slice(0,4)}</b>
+        <small>${t.department||''} · <span class="badge ${st.c}">${st.t}</span> <span class="badge ${pr.c}">${pr.t}</span></small></div>
+    </div>
+    <div class="d-sec"><div class="t">👤 معلومات العميل</div>
+      ${row('الاسم', `<b>${t.customerName||'—'}</b>`)}
+      ${row('رقم الجوال', t.customerPhone?`<a dir="ltr" href="tel:${t.customerPhone}">${t.customerPhone}</a>`:'—')}
+      ${row('الجهة المعنيّة', target)}
+    </div>
+    <div class="d-sec"><div class="t">📝 تفاصيل الشكوى</div>
+      <div style="font-weight:700;margin-bottom:6px">${t.subject||''}</div>
+      <div style="color:var(--text);line-height:1.7">${t.body||''}</div>
+    </div>
+    <div class="d-sec"><div class="t">💬 سجل المحادثة</div>${thread}</div>
+    <div class="d-sec"><div class="t">⚙️ تغيير الحالة والأولوية</div>
+      <label class="k" style="font-size:12px;color:var(--muted)">الحالة</label>
+      <select class="edit-inp" id="tk-status" onchange="setTicketStatus('${t.id}',this.value)">
+        ${Object.entries(TK_STATUS).map(([k,v])=>`<option value="${k}" ${tkStatus(t)===k?'selected':''}>${v.t}</option>`).join('')}
+      </select>
+      <label class="k" style="font-size:12px;color:var(--muted)">الأولوية</label>
+      <select class="edit-inp" id="tk-prio" onchange="setTicketPriority('${t.id}',this.value)">
+        ${Object.entries(TK_PRIO).map(([k,v])=>`<option value="${k}" ${tkPrio(t)===k?'selected':''}>${v.t}</option>`).join('')}
+      </select>
+    </div>
+    <div class="d-foot" style="flex-direction:column;gap:8px">
+      <textarea id="tk-reply" class="edit-inp" rows="2" placeholder="اكتب رداً على العميل…" style="margin:0"></textarea>
+      <div style="display:flex;gap:8px;width:100%">
+        <button class="on" style="flex:1;background:var(--primary);color:#fff;border-color:var(--primary)" onclick="replyTicket('${t.id}')">إرسال الرد</button>
+        <button onclick="setTicketStatus('${t.id}','resolved')">وسم كمحلولة</button>
+      </div>
+    </div>`;
+}
+window.setTicketStatus = (id,v) => db.collection('tickets').doc(id).set(
+  {status:v, updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+window.setTicketPriority = (id,v) => db.collection('tickets').doc(id).set({priority:v},{merge:true});
+window.replyTicket = async (id) => {
+  const el=document.getElementById('tk-reply'); const body=(el.value||'').trim();
+  if(!body){ alert('اكتب رداً أولاً.'); return; }
+  const me = auth.currentUser;
+  await db.collection('tickets').doc(id).collection('messages').add({
+    senderId: me?me.uid:'admin', senderName:'الدعم الفني', body,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+  await db.collection('tickets').doc(id).set(
+    {status:'waiting', updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  el.value='';
+};
+
+// ---------- إدارة العملاء / المستخدمون ----------
+const isCustomer = u => (u.accountType||'customer') !== 'station_owner';
+const userStatus = u => u.blocked ? 'blocked' : (u.disabled ? 'disabled' : 'active');
+const USER_ST = {active:{t:'نشط',c:'b-green'}, disabled:{t:'معطّل',c:'b-gray'}, blocked:{t:'محظور',c:'b-red'}};
+const userOrders = uid => ORDERS.filter(o=>o.customerId===uid);
+const userSpend = uid => userOrders(uid).filter(o=>o.status==='delivered').reduce((s,o)=>s+(Number(o.total)||0),0);
+function userLastActivity(uid){
+  const os=userOrders(uid); let m=null;
+  os.forEach(o=>{const t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null; if(t&&(!m||t>m))m=t;});
+  if(!m) return '—';
+  const days=Math.floor((new Date()-m)/86400000);
+  if(days<=0) return 'اليوم'; if(days===1) return 'أمس';
+  if(days<7) return `منذ ${days} أيام`; if(days<30) return `منذ ${Math.floor(days/7)} أسابيع`;
+  return `منذ ${Math.floor(days/30)} أشهر`;
+}
+
+function userCities(){ return [...new Set(USERS_LIST.map(u=>u.city).filter(Boolean))]; }
+
+function filteredUsers(){
+  const f=userFilters;
+  return USERS_LIST.filter(isCustomer).filter(u=>{
+    if(f.city!=='all' && u.city!==f.city) return false;
+    if(f.status!=='all' && userStatus(u)!==f.status) return false;
+    if(f.q){ const q=f.q.trim();
+      const hit=(u.fullName||'').includes(q)||(u.phone||'').includes(q);
+      if(!hit) return false; }
+    return true;
+  });
+}
+
+window.applyUserFilters = () => {
+  userFilters = {
+    q: document.getElementById('uf-q').value,
+    city: document.getElementById('uf-city').value,
+    status: document.getElementById('uf-status').value,
+  };
+  renderUsers();
+};
+window.resetUserFilters = () => { userFilters={q:'',city:'all',status:'all'}; renderUsers(); };
+
+function renderUsers(){
+  const list = filteredUsers();
+  const cityOpts = ['<option value="all">الكل</option>']
+    .concat(userCities().map(c=>`<option value="${c}" ${userFilters.city===c?'selected':''}>${c}</option>`)).join('');
+  const rows = list.slice(0,LIMITS.users).map(u=>{
+    const stt=USER_ST[userStatus(u)];
+    return `<tr>
+      <td><b style="color:var(--primary);cursor:pointer" onclick="openUser('${u.id}')">${u.fullName||'—'}</b>
+        <div style="color:var(--muted);font-size:12px">${u.city||''}${u.region?'، '+u.region:''}</div></td>
+      <td dir="ltr">${u.phone||'—'}</td>
+      <td>${userOrders(u.id).length} طلب</td>
+      <td><b>${money(userSpend(u.id))}</b></td>
+      <td style="color:var(--muted);font-size:13px">${userLastActivity(u.id)}</td>
+      <td>${(u.complaints||0)>0?`<span class="badge b-red">${u.complaints}</span>`:'0'}</td>
+      <td><span class="badge ${stt.c}">${stt.t}</span></td>
+      <td><button class="act" onclick="openUser('${u.id}')">⋯</button></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan=8 class=loading>لا يوجد عملاء مطابقون</td></tr>';
+
+  const totalCustomers = USERS_LIST.filter(isCustomer).length;
+  $('sec-users').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div><h2 style="margin:0">إدارة العملاء</h2>
+        <span style="color:var(--muted);font-size:13px">إجمالي العملاء المسجّلين: <b>${totalCustomers.toLocaleString('ar')}</b></span></div>
+      <button class="btn" style="width:auto;padding:10px 18px" onclick="alert('يُضاف العميل عبر التسجيل في التطبيق.')">＋ إضافة عميل جديد</button>
+    </div>
+    <div class="panel" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:14px">
+      <div style="flex:2;min-width:180px"><label style="font-size:12px;color:var(--muted)">البحث بالاسم أو الجوال</label>
+        <input class="edit-inp" id="uf-q" placeholder="مثال: أحمد محمد…" value="${userFilters.q}"></div>
+      <div style="flex:1;min-width:120px"><label style="font-size:12px;color:var(--muted)">المدينة</label>
+        <select class="edit-inp" id="uf-city">${cityOpts}</select></div>
+      <div style="flex:1;min-width:120px"><label style="font-size:12px;color:var(--muted)">حالة الحساب</label>
+        <select class="edit-inp" id="uf-status">
+          <option value="all" ${userFilters.status==='all'?'selected':''}>الكل</option>
+          <option value="active" ${userFilters.status==='active'?'selected':''}>نشط</option>
+          <option value="disabled" ${userFilters.status==='disabled'?'selected':''}>معطّل</option>
+          <option value="blocked" ${userFilters.status==='blocked'?'selected':''}>محظور</option>
+        </select></div>
+      <button class="btn" style="width:auto;padding:11px 18px" onclick="applyUserFilters()">تطبيق الفلاتر</button>
+      <button class="act" style="padding:11px 16px" onclick="resetUserFilters()">إعادة تعيين</button>
+    </div>
+    <div class="panel">
+      <table><thead><tr>
+        <th>الاسم</th><th>رقم الجوال</th><th>الطلبات</th><th>إجمالي الإنفاق</th><th>آخر نشاط</th><th>الشكاوى</th><th>الحالة</th><th>إجراءات</th>
+      </tr></thead><tbody>${rows}</tbody></table>
+      <div style="color:var(--muted);font-size:13px;margin-top:10px">عرض ${Math.min(list.length,LIMITS.users)} من أصل ${list.length} عميل</div>
+      ${moreBtn('users', list.length)}
+    </div>`;
+}
+
+// تفاصيل العميل (لوحة جانبية)
+let openUserId = null;
+const USER_ADDR = {};
+window.openUser = async (id) => {
+  openUserId = id;
+  $('overlay').classList.remove('hidden');
+  if(!USER_ADDR[id]){
+    try{const a=await db.collection('users').doc(id).collection('addresses').limit(10).get();
+      USER_ADDR[id]=a.docs.map(d=>d.data());}catch(e){USER_ADDR[id]=[];}
+  }
+  renderUserDetail();
+};
+window.closeUser = () => { openUserId=null; $('overlay').classList.add('hidden'); };
+
+function renderUserDetail(){
+  if(!openUserId) return;
+  const u = USERS[openUserId]; if(!u){ closeUser(); return; }
+  const os = userOrders(openUserId);
+  const stt = USER_ST[userStatus(u)];
+  const addrs = (USER_ADDR[openUserId]||[]).map(a=>`
+    <div class="d-order"><div><b>${a.label||a.title||'عنوان'}</b>
+      <div style="color:var(--muted);font-size:12px">${a.details||a.address||[a.city,a.region,a.street].filter(Boolean).join('، ')||''}</div></div>
+      <span>📍</span></div>`).join('') || '<span style="color:var(--muted)">لا عناوين محفوظة</span>';
+  const recentOrders = os.slice(0,5).map(o=>{
+    const st=STATIONS.find(x=>x.id===o.stationId);
+    return `<div class="d-order"><div><b>طلب #${o.orderNumber||o.id.slice(0,4)}</b>
+      <div style="color:var(--muted);font-size:12px">${st?st.name:''} · ${AR_STATUS[o.status]||o.status||''}</div></div>
+      <div class="amt">${money(o.total)}</div></div>`;
+  }).join('') || '<span style="color:var(--muted)">لا طلبات</span>';
+
+  $('drawer').innerHTML = `
+    <div class="d-head">
+      <button class="x" onclick="closeUser()">✕</button>
+      <div class="info"><b>تفاصيل العميل</b></div>
+    </div>
+    <div style="text-align:center;padding:18px">
+      <div style="width:84px;height:84px;border-radius:50%;background:var(--bg);margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:34px">👤</div>
+      <div style="font-size:18px;font-weight:800;margin-top:10px">${u.fullName||'—'}</div>
+      <div style="color:var(--muted);font-size:13px">📍 ${[u.city,u.region].filter(Boolean).join('، ')||'—'}</div>
+      <div style="margin-top:6px"><span class="badge ${stt.c}">${stt.t}</span></div>
+    </div>
+    <div style="display:flex;gap:10px;padding:0 20px 16px">
+      <div class="kpi" style="flex:1;text-align:center"><div class="v">${os.length}</div><div class="l">عدد الطلبات</div></div>
+      <div class="kpi" style="flex:1;text-align:center"><div class="v">${money(userSpend(openUserId))}</div><div class="l">إجمالي المشتريات</div></div>
+    </div>
+    <div class="d-sec"><div class="t">📇 الملف الشخصي</div>
+      ${row('رقم الجوال', u.phone?`<a dir="ltr" href="tel:${u.phone}">${u.phone}</a>`:'—')}
+      ${row('البريد الإلكتروني', u.email?`<span dir="ltr">${u.email}</span>`:'—')}
+      ${row('تاريخ الانضمام', fmtDate(u.createdAt||u.joinedAt))}
+      ${row('نوع الحساب', isCustomer(u)?'عميل فردي':'صاحب محطة')}
+    </div>
+    <div class="d-sec"><div class="t">🏠 العناوين المحفوظة</div>${addrs}</div>
+    <div class="d-sec"><div class="t">🧾 آخر الطلبات</div>${recentOrders}</div>
+    <div class="d-foot" style="flex-wrap:wrap">
+      <button onclick="toggleUserDisabled('${openUserId}',${!u.disabled})">${u.disabled?'تفعيل الحساب':'تعطيل الحساب'}</button>
+      <button class="block" onclick="toggleUserBlocked('${openUserId}',${!u.blocked})">${u.blocked?'رفع الحظر':'حظر العميل'}</button>
+      <button class="on" style="flex-basis:100%;background:var(--navy);color:#fff;border-color:var(--navy)" onclick="editUser('${openUserId}')">تعديل بيانات العميل</button>
+    </div>`;
+}
+window.toggleUserDisabled = (id,v) => db.collection('users').doc(id).set({disabled:v},{merge:true});
+window.toggleUserBlocked  = (id,v) => db.collection('users').doc(id).set({blocked:v},{merge:true});
+window.editUser = (id) => {
+  const u=USERS[id]||{};
+  const name=prompt('اسم العميل:', u.fullName||''); if(name===null) return;
+  const phone=prompt('رقم الجوال:', u.phone||''); if(phone===null) return;
+  const city=prompt('المدينة:', u.city||''); if(city===null) return;
+  db.collection('users').doc(id).set(
+    {fullName:name.trim(), phone:phone.trim(), city:city.trim()},{merge:true})
+    .then(()=>alert('تم الحفظ.')).catch(e=>alert('تعذّر الحفظ: '+e.message));
+};
+
+// ---------- الباقات والاشتراكات ----------
+const SUB_STATES = {
+  active:{t:'نشط',c:'b-green'}, expiring:{t:'تنتهي قريباً',c:'b-amber'},
+  grace:{t:'فترة سماح',c:'b-amber'}, suspended:{t:'موقوف',c:'b-red'}, overdue:{t:'متأخر',c:'b-red'}
+};
+const ALL_FEATURES = ['دعم في متواصل 24/7','تقارير استهلاك يومية','تنبيهات عبر البريد و SMS','نقطة توزيع دعم فني','أولوية في الظهور'];
+
+function subExpiry(s){
+  const v=s.expiresAt; if(v&&v.toDate)return v.toDate(); if(typeof v==='string'){const d=new Date(v);return isNaN(d)?null:d;} return null;
+}
+function subStatus(s){
+  if(s.status) return s.status;            // حالة صريحة إن وُجدت
+  const e=subExpiry(s); if(!e) return 'active';
+  const days=(e-new Date())/86400000;
+  if(days<0) return 'overdue';
+  if(days<=7) return 'expiring';
+  return 'active';
+}
+
+function renderSubs(){
+  const byStatus = st => SUBS.filter(s=>subStatus(s)===st).length;
+  const active=byStatus('active'), expiring=byStatus('expiring'),
+        grace=byStatus('grace'), suspended=byStatus('suspended')+byStatus('overdue');
+  const kpi=(v,l,ic,bg)=>`<div class="kpi"><div class="ic" style="background:${bg}22;color:${bg}">${ic}</div><div class="v">${v}</div><div class="l">${l}</div></div>`;
+
+  const planRows = PLANS.map(p=>{
+    const stations = SUBS.filter(s=>s.planId===p.id).length;
+    const on = p.active!==false;
+    const feats = (p.features||[]).slice(0,2).map(f=>`<span class="badge b-gray" style="margin:2px">${f}</span>`).join('')||'—';
+    return `<tr>
+      <td><b style="color:var(--primary);cursor:pointer" onclick="editPlan('${p.id}')">${p.name||'—'}</b></td>
+      <td>${money(p.price)}</td>
+      <td>${p.durationMonths||1} شهر</td>
+      <td>${feats}</td>
+      <td>${stations}</td>
+      <td><span class="badge ${on?'b-green':'b-gray'}">${on?'نشط':'موقوف'}</span></td>
+      <td style="white-space:nowrap">
+        <button class="act" onclick="editPlan('${p.id}')">✏️</button>
+        <button class="act" onclick="togglePlan('${p.id}',${!on})">${on?'⏸️':'▶️'}</button>
+        <button class="act danger" onclick="deletePlan('${p.id}')">🗑️</button>
+      </td></tr>`;
+  }).join('') || '<tr><td colspan=7 class=loading>لا توجد باقات — أنشئ باقتك الأولى</td></tr>';
+
+  // آخر التجديدات
+  const renewals = SUBS.slice().sort((a,b)=>{
+    const x=subExpiry(a)||0, y=subExpiry(b)||0; return y-x;
+  }).slice(0,5).map(s=>`
+    <div class="d-order"><div><b>${s.stationName||stationName(s)}</b>
+      <div style="color:var(--muted);font-size:12px">${s.planName||''} · ${fmtDate(s.expiresAt)}</div></div>
+      <div style="text-align:left"><div class="amt">${money(s.price)}</div>
+        <span class="badge ${SUB_STATES[subStatus(s)]?.c||'b-gray'}">${SUB_STATES[subStatus(s)]?.t||subStatus(s)}</span></div>
+    </div>`).join('') || '<span style="color:var(--muted)">لا توجد اشتراكات بعد</span>';
+
+  // المتأخرة
+  const overdue = SUBS.filter(s=>['overdue','suspended','grace'].includes(subStatus(s)));
+  const overdueList = overdue.slice(0,6).map(s=>`
+    <div class="d-order"><div><b>${s.stationName||stationName(s)}</b>
+      <div style="color:var(--red);font-size:12px">استحقاق: ${fmtDate(s.expiresAt)}</div></div>
+      <div style="text-align:left"><div class="amt">${money(s.price)}</div>
+        <button class="act" onclick="notifySub('${s.id}')">إرسال تنبيه</button></div>
+    </div>`).join('') || '<span style="color:var(--muted)">لا اشتراكات متأخرة 🎉</span>';
+
+  $('sec-subs').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
+      <h2 style="margin:0">الباقات والاشتراكات</h2>
+      <div style="display:flex;gap:8px">
+        ${PLANS.length===0?'<button class="act" style="padding:10px 16px" onclick="seedPlans()">إنشاء الباقات الافتراضية</button>':''}
+        <button class="btn" style="width:auto;padding:10px 18px" onclick="newPlan()">＋ إنشاء باقة جديدة</button>
+      </div>
+    </div>
+    <div class="kpis">
+      ${kpi(active,'الاشتراكات النشطة','✅','#2e9e5b')}
+      ${kpi(expiring,'تنتهي قريباً','⏰','#1e88e5')}
+      ${kpi(grace,'في فترة السماح','🚩','#f4a621')}
+      ${kpi(suspended,'اشتراكات موقوفة','⛔','#e53935')}
+    </div>
+    <div class="panel">
+      <h3>📦 باقات الخدمات</h3>
+      <table><thead><tr>
+        <th>اسم الباقة</th><th>السعر</th><th>المدة</th><th>المميزات</th><th>المحطات</th><th>الحالة</th><th>الإجراءات</th>
+      </tr></thead><tbody>${planRows}</tbody></table>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div class="panel"><h3>🕓 سجل التجديدات الأخيرة</h3>${renewals}</div>
+      <div class="panel"><h3>⚠️ الاشتراكات المتأخرة <span class="badge b-red">${overdue.length} إخطار</span></h3>${overdueList}</div>
+    </div>`;
+}
+function stationName(s){ const st=STATIONS.find(x=>x.id===s.stationId); return st?st.name:(s.stationId||'محطة'); }
+
+// نموذج إنشاء/تعديل باقة (يستخدم اللوحة الجانبية)
+window.newPlan = () => openPlanForm(null);
+window.editPlan = (id) => openPlanForm(PLANS.find(p=>p.id===id)||null);
+function openPlanForm(p){
+  p = p || {};
+  $('overlay').classList.remove('hidden');
+  const v = x => (x==null?'':String(x)).replace(/"/g,'&quot;');
+  const feats = ALL_FEATURES.map((f,i)=>`
+    <label style="display:flex;align-items:center;gap:8px;padding:8px 0;font-size:14px">
+      <input type="checkbox" id="pf-${i}" ${(p.features||[]).includes(f)?'checked':''}> ${f}</label>`).join('');
+  $('drawer').innerHTML = `
+    <div class="d-head">
+      <button class="x" onclick="closeStation()">✕</button>
+      <div class="info"><b>${p.id?'تعديل الباقة':'إنشاء باقة جديدة'}</b>
+        <small>تُحفظ في Firebase وتظهر لأصحاب المحطات</small></div>
+    </div>
+    <div class="d-sec">
+      <label class="k" style="font-size:12px;color:var(--muted)">اسم الباقة</label>
+      <input class="edit-inp" id="pl-name" placeholder="مثال: الباقة الذهبية" value="${v(p.name)}">
+      <label class="k" style="font-size:12px;color:var(--muted)">وصف الباقة</label>
+      <textarea class="edit-inp" id="pl-desc" rows="2" placeholder="وصف تفصيلي لخدمات الباقة…">${v(p.description)}</textarea>
+      <div style="display:flex;gap:10px">
+        <div style="flex:1"><label class="k" style="font-size:12px;color:var(--muted)">السعر (د.أ)</label>
+          <input class="edit-inp" id="pl-price" type="number" value="${v(p.price)}"></div>
+        <div style="flex:1"><label class="k" style="font-size:12px;color:var(--muted)">المدة (بالأشهر)</label>
+          <input class="edit-inp" id="pl-dur" type="number" value="${v(p.durationMonths||1)}"></div>
+      </div>
+      <label class="k" style="font-size:12px;color:var(--muted)">فترة السماح (أيام)</label>
+      <input class="edit-inp" id="pl-grace" type="number" value="${v(p.graceDays||3)}">
+      <label style="display:flex;justify-content:space-between;align-items:center;padding:12px 0">
+        <span>تجديد تلقائي عند انتهاء المدة</span>
+        <input type="checkbox" id="pl-auto" ${p.autoRenew?'checked':''}></label>
+      <div class="t" style="font-weight:700;margin:6px 0">قائمة المميزات</div>
+      ${feats}
+    </div>
+    <div class="d-foot">
+      <button class="on" style="background:var(--primary);color:#fff;border-color:var(--primary)" onclick="savePlan('${p.id||''}')">حفظ الباقة</button>
+      <button onclick="closeStation()">إلغاء</button>
+    </div>`;
+}
+window.savePlan = async (id) => {
+  const num=v=>{const n=parseFloat(v);return isNaN(n)?0:n;};
+  const features = ALL_FEATURES.filter((_,i)=>document.getElementById('pf-'+i).checked);
+  const data = {
+    name: $('pl-name').value.trim(),
+    description: $('pl-desc').value.trim(),
+    price: num($('pl-price').value),
+    durationMonths: Math.round(num($('pl-dur').value))||1,
+    graceDays: Math.round(num($('pl-grace').value)),
+    autoRenew: $('pl-auto').checked,
+    features, active:true,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  };
+  if(!data.name){ alert('أدخل اسم الباقة.'); return; }
+  try{
+    if(id) await db.collection('plans').doc(id).set(data,{merge:true});
+    else await db.collection('plans').add({...data, createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    closeStation();
+  }catch(e){ alert('تعذّر الحفظ: '+e.message); }
+};
+window.seedPlans = async () => {
+  if(!confirm('إنشاء 3 باقات افتراضية؟')) return;
+  const defaults = [
+    {name:'الباقة الأساسية', description:'مناسبة للمحطات الناشئة.', price:150, durationMonths:1, graceDays:3, autoRenew:false, features:['دعم في متواصل 24/7','نقطة توزيع دعم فني'], active:true},
+    {name:'باقة المحترفين', description:'للمحطات المتوسطة ذات الطلبات المتزايدة.', price:450, durationMonths:3, graceDays:5, autoRenew:true, features:['دعم في متواصل 24/7','تقارير استهلاك يومية','أولوية في الظهور'], active:true},
+    {name:'الباقة الذهبية', description:'أعلى مستوى خدمة وأولوية VIP.', price:1200, durationMonths:12, graceDays:10, autoRenew:true, features:['دعم في متواصل 24/7','تقارير استهلاك يومية','تنبيهات عبر البريد و SMS','أولوية في الظهور'], active:true},
+  ];
+  try{
+    for(const p of defaults){
+      await db.collection('plans').add({...p, createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    }
+    alert('تم إنشاء الباقات الافتراضية ✅');
+  }catch(e){ alert('تعذّر الإنشاء: '+e.message); }
+};
+window.togglePlan = (id,v) => db.collection('plans').doc(id).set({active:v},{merge:true});
+window.deletePlan = (id) => { if(confirm('حذف هذه الباقة؟')) db.collection('plans').doc(id).delete(); };
+window.notifySub = async (id) => {
+  await db.collection('subscriptions').doc(id).set(
+    {lastReminderAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  alert('أُرسل تنبيه التجديد للمحطة.');
+};
+
+// ---------- طلبات التوثيق (KYC) ----------
+let kycSelectedId = null;
+const KYC_PRODUCTS = {};
+
+window.selectKyc = async (id) => {
+  kycSelectedId = id;
+  const s = STATIONS.find(x=>x.id===id);
+  if(s && s.ownerId && !OWNERS[s.ownerId]){
+    try{const d=await db.collection('users').doc(s.ownerId).get();OWNERS[s.ownerId]=d.exists?d.data():{};}catch(e){OWNERS[s.ownerId]={};}
+  }
+  if(!KYC_PRODUCTS[id]){
+    try{const ps=await db.collection('stations').doc(id).collection('products').limit(12).get();
+      KYC_PRODUCTS[id]=ps.docs.map(d=>d.data());}catch(e){KYC_PRODUCTS[id]=[];}
+  }
+  renderKyc();
+};
+window.backKyc = () => { kycSelectedId=null; renderKyc(); };
+
+const pendingList = () => STATIONS.filter(s=>!s.isVerified);
+function fmtDate(v){
+  let d=null;
+  if(v&&v.toDate) d=v.toDate();
+  else if(typeof v==='string') d=new Date(v);
+  return d&&!isNaN(d)?d.toLocaleDateString('ar-JO',{year:'numeric',month:'long',day:'numeric'}):'—';
+}
+
+function renderKyc(){
+  const pend = pendingList();
+  const badge=$('kycCount'); if(badge) badge.textContent = pend.length || '';
+  if(kycSelectedId && STATIONS.find(s=>s.id===kycSelectedId)){
+    renderKycReview(STATIONS.find(s=>s.id===kycSelectedId)); return;
+  }
+  kycSelectedId=null;
+  const cards = pend.map(s=>{
+    return `<div class="panel" style="cursor:pointer;margin-bottom:12px" onclick="selectKyc('${s.id}')">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div><b>${s.name||'محطة'}</b> <span class="badge b-amber">قيد المراجعة</span>
+          <div style="color:var(--muted);font-size:13px;margin-top:4px">${s.city||''}${s.region?' · '+s.region:''}</div></div>
+        <div style="text-align:left;color:var(--muted);font-size:13px">#KYC-${s.id.slice(0,4).toUpperCase()}<br>راجع الطلب ←</div>
+      </div></div>`;
+  }).join('') || '<div class="panel loading">لا توجد طلبات توثيق معلّقة 🎉</div>';
+  $('sec-kyc').innerHTML = `<h2>طلبات توثيق المحطات</h2>${cards}`;
+}
+
+function renderKycReview(s){
+  const o = (s.ownerId && OWNERS[s.ownerId]) || {};
+  const loc = s.location || {};
+  const num = s.id.slice(0,4).toUpperCase();
+  const prods = KYC_PRODUCTS[s.id]||[];
+  const kv = (k,v)=>`<div class="d-row"><span class="k">${k}</span><span>${v||'<span style="color:#c00">غير مرفوع</span>'}</span></div>`;
+
+  const owner = [
+    kv('اسم المالك', o.name?`<b>${o.name}</b>`:''),
+    kv('رقم الجوال', o.phone?`<a dir="ltr" href="tel:${o.phone}">${o.phone}</a>`:''),
+    kv('البريد الإلكتروني', o.email?`<span dir="ltr">${o.email}</span>`:''),
+  ].join('');
+
+  const licenses = [
+    kv('السجل التجاري', s.commercialRegister),
+    kv('انتهاء الترخيص', s.licenseExpiry),
+    kv('صورة الهوية', s.idImageUrl?`<a href="${s.idImageUrl}" target="_blank">عرض</a>`:''),
+    kv('ترخيص البلدية', s.licensePdfUrl?`<a href="${s.licensePdfUrl}" target="_blank">فتح PDF</a>`:''),
+  ].join('');
+
+  const hasLoc = loc.lat && loc.lng;
+  const mapLink = hasLoc?`https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lng}#map=16/${loc.lat}/${loc.lng}`:'#';
+  const location = `
+    ${kv('العنوان', [s.city,s.region].filter(Boolean).join(' - '))}
+    ${kv('الإحداثيات', hasLoc?`<span dir="ltr">${(+loc.lat).toFixed(5)}, ${(+loc.lng).toFixed(5)}</span>`:'')}
+    ${hasLoc?`<a href="${mapLink}" target="_blank" style="color:var(--primary)">📍 فتح الموقع على الخريطة</a>`:''}`;
+
+  const imgs = [s.imageUrl,s.logoUrl].filter(Boolean)
+    .map(u=>`<img src="${u}" style="width:110px;height:80px;object-fit:cover;border-radius:10px;margin-left:8px">`).join('')
+    || '<span style="color:var(--muted)">لا توجد صور مرفوعة</span>';
+  const prodList = prods.length
+    ? prods.map(p=>`<div class="d-order"><div><b>${p.name||'منتج'}</b>
+        <div style="color:var(--muted);font-size:12px">${p.description||''}</div></div>
+        <div class="amt">${money(p.price)}</div></div>`).join('')
+    : '<span style="color:var(--muted)">لم تُضف منتجات بعد</span>';
+
+  const finance = [
+    kv('اسم البنك', s.bankName),
+    kv('رقم الآيبان (IBAN)', s.iban?`<span dir="ltr">${s.iban}</span>`:''),
+  ].join('');
+
+  const panel = (title,body)=>`<div class="panel"><h3>${title}</h3>${body}</div>`;
+
+  $('sec-kyc').innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
+      <button class="act" onclick="backKyc()">→ رجوع</button>
+      <h2 style="margin:0">مراجعة طلب توثيق المحطة</h2>
+      <span class="badge b-amber">قيد المراجعة</span>
+      <span style="margin-right:auto;color:var(--muted);font-size:13px">#KYC-${num} · تاريخ التقديم: ${fmtDate(s.createdAt)}</span>
+    </div>
+
+    ${panel('🏢 معلومات المحطة',
+      kv('اسم المحطة',`<b>${s.name||'—'}</b>`)+kv('نوع النشاط','تعبئة وتوصيل مياه')+kv('المدينة',s.city))}
+
+    ${panel('👤 معلومات المالك', owner)}
+    ${panel('🪪 الهوية والتراخيص', licenses)}
+    ${panel('📍 الموقع الجغرافي', location)}
+    ${panel('🏪 واجهة المحل والمنتجات', `<div style="margin-bottom:14px">${imgs}</div>${prodList}`)}
+    ${panel('🏦 المعلومات المالية', finance)}
+
+    ${panel('🧭 تاريخ العمليات',
+      `${kycStep(true,'تقديم الطلب',fmtDate(s.createdAt))}
+       ${kycStep(s.isInfoComplete!==false && (loc.lat?true:false),'اكتمال البيانات',(loc.lat?'مكتملة':'ناقصة'))}
+       ${kycStep(false,'المراجعة اليدوية','قيد التنفيذ')}`)}
+
+    <div class="panel" style="border:2px solid var(--primary)">
+      <h3>⚖️ اتخاذ القرار</h3>
+      <textarea id="kyc-note" class="edit-inp" rows="2" placeholder="أدخل ملاحظات المشرف (تظهر عند الرفض/طلب مستندات)…">${s.reviewNote||''}</textarea>
+      <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn" style="flex:1;min-width:140px" onclick="approveKyc('${s.id}')">✔️ قبول المحطة</button>
+        <button class="act" style="flex:1;min-width:140px;padding:12px" onclick="needDocsKyc('${s.id}')">📄 طلب مستندات إضافية</button>
+        <button class="act danger" style="flex:1;min-width:140px;padding:12px" onclick="rejectKyc('${s.id}')">✕ رفض الطلب</button>
+      </div>
+    </div>`;
+}
+function kycStep(done,t,sub){
+  return `<div class="d-row"><span class="k">${done?'✅':'⏳'} ${t}</span><span style="color:var(--muted)">${sub}</span></div>`;
+}
+const kycNote = () => (document.getElementById('kyc-note')||{}).value || '';
+window.approveKyc = async (id) => {
+  await db.collection('stations').doc(id).set(
+    {isVerified:true, reviewStatus:'approved', reviewNote:kycNote(),
+     reviewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  alert('تمت الموافقة ✅ سيصل صاحب المحطة إشعار «تمت الموافقة» ويُفتح له الدخول.');
+  kycSelectedId=null; renderKyc();
+};
+window.needDocsKyc = async (id) => {
+  if(!kycNote()){ alert('اكتب ملاحظة بالمستندات المطلوبة أولاً.'); return; }
+  await db.collection('stations').doc(id).set(
+    {reviewStatus:'need_docs', reviewNote:kycNote()},{merge:true});
+  alert('أُرسل طلب المستندات الإضافية.'); kycSelectedId=null; renderKyc();
+};
+window.rejectKyc = async (id) => {
+  if(!confirm('رفض هذا الطلب؟')) return;
+  await db.collection('stations').doc(id).set(
+    {isVerified:false, reviewStatus:'rejected', reviewNote:kycNote(),
+     reviewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  alert('تم رفض الطلب.'); kycSelectedId=null; renderKyc();
+};
 
 // ---------- إجراءات (تكتب في Firestore) ----------
 window.setVerified = (id,v) => db.collection('stations').doc(id).set({isVerified:v},{merge:true});
 window.setActive   = (id,v) => db.collection('stations').doc(id).set({isOpen:v},{merge:true});
 window.setBlocked  = (id,v) => db.collection('stations').doc(id).set(v?{blocked:true,isOpen:false}:{blocked:false},{merge:true});
+
+// ---------- لوحة تفاصيل المحطة ----------
+let openStationId = null, editing = false;
+const OWNERS = {};
+
+window.openStation = async (id) => {
+  openStationId = id; editing = false;
+  $('overlay').classList.remove('hidden');
+  const s = STATIONS.find(x=>x.id===id);
+  // جلب بيانات المالك عند الحاجة
+  if(s && s.ownerId && !OWNERS[s.ownerId]){
+    try{ const d = await db.collection('users').doc(s.ownerId).get();
+      OWNERS[s.ownerId] = d.exists ? d.data() : {}; }catch(e){ OWNERS[s.ownerId]={}; }
+  }
+  renderDetail();
+};
+window.closeStation = () => { openStationId=null; editing=false; $('overlay').classList.add('hidden'); };
+window.closeOverlay = () => { openStationId=null; openUserId=null; openTicketId=null; openOrderId=null; editing=false; if(window._tkUnsub){window._tkUnsub();window._tkUnsub=null;} $('overlay').classList.add('hidden'); };
+
+function last7Sales(orders){
+  const days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+  const out=[]; const today=new Date(); today.setHours(0,0,0,0);
+  for(let i=6;i>=0;i--){
+    const d=new Date(today); d.setDate(today.getDate()-i);
+    const next=new Date(d); next.setDate(d.getDate()+1);
+    let sum=0;
+    orders.forEach(o=>{
+      const t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null;
+      if(t&&t>=d&&t<next&&o.status==='delivered') sum+=Number(o.total)||0;
+    });
+    out.push({label:days[d.getDay()], val:sum});
+  }
+  return out;
+}
+
+function renderDetail(){
+  if(!openStationId) return;
+  const s = STATIONS.find(x=>x.id===openStationId);
+  if(!s){ closeStation(); return; }
+  if(editing){ renderEditForm(s); return; }
+  const owner = (s.ownerId && OWNERS[s.ownerId]) || {};
+  const os = ordersOf(s.id);
+  const st = stationState(s);
+
+  // بيانات التواصل حسب المتوفر
+  const contact = [];
+  if(owner.name)  contact.push(row('المالك', `<b>${owner.name}</b>`));
+  if(owner.phone) contact.push(row('رقم الجوال', `<a href="tel:${owner.phone}" dir="ltr">${owner.phone}</a>`));
+  if(owner.email) contact.push(row('البريد الإلكتروني', `<a href="mailto:${owner.email}" dir="ltr">${owner.email}</a>`));
+  if(!contact.length) contact.push(`<div class="d-row"><span class="k">لا تتوفر بيانات مالك مسجّلة</span></div>`);
+
+  // أداء المبيعات
+  const sales = last7Sales(os);
+  const max = Math.max(1, ...sales.map(x=>x.val));
+  const spark = sales.map(x=>`<div class="col"><div class="bar" style="height:${Math.round(x.val/max*100)}%"></div><small>${x.label}</small></div>`).join('');
+
+  // آخر الطلبات
+  const recent = os.slice(0,5).map(o=>{
+    const t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate().toLocaleString('ar-JO'):'';
+    return `<div class="d-order"><div><b>طلب #${o.orderNumber||o.id.slice(0,4)}</b>
+      <div style="color:var(--muted);font-size:12px">${AR_STATUS[o.status]||o.status||''} · ${t}</div></div>
+      <div class="amt">${money(o.total)}</div></div>`;
+  }).join('') || `<div class="d-row"><span class="k">لا توجد طلبات بعد</span></div>`;
+
+  const logo = s.logoUrl ? `<img src="${s.logoUrl}" alt="">` : `<div class="ph">💧</div>`;
+
+  const header = `
+    <div class="d-head">
+      <button class="x" onclick="closeStation()">✕</button>
+      <div class="info"><b>${s.name||'—'}</b><small>${s.city||''} <span class="badge ${st.c}">${st.t}</span></small></div>
+      ${logo}
+    </div>`;
+
+  $('drawer').innerHTML = header + `
+    <div class="d-actions">
+      <button ${owner.email?'':'disabled'} onclick="resetOwnerPass('${owner.email||''}')"><span class="i">🔑</span>كلمة المرور</button>
+      <button class="${s.isOpen?'on':''}" onclick="setActive('${s.id}',${!s.isOpen})"><span class="i">🏪</span>${s.isOpen?'المتجر مفعّل':'تفعيل المتجر'}</button>
+      <button class="${s.isVerified?'on':''}" onclick="setVerified('${s.id}',${!s.isVerified})"><span class="i">✔️</span>${s.isVerified?'موثّقة':'توثيق'}</button>
+    </div>
+    <div class="d-sec"><div class="t">📇 بيانات التواصل</div>${contact.join('')}</div>
+    <div class="d-sec"><div class="t">📈 أداء المبيعات (7 أيام)</div><div class="spark">${spark}</div></div>
+    <div class="d-sec"><div class="t">🧾 آخر الطلبات</div>${recent}</div>
+    <div class="d-foot">
+      <button onclick="startEdit()">تعديل البيانات</button>
+      <button class="block" onclick="setBlocked('${s.id}',${!s.blocked})">${s.blocked?'رفع الحظر':'حظر المحطة'}</button>
+    </div>`;
+}
+function row(k,v){return `<div class="d-row"><span class="k">${k}</span><span>${v}</span></div>`;}
+
+// ---------- نموذج تعديل بيانات المحطة (يكتب في Firestore ← ينعكس على الجميع) ----------
+function renderEditForm(s){
+  const loc = s.location || {};
+  const fld = (id,label,val,type='text',ph='') =>
+    `<label style="display:block;font-size:12px;color:var(--muted);margin:10px 0 4px">${label}</label>
+     <input class="edit-inp" id="${id}" type="${type}" placeholder="${ph}" value="${(val==null?'':String(val)).replace(/"/g,'&quot;')}">`;
+  $('drawer').innerHTML = `
+    <div class="d-head">
+      <button class="x" onclick="cancelEdit()">✕</button>
+      <div class="info"><b>تعديل بيانات المحطة</b><small>يُحفظ في Firebase ويظهر للعميل وصاحب المحطة</small></div>
+    </div>
+    <div class="d-sec">
+      ${fld('ed-name','اسم المحطة',s.name)}
+      ${fld('ed-city','المدينة',s.city)}
+      ${fld('ed-region','الحي / المنطقة',s.region)}
+      ${fld('ed-phone','رقم الجوال',s.phone,'tel','+9627...')}
+      <label style="display:block;font-size:12px;color:var(--muted);margin:10px 0 4px">نبذة تعريفية</label>
+      <textarea class="edit-inp" id="ed-desc" rows="3">${(s.description||'')}</textarea>
+      <div style="display:flex;gap:10px">
+        <div style="flex:1">${fld('ed-open','يفتح',s.opensAt,'time')}</div>
+        <div style="flex:1">${fld('ed-close','يغلق',s.closesAt,'time')}</div>
+      </div>
+      <div style="display:flex;gap:10px">
+        <div style="flex:1">${fld('ed-fee','رسوم التوصيل (د.أ)',s.deliveryFee,'number','0')}</div>
+        <div style="flex:1">${fld('ed-min','أقل طلب (جالون)',s.minOrderGallons,'number','0')}</div>
+      </div>
+      <div style="display:flex;gap:10px">
+        <div style="flex:1">${fld('ed-eta1','التوصيل من (د)',s.etaMinFrom,'number','0')}</div>
+        <div style="flex:1">${fld('ed-eta2','إلى (د)',s.etaMinTo,'number','0')}</div>
+      </div>
+      <div style="display:flex;gap:10px">
+        <div style="flex:1">${fld('ed-lat','خط العرض (lat)',loc.lat,'number','0')}</div>
+        <div style="flex:1">${fld('ed-lng','خط الطول (lng)',loc.lng,'number','0')}</div>
+      </div>
+      ${fld('ed-logo','رابط الشعار (اختياري)',s.logoUrl,'url','https://...')}
+    </div>
+    <div class="d-foot">
+      <button class="on" style="background:var(--primary);color:#fff;border-color:var(--primary)" onclick="saveStationEdit('${s.id}')">حفظ التعديلات</button>
+      <button onclick="cancelEdit()">إلغاء</button>
+    </div>`;
+}
+
+window.startEdit = () => { editing=true; renderDetail(); };
+window.cancelEdit = () => { editing=false; renderDetail(); };
+window.saveStationEdit = async (id) => {
+  const num = v => { const n=parseFloat(v); return isNaN(n)?0:n; };
+  const int = v => Math.round(num(v));
+  const data = {
+    name: $('ed-name').value.trim(),
+    city: $('ed-city').value.trim(),
+    region: $('ed-region').value.trim(),
+    phone: $('ed-phone').value.trim(),
+    description: $('ed-desc').value.trim(),
+    opensAt: $('ed-open').value,
+    closesAt: $('ed-close').value,
+    deliveryFee: num($('ed-fee').value),
+    minOrderGallons: int($('ed-min').value),
+    etaMinFrom: int($('ed-eta1').value),
+    etaMinTo: int($('ed-eta2').value),
+    logoUrl: $('ed-logo').value.trim(),
+    location: { lat: num($('ed-lat').value), lng: num($('ed-lng').value) },
+  };
+  try{
+    await db.collection('stations').doc(id).set(data,{merge:true});
+    editing=false; renderDetail(); // snapshot سيحدّث كل الأطراف
+  }catch(e){ alert('تعذّر الحفظ: '+e.message); }
+};
+window.resetOwnerPass = async (email) => {
+  if(!email) return;
+  try{ await auth.sendPasswordResetEmail(email);
+    alert('أُرسل رابط إعادة تعيين كلمة المرور إلى: '+email); }
+  catch(e){ alert('تعذّر الإرسال: '+e.message); }
+};
 </script>
 </body>
 </html>

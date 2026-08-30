@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
 import '../application/order_providers.dart';
@@ -363,7 +364,9 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                     MaterialPageRoute(
                       builder: (_) => ChatScreen(
                         threadPath: orderThreadPath(live.id),
-                        title: 'محطة ${live.stationName}',
+                        // محادثة خاصة بالطلب مع مندوب التوصيل (تختلف عن محادثة
+                        // المحطة العامة).
+                        title: 'مندوب التوصيل',
                         role: ChatRole.customer,
                         phone: live.driverPhone,
                         trackingOrder: live,
@@ -450,21 +453,14 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     final ok =
         await ref.read(orderActionsProvider.notifier).confirmDelivery(order.id);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-          content: Text(ok
+    showAppSnack(context, ok
               ? 'تم تأكيد استلامك، شكراً لك'
-              : 'تعذّر تأكيد الاستلام، حاول مجدداً')),
-    );
+              : 'تعذّر تأكيد الاستلام، حاول مجدداً');
   }
 
   void _notReceived() {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-          content:
-              Text('لم يُؤكَّد الاستلام. سيبقى الخيار متاحاً حتى تؤكّده.')),
-    );
+    showAppSnack(context, 'لم يُؤكَّد الاستلام. سيبقى الخيار متاحاً حتى تؤكّده.');
   }
 
   Widget _confirmBar(Order order) {

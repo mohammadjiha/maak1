@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../addresses/application/address_providers.dart';
 import '../../addresses/domain/address.dart';
 import '../../addresses/presentation/address_list_screen.dart';
@@ -138,17 +139,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               station: live,
               address: address,
               total: subtotal + live.deliveryFee, // Discount and floor fee are 0
-              enabled: !belowMinimum && address != null && _agreedToTerms,
+              enabled: live.isOpen &&
+                  !belowMinimum &&
+                  address != null &&
+                  _agreedToTerms,
               floorNumber: _isFloorDelivery ? _floorController.text : null,
               notes: _notesController.text,
               paymentMethod: _selectedPayment,
-              hint: address == null
-                  ? 'اختر عنوان التوصيل أولاً'
-                  : !_agreedToTerms
-                      ? 'يجب الموافقة على الشروط أولاً'
-                      : belowMinimum
-                          ? 'أضف المزيد للوصول للحد الأدنى'
-                          : null,
+              hint: !live.isOpen
+                  ? 'المحطة مغلقة حالياً، لا يمكن الطلب'
+                  : address == null
+                      ? 'اختر عنوان التوصيل أولاً'
+                      : !_agreedToTerms
+                          ? 'يجب الموافقة على الشروط أولاً'
+                          : belowMinimum
+                              ? 'أضف المزيد للوصول للحد الأدنى'
+                              : null,
             ),
     );
   }
@@ -606,12 +612,10 @@ class _ConfirmBar extends ConsumerWidget {
     if (!context.mounted) return;
 
     if (order == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'تعذّر إرسال الطلب: ${ref.read(placeOrderProvider).error}',
-          ),
-        ),
+      showAppSnack(
+        context,
+        'تعذّر إرسال الطلب: ${ref.read(placeOrderProvider).error}',
+        type: SnackType.error,
       );
       return;
     }

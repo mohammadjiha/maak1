@@ -1,22 +1,66 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
+import '../application/location_providers.dart';
 import '../domain/station.dart';
 
-/// تعرض موقع المحطة على الخريطة مع إمكانية فتح الاتجاهات في تطبيق الخرائط.
-class StationMapScreen extends StatelessWidget {
+/// تعرض موقع المحطة على الخريطة مع خط المسار على الطرق (من داخل التطبيق).
+class StationMapScreen extends ConsumerStatefulWidget {
   const StationMapScreen({super.key, required this.station});
 
   final Station station;
 
   @override
+  ConsumerState<StationMapScreen> createState() => _StationMapScreenState();
+}
+
+class _StationMapScreenState extends ConsumerState<StationMapScreen> {
+  final _controller = MapController();
+  List<LatLng> _route = const [];
+  RouteResult? _info;
+  bool _loading = true;
+
+  Station get station => widget.station;
+  LatLng get _dest => LatLng(station.latitude, station.longitude);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadRoute());
+  }
+
+  Future<void> _loadRoute() async {
+    final origin = ref.read(userLocationProvider);
+    final from = LatLng(origin.lat, origin.lng);
+    final result = await ref.read(routeServiceProvider).route(from, _dest);
+    if (!mounted) return;
+    setState(() {
+      _info = result;
+      _route = result?.points ?? [from, _dest];
+      _loading = false;
+    });
+    // نُظهر المسار كاملاً بعد رسمه.
+    if (_route.length >= 2) {
+      _controller.fitCamera(
+        CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints(_route),
+          padding: const EdgeInsets.fromLTRB(40, 120, 40, 160),
+        ),
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     if (!station.hasLocation) {
       return Scaffold(
-        appBar: AppBar(title: const Text('موقع المحطة')),
+        appBar: AppBar(title: const Text('موقع المحطة'), centerTitle: true),
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
@@ -35,17 +79,16 @@ class StationMapScreen extends StatelessWidget {
       );
     }
 
-    final point = LatLng(station.latitude, station.longitude);
+    final origin = ref.watch(userLocationProvider);
+    final me = LatLng(origin.lat, origin.lng);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('موقع المحطة'),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: const Text('موقع المحطة'), centerTitle: true),
       body: Stack(
         children: [
           FlutterMap(
-            options: MapOptions(initialCenter: point, initialZoom: 15),
+            mapController: _controller,
+            options: MapOptions(initialCenter: _dest, initialZoom: 14),
             children: [
               TileLayer(
                 urlTemplate:
@@ -53,9 +96,32 @@ class StationMapScreen extends StatelessWidget {
                 retinaMode: RetinaMode.isHighDensity(context),
                 userAgentPackageName: 'com.maak.maak',
               ),
+              if (_route.length >= 2)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                        points: _route,
+                        strokeWidth: 5,
+                        color: AppColors.primary),
+                  ],
+                ),
               MarkerLayer(markers: [
+                // موقعي
                 Marker(
-                  point: point,
+                  point: me,
+                  width: 26,
+                  height: 26,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 3),
+                    ),
+                  ),
+                ),
+                // المحطة (ثابتة)
+                Marker(
+                  point: _dest,
                   width: 48,
                   height: 48,
                   alignment: Alignment.topCenter,
@@ -99,6 +165,26 @@ class StationMapScreen extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (_loading)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else if (_info != null)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('${_info!.distanceKm.toStringAsFixed(1)} كم',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primary)),
+                        Text('${_info!.durationMin.round()} دقيقة',
+                            style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary)),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -107,39 +193,57 @@ class StationMapScreen extends StatelessWidget {
       ),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: SizedBox(
-          height: 50,
-          child: ElevatedButton.icon(
-            onPressed: () => _openDirections(context, point),
-            icon: const Icon(Icons.directions, color: Colors.white),
-            label: const Text('الاتجاهات في تطبيق الخرائط',
-                style: TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.navy,
-              elevation: 0,
-              shape:
-                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 50,
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _route.length >= 2
+                    ? () => _controller.fitCamera(
+                          CameraFit.bounds(
+                            bounds: LatLngBounds.fromPoints(_route),
+                            padding:
+                                const EdgeInsets.fromLTRB(40, 120, 40, 160),
+                          ),
+                        )
+                    : null,
+                icon: const Icon(Icons.route, color: Colors.white),
+                label: const Text('عرض المسار كاملاً',
+                    style: TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navy,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
             ),
-          ),
+            TextButton.icon(
+              onPressed: () => _openExternal(context),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('فتح في تطبيق الخرائط (اختياري)'),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Future<void> _openDirections(BuildContext context, LatLng point) async {
+  Future<void> _openExternal(BuildContext context) async {
+    final p = _dest;
     final geo = Uri.parse(
-        'geo:${point.latitude},${point.longitude}?q=${point.latitude},${point.longitude}(${Uri.encodeComponent(station.name)})');
+        'geo:${p.latitude},${p.longitude}?q=${p.latitude},${p.longitude}(${Uri.encodeComponent(station.name)})');
     final web = Uri.parse(
-        'https://www.google.com/maps/search/?api=1&query=${point.latitude},${point.longitude}');
+        'https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}');
     if (await canLaunchUrl(geo)) {
       await launchUrl(geo, mode: LaunchMode.externalApplication);
     } else if (await canLaunchUrl(web)) {
       await launchUrl(web, mode: LaunchMode.externalApplication);
     } else if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذّر فتح تطبيق الخرائط')),
-      );
+      showAppSnack(context, 'تعذّر فتح تطبيق الخرائط', type: SnackType.error);
     }
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../application/payment_providers.dart';
 import '../domain/payment_method_entry.dart';
 
@@ -303,9 +304,7 @@ class _AddPaymentSheetState extends ConsumerState<_AddPaymentSheet> {
     final ok = await ref.read(paymentActionsProvider.notifier).add(entry);
     if (!mounted) return;
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(ok ? 'تمت الإضافة' : 'تعذّرت الإضافة')),
-    );
+    showAppSnack(context, ok ? 'تمت الإضافة' : 'تعذّرت الإضافة');
   }
 }
 

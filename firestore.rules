@@ -21,16 +21,24 @@ service cloud.firestore {
         && isValidProfile(request.resource.data);
 
       allow update: if request.auth != null
-        && request.auth.uid == userId
-        && isValidProfile(request.resource.data)
-        // منع ترقية الحساب لصاحب محطة دون مراجعة إدارية.
-        && request.resource.data.accountType == resource.data.accountType;
+        && (
+          (
+            request.auth.uid == userId
+            && isValidProfile(request.resource.data)
+            // منع ترقية الحساب لصاحب محطة دون مراجعة إدارية.
+            && request.resource.data.accountType == resource.data.accountType
+          )
+          // المشرف يدير حالة العميل (تفعيل/تعطيل/حظر) وبياناته.
+          || isAdmin()
+        );
 
       allow delete: if false;
 
-      // عناوين التوصيل: يملكها صاحب الحساب وحده.
+      // عناوين التوصيل: يملكها صاحب الحساب، ويطّلع عليها المشرف.
       match /addresses/{addressId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read: if request.auth != null
+          && (request.auth.uid == userId || isAdmin());
+        allow write: if request.auth != null && request.auth.uid == userId;
       }
 
       // طرق الدفع: يملكها صاحب الحساب وحده.
@@ -79,12 +87,17 @@ service cloud.firestore {
       // متوسط تقييم المحطة يُعاد حسابه من الخادم (Cloud Function).
       match /reviews/{reviewId} {
         allow read: if request.auth != null;
+        // لا يُقيّم إلا عميل له طلب موصَّل فعلاً من هذه المحطة (يُثبته orderId).
         allow create: if request.auth != null
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.rating is number
           && request.resource.data.rating >= 1
-          && request.resource.data.rating <= 5;
-        allow update, delete: if false;
+          && request.resource.data.rating <= 5
+          && request.resource.data.orderId is string
+          && hasDeliveredOrder(request.resource.data.orderId, stationId);
+        allow update: if false;
+        // المشرف يحذف التقييمات المسيئة.
+        allow delete: if isAdmin();
       }
 
       // محادثة عامة بين العميل والمحطة (غير مرتبطة بطلب): طرفاها فقط.
@@ -133,6 +146,7 @@ service cloud.firestore {
           )
           || get(/databases/$(database)/documents/stations/$(resource.data.stationId))
               .data.get('ownerId', '') == request.auth.uid
+          || isAdmin()
         );
 
       allow delete: if false;
@@ -151,19 +165,106 @@ service cloud.firestore {
     // الدفع تُدار من الخادم فقط (Cloud Functions / Admin SDK)، فلا يستطيع
     // العميل تعديل رصيده أو تصفير مديونيته من التطبيق.
     match /wallets/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null
+        && (request.auth.uid == userId || isAdmin());
 
       // المالك ينشئ محفظته ويديرها (شحن/سحب) بنفسه — مناسب للتجربة.
       allow create, update: if request.auth != null
         && request.auth.uid == userId;
       allow delete: if false;
 
-      // سجل عمليات المحفظة: يقرأه ويضيفه المالك.
+      // سجل عمليات المحفظة: يقرأه ويضيفه المالك، ويطّلع عليه المشرف.
       match /transactions/{txId} {
-        allow read: if request.auth != null && request.auth.uid == userId;
+        allow read: if request.auth != null
+          && (request.auth.uid == userId || isAdmin());
         allow create: if request.auth != null && request.auth.uid == userId;
         allow update, delete: if false;
       }
+    }
+
+    // إعدادات المنصّة (قواعد العمولة والتسوية): يقرأها المسجّلون، يكتبها المشرف.
+    match /config/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    // الإعلانات: يبثّها المشرف، ويقرأها كل المستخدمين (حسب الجمهور المستهدف).
+    match /announcements/{annId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    // تسويات/تحصيلات العمولات: يديرها المشرف، ويقرأ صاحب المحطة تسوياته.
+    match /settlements/{settlementId} {
+      allow read: if request.auth != null
+        && (isAdmin() || resource.data.get('ownerId', '') == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    // باقات الاشتراك: يقرأها الجميع (لعرضها لصاحب المحطة)، ويديرها المشرف فقط.
+    match /plans/{planId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    // اشتراكات المحطات: يقرأها المشرف وصاحب المحطة. صاحب المحطة يشترك بنفسه
+    // (ينشئ/يجدّد اشتراكه)، والمشرف يدير الجميع.
+    match /subscriptions/{subId} {
+      allow read: if request.auth != null
+        && (isAdmin() || resource.data.get('ownerId', '') == request.auth.uid);
+      allow create: if request.auth != null
+        && (isAdmin() || request.resource.data.ownerId == request.auth.uid);
+      allow update: if request.auth != null
+        && (isAdmin() || resource.data.get('ownerId', '') == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // تذاكر الدعم والشكاوى: يقرأها ويحدّثها العميل صاحبها وصاحب المحطة
+    // المعنيّة والمشرف. ينشئها العميل باسمه.
+    match /tickets/{ticketId} {
+      allow read: if request.auth != null
+        && (
+          resource.data.customerId == request.auth.uid
+          || resource.data.get('ownerId', '') == request.auth.uid
+          || isAdmin()
+        );
+
+      allow create: if request.auth != null
+        && request.resource.data.customerId == request.auth.uid;
+
+      allow update: if request.auth != null
+        && (
+          resource.data.customerId == request.auth.uid
+          || resource.data.get('ownerId', '') == request.auth.uid
+          || isAdmin()
+        );
+
+      allow delete: if false;
+
+      // ردود التذكرة: يقرأها ويكتبها طرفاها والمشرف.
+      match /messages/{messageId} {
+        allow read: if request.auth != null && isTicketParty(ticketId);
+        allow create: if request.auth != null
+          && isTicketParty(ticketId)
+          && request.resource.data.senderId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // طرفا التذكرة: العميل صاحبها، أو صاحب المحطة المعنيّة، أو المشرف.
+    function isTicketParty(ticketId) {
+      let t = get(/databases/$(database)/documents/tickets/$(ticketId)).data;
+      return t.customerId == request.auth.uid
+        || t.get('ownerId', '') == request.auth.uid
+        || isAdmin();
+    }
+
+    // هل للعميل الحالي طلب موصَّل بهذا المعرّف على هذه المحطة؟ (شرط التقييم)
+    function hasDeliveredOrder(orderId, stationId) {
+      let order = get(/databases/$(database)/documents/orders/$(orderId)).data;
+      return order.customerId == request.auth.uid
+        && order.stationId == stationId
+        && order.status == 'delivered';
     }
 
     // هل الطالب مشرف عام؟ (وجود وثيقة admins/{uid}).

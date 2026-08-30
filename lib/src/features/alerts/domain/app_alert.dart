@@ -7,6 +7,7 @@ enum AlertKind {
   arrived('arrived'),
   delivered('delivered'),
   cancelled('cancelled'),
+  announcement('announcement'),
   general('general');
 
   const AlertKind(this.id);

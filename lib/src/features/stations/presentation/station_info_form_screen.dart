@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -7,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/storage/image_upload_field.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../auth/application/auth_providers.dart';
 import '../application/station_owner_providers.dart';
 import '../domain/station.dart';
 
@@ -44,6 +46,8 @@ class _StationInfoFormScreenState
 
   late String _coverUrl;
   late String _logoUrl;
+  String _licenseUrl = '';
+  String _idUrl = '';
 
   bool get _hasLocation => _lat != 0 && _lng != 0;
 
@@ -215,6 +219,24 @@ class _StationInfoFormScreenState
             height: 90,
             circle: true,
             onChanged: (url) => _logoUrl = url,
+          ),
+          const SizedBox(height: 16),
+          _label('مستندات التوثيق (تُراجَع من الإدارة)'),
+          const SizedBox(height: 6),
+          _label('صورة الهوية / السجل التجاري'),
+          ImageUploadField(
+            initialUrl: _idUrl,
+            folder: 'stations/${widget.station.id}/kyc',
+            placeholder: 'إرفاق صورة الهوية',
+            onChanged: (url) => _idUrl = url,
+          ),
+          const SizedBox(height: 12),
+          _label('ترخيص البلدية / رخصة المهنة'),
+          ImageUploadField(
+            initialUrl: _licenseUrl,
+            folder: 'stations/${widget.station.id}/kyc',
+            placeholder: 'إرفاق صورة الترخيص',
+            onChanged: (url) => _licenseUrl = url,
           ),
           const SizedBox(height: 12),
           Container(
@@ -489,6 +511,22 @@ class _StationInfoFormScreenState
     );
 
     final ok = await ref.read(saveStationInfoProvider.notifier).save(updated);
+
+    // مستندات التوثيق تُكتب مباشرة على مستند المحطة (خارج نموذج البيانات)
+    // ليطّلع عليها المشرف في صفحة KYC. نكتب المرفوع فقط كي لا نمحو السابق.
+    final kyc = <String, dynamic>{
+      if (_idUrl.isNotEmpty) 'idImageUrl': _idUrl,
+      if (_licenseUrl.isNotEmpty) 'licensePdfUrl': _licenseUrl,
+    };
+    if (ok && kyc.isNotEmpty && ref.read(firebaseReadyProvider)) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('stations')
+            .doc(widget.station.id)
+            .set(kyc, SetOptions(merge: true));
+      } catch (_) {}
+    }
+
     if (!mounted) return;
     if (ok) {
       Navigator.of(context).pop();

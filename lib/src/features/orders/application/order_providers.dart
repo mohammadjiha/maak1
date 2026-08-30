@@ -228,11 +228,12 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         paymentMethod: paymentMethod,
         stationLat: station.latitude,
         stationLng: station.longitude,
-        driverName: 'أحمد محمد',
-        driverPhone: '0791234567',
-        driverCarType: 'نيسان بيك اب - رقم 12-3456',
-        driverRating: 4.9,
-        driverLat: station.latitude, // Starts at station
+        // مندوب التوصيل هو المحطة نفسها في هذا النموذج (لا سائق وهمي).
+        driverName: 'مندوب ${station.name}',
+        driverPhone: station.phone,
+        driverCarType: 'مركبة توصيل',
+        driverRating: station.rating,
+        driverLat: station.latitude, // يبدأ من المحطة
         driverLng: station.longitude,
       );
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../alerts/presentation/alerts_bell_button.dart';
 import '../../addresses/application/address_providers.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../../profile/application/profile_providers.dart';
@@ -283,14 +284,7 @@ class _Header extends StatelessWidget {
 
     return Row(
       children: [
-        IconButton(
-          onPressed: () {},
-          tooltip: 'الإشعارات',
-          icon: const Icon(
-            Icons.notifications_none,
-            color: AppColors.textPrimary,
-          ),
-        ),
+        const AlertsBellButton(color: AppColors.textPrimary),
         const Spacer(),
         InkWell(
           onTap: onTapAddress,

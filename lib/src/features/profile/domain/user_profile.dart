@@ -16,6 +16,7 @@ class UserProfile {
     this.latitude,
     this.longitude,
     this.stationId,
+    this.photoUrl = '',
   });
 
   final String uid;
@@ -37,6 +38,9 @@ class UserProfile {
   /// معرّف المحطة التي يملكها هذا المستخدم (لأصحاب المحطات فقط).
   final String? stationId;
 
+  /// صورة الملف الشخصي التي يظهر بها المستخدم للجميع.
+  final String photoUrl;
+
   Map<String, dynamic> toMap() => {
         'fullName': fullName,
         'email': email,
@@ -48,6 +52,7 @@ class UserProfile {
         if (latitude != null && longitude != null)
           'location': {'lat': latitude, 'lng': longitude},
         if (stationId != null) 'stationId': stationId,
+        'photoUrl': photoUrl,
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
       };
 
@@ -67,6 +72,7 @@ class UserProfile {
       latitude: (location?['lat'] as num?)?.toDouble(),
       longitude: (location?['lng'] as num?)?.toDouble(),
       stationId: map['stationId'] as String?,
+      photoUrl: map['photoUrl'] as String? ?? '',
     );
   }
 }

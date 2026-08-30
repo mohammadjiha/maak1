@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../application/review_providers.dart';
 
 /// يفتح نافذة تقييم المحطة.
@@ -129,8 +130,6 @@ class _RateStationSheetState extends ConsumerState<_RateStationSheet> {
         );
     if (!mounted) return;
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(ok ? 'شكراً لتقييمك!' : 'تعذّر إرسال التقييم')),
-    );
+    showAppSnack(context, ok ? 'شكراً لتقييمك!' : 'تعذّر إرسال التقييم');
   }
 }

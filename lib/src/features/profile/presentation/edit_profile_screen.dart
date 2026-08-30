@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../application/profile_providers.dart';
 import '../domain/user_profile.dart';
 
@@ -70,8 +71,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         });
         _mapController.move(LatLng(latitude, longitude), 16);
       case LocationDenied(:final message):
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
+        showAppSnack(context, message);
     }
   }
 
@@ -95,16 +95,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     try {
       await ref.read(profileRepositoryProvider).save(updatedProfile);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم تحديث البيانات بنجاح!')),
-        );
+        showAppSnack(context, 'تم تحديث البيانات بنجاح!', type: SnackType.success);
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('حدث خطأ: $e')),
-        );
+        showAppSnack(context, 'حدث خطأ: $e', type: SnackType.error);
       }
     } finally {
       if (mounted) {

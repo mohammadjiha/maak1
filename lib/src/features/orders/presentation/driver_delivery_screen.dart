@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../core/device/device_id.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -29,6 +30,10 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
   StreamSubscription<Position>? _sub;
   LatLng? _myPos;
   bool _sharing = false;
+
+  /// قفل التوصيل: هل يملك هذا الجهاز حجز بثّ موقع هذا الطلب؟
+  bool _hasLock = false;
+  bool _lockChecked = false;
 
   List<LatLng> _route = const [];
   LatLng? _routedFrom;
@@ -61,14 +66,33 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _startSharing());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _claimThenShare());
   }
 
   @override
   void dispose() {
     _sub?.cancel();
+    // نحرّر قفل التوصيل عند الخروج ليستطيع جهاز آخر متابعة الطلب لاحقاً.
+    if (_hasLock) {
+      ref
+          .read(orderRepositoryProvider)
+          .releaseDelivery(order.id, ref.read(deviceIdProvider));
+    }
     _map.dispose();
     super.dispose();
+  }
+
+  /// يحاول حجز التوصيل لهذا الجهاز؛ يبدأ البثّ فقط إن نجح الحجز.
+  Future<void> _claimThenShare() async {
+    final deviceId = ref.read(deviceIdProvider);
+    final ok =
+        await ref.read(orderRepositoryProvider).claimDelivery(order.id, deviceId);
+    if (!mounted) return;
+    setState(() {
+      _hasLock = ok;
+      _lockChecked = true;
+    });
+    if (ok) _startSharing();
   }
 
   Future<void> _startSharing() async {
@@ -138,6 +162,29 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
       ),
       body: Column(
         children: [
+          if (_lockChecked && !_hasLock)
+            Container(
+              width: double.infinity,
+              color: Colors.orange.shade50,
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  const Icon(Icons.lock_outline,
+                      color: Colors.orange, size: 20),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'هذا الطلب قيد التوصيل من جهاز آخر — لن يُبثّ موقعك من هنا.',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _claimThenShare,
+                    child: const Text('محاولة الاستلام'),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: FlutterMap(
               mapController: _map,
@@ -228,19 +275,26 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
               SizedBox(
                 height: 50,
                 child: ElevatedButton.icon(
-                  onPressed: () async {
+                  onPressed: _hasLock
+                      ? () async {
                     final ok = await ref
                         .read(orderActionsProvider.notifier)
                         .markArrived(order.id);
                     if (!context.mounted) return;
-                    if (ok) _stopSharing();
+                    if (ok) {
+                      _stopSharing();
+                      // نحرّر القفل بعد الوصول.
+                      ref.read(orderRepositoryProvider).releaseDelivery(
+                          order.id, ref.read(deviceIdProvider));
+                    }
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                           content: Text(ok
                               ? 'تم إعلام العميل بالوصول'
-                              : 'تعذّر التنفيذ، حاول مجدداً')),
+                              : 'تعذّر التنفيذ, حاول مجدداً')),
                     );
-                  },
+                  }
+                      : null,
                   icon: const Icon(Icons.pin_drop, color: Colors.white),
                   label: const Text('تأكيد وصول المركبة',
                       style: TextStyle(
