@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../application/cart_providers.dart';
 import '../domain/product.dart';
 
@@ -34,10 +36,10 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
         title: const Text('تفاصيل المنتج'),
         actions: [
           IconButton(
+            tooltip: 'مشاركة',
             icon: const Icon(Icons.share_outlined),
-            onPressed: () {
-              // Share logic
-            },
+            onPressed: () => showAppSnack(
+                context, 'شارك المحطة من صفحة تفاصيل المحطة'),
           ),
         ],
       ),
@@ -179,12 +181,9 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                           currentQty + _quantity,
                         );
 
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('تم إضافة المنتج للسلة بنجاح'),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
+                    HapticFeedback.selectionClick();
+                    showAppSnack(context, 'أُضيف المنتج إلى السلة',
+                        type: SnackType.success);
                   }
                 : null,
             style: ElevatedButton.styleFrom(

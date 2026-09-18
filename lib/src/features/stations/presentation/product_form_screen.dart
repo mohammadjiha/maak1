@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/storage/image_upload_field.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../application/product_admin_providers.dart';
 import '../domain/product.dart';
 
@@ -467,7 +468,6 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   }
 
   void _snack(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showAppSnack(context, message);
   }
 }

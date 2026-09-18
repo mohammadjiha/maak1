@@ -10,6 +10,7 @@ import '../../../core/ui/app_snack.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../legal/legal_screen.dart';
 import '../../payments/presentation/payment_methods_screen.dart';
 import '../../payments/presentation/payment_history_screen.dart';
 import '../../support/presentation/support_screen.dart';
@@ -46,6 +47,7 @@ class ProfileScreen extends ConsumerWidget {
       ),
     );
   }
+
 
   String _initials(String name) {
     final parts = name.trim().split(RegExp(r'\s+'));
@@ -247,7 +249,10 @@ class ProfileScreen extends ConsumerWidget {
                     ref.read(notificationsEnabledProvider.notifier).set(val),
                 activeColor: AppColors.primaryDark,
               ),
-              onTap: () {},
+              onTap: () {
+                final v = ref.read(notificationsEnabledProvider);
+                ref.read(notificationsEnabledProvider.notifier).set(!v);
+              },
             ),
             _SettingsTile(
               title: 'اللغة: العربية',
@@ -288,12 +293,14 @@ class ProfileScreen extends ConsumerWidget {
             _SettingsTile(
               title: 'مركز المساعدة',
               icon: Icons.help_outline,
-              onTap: () {},
+              onTap: () => showAppSnack(context,
+                  'للمساعدة تواصل معنا عبر «الشكاوى والدعم»'),
             ),
             _SettingsTile(
               title: 'تواصل معنا',
               icon: Icons.chat_bubble_outline,
-              onTap: () {},
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const SupportScreen())),
             ),
             _SettingsTile(
               title: 'الإعلانات',
@@ -317,12 +324,16 @@ class ProfileScreen extends ConsumerWidget {
             _SettingsTile(
               title: 'سياسة الخصوصية',
               icon: Icons.privacy_tip_outlined,
-              onTap: () {},
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => LegalScreen.privacy()),
+              ),
             ),
             _SettingsTile(
               title: 'شروط الاستخدام',
               icon: Icons.description_outlined,
-              onTap: () {},
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => LegalScreen.terms()),
+              ),
             ),
           ],
         ),

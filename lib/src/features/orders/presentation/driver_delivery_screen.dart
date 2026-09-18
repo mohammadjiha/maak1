@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import '../../../core/device/device_id.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 
@@ -82,8 +85,15 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     super.dispose();
   }
 
-  /// يحاول حجز التوصيل لهذا الجهاز؛ يبدأ البثّ فقط إن نجح الحجز.
+  /// يحاول حجز التوصيل لهذا الجهاز؛ يبدأ البثّ فقط إن نجح الحجز وكان الطلب
+  /// في نافذة «في الطريق» (لا نبثّ قبل الانطلاق أو بعد الوصول).
   Future<void> _claimThenShare() async {
+    final status =
+        ref.read(orderStreamProvider(order.id)).value?.status ?? order.status;
+    if (status != OrderStatus.onTheWay) {
+      setState(() => _lockChecked = true);
+      return;
+    }
     final deviceId = ref.read(deviceIdProvider);
     final ok =
         await ref.read(orderRepositoryProvider).claimDelivery(order.id, deviceId);
@@ -95,23 +105,31 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     if (ok) _startSharing();
   }
 
+  /// يوقف البثّ ويحرّر قفل الطلب فوراً (يُستدعى عند مغادرة نافذة «في الطريق»).
+  void _stopAndRelease() {
+    if (!_sharing && !_hasLock) return;
+    _stopSharing();
+    if (_hasLock) {
+      ref
+          .read(orderRepositoryProvider)
+          .releaseDelivery(order.id, ref.read(deviceIdProvider));
+      _hasLock = false;
+    }
+  }
+
   Future<void> _startSharing() async {
     // نضمن الإذن أولاً عبر خدمة الموقع.
     final result =
         await ref.read(locationServiceProvider).requestCurrentPosition();
     if (!mounted) return;
     if (result is LocationDenied) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(result.message)));
+      showAppSnack(context, result.message);
       return;
     }
 
     setState(() => _sharing = true);
     _sub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 10,
-      ),
+      locationSettings: _locationSettings(),
     ).listen((pos) {
       _myPos = LatLng(pos.latitude, pos.longitude);
       ref
@@ -119,6 +137,36 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
           .updateDriverLocation(order.id, pos.latitude, pos.longitude);
       if (mounted) setState(() {});
     });
+  }
+
+  /// إعدادات موقع تُبقي البثّ شغّالاً حتى في الخلفية أو والشاشة مقفلة:
+  /// - أندرويد: خدمة أمامية بإشعار دائم يبقيها حيّة أثناء التوصيل.
+  /// - iOS: تحديثات في الخلفية مع مؤشّر الموقع الأزرق.
+  LocationSettings _locationSettings() {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 10,
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'غيث — مشاركة موقع التوصيل',
+          notificationText: 'يتم بثّ موقعك للعميل أثناء توصيل الطلب',
+          enableWakeLock: true,
+          setOngoing: true,
+        ),
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 10,
+        allowBackgroundLocationUpdates: true,
+        pauseLocationUpdatesAutomatically: false,
+        showBackgroundLocationIndicator: true,
+      );
+    }
+    return const LocationSettings(
+        accuracy: LocationAccuracy.high, distanceFilter: 10);
   }
 
   void _stopSharing() {
@@ -135,6 +183,13 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // بمجرّد أن يغادر الطلب حالة «في الطريق» (وصل/تم/أُلغي) نوقف البثّ فوراً
+    // فلا يُشارَك موقع المندوب خارج نافذة التوصيل الفعلية.
+    ref.listen<AsyncValue<Order?>>(orderStreamProvider(order.id), (_, next) {
+      final s = next.value?.status;
+      if (s != null && s != OrderStatus.onTheWay) _stopAndRelease();
+    });
+
     final live = ref.watch(orderStreamProvider(order.id)).value ?? order;
     final arrived = live.status == OrderStatus.arrived;
     final delivered = live.status == OrderStatus.delivered;
@@ -287,12 +342,9 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
                       ref.read(orderRepositoryProvider).releaseDelivery(
                           order.id, ref.read(deviceIdProvider));
                     }
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                          content: Text(ok
+                    showAppSnack(context, ok
                               ? 'تم إعلام العميل بالوصول'
-                              : 'تعذّر التنفيذ, حاول مجدداً')),
-                    );
+                              : 'تعذّر التنفيذ, حاول مجدداً', type: SnackType.success);
                   }
                       : null,
                   icon: const Icon(Icons.pin_drop, color: Colors.white),

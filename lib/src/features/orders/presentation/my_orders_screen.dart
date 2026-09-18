@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/app_dialogs.dart';
+import '../../../core/ui/skeletons.dart';
 import '../../alerts/presentation/alerts_bell_button.dart';
 import '../../stations/application/station_providers.dart';
 import '../../stations/presentation/rate_station_sheet.dart';
@@ -44,7 +46,7 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
         ],
       ),
       body: ordersAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const SkeletonList(),
         error: (error, _) => _Error(message: '$error'),
         data: (orders) {
           if (orders.isEmpty) return const _Empty();
@@ -294,26 +296,18 @@ class _OrderCard extends ConsumerWidget {
   }
 
   Future<void> _confirmCancel(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('إلغاء الطلب؟'),
-        content: Text('سيُلغى طلبك من ${order.stationName}.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('تراجع'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('إلغاء الطلب'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'إلغاء الطلب؟',
+      message: 'سيُلغى طلبك من ${order.stationName} ولا يمكن التراجع.',
+      confirmLabel: 'إلغاء الطلب',
+      cancelLabel: 'تراجع',
+      icon: Icons.cancel_outlined,
     );
-
-    if (confirmed ?? false) {
-      await ref.read(orderRepositoryProvider).cancel(order.id);
+    if (!confirmed) return;
+    await ref.read(orderRepositoryProvider).cancel(order.id);
+    if (context.mounted) {
+      showAppSnack(context, 'تم إلغاء الطلب', type: SnackType.success);
     }
   }
 

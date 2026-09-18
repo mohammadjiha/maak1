@@ -1,6 +1,6 @@
 {
   "name": "maak-functions",
-  "description": "دوال ماءك السحابية لإرسال إشعارات FCM عند الطلبات",
+  "description": "دوال غيث السحابية لإرسال إشعارات FCM عند الطلبات",
   "engines": {
     "node": "20"
   },

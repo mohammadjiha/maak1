@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../alerts/presentation/alerts_bell_button.dart';
 import '../application/reports_providers.dart';
 import '../domain/station_report.dart';
@@ -61,9 +62,7 @@ class ReportsScreen extends ConsumerWidget {
 }
 
 void _comingSoon(BuildContext context) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('ستتوفر هذه الخدمة قريباً')),
-  );
+  showAppSnack(context, 'ستتوفر هذه الخدمة قريباً');
 }
 
 class _ErrorView extends StatelessWidget {
@@ -421,7 +420,8 @@ class _SalesTrendCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               GestureDetector(
-                onTap: () {},
+                onTap: () =>
+                    showAppSnack(context, 'التقارير التفصيلية قريباً'),
                 child: const Text('عرض التفاصيل',
                     style: TextStyle(
                         color: AppColors.primary,

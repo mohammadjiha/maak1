@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/app_dialogs.dart';
+import '../../../core/ui/skeletons.dart';
 import '../../alerts/presentation/alerts_bell_button.dart';
 import '../../stations/application/station_owner_providers.dart';
 import '../../reports/application/reports_providers.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
+import 'batch_delivery_screen.dart';
 import 'owner_order_details_screen.dart';
 
 class OwnerOrdersScreen extends ConsumerWidget {
@@ -26,9 +30,179 @@ class OwnerOrdersScreen extends ConsumerWidget {
         elevation: 0,
         actions: const [AlertsBellButton()],
       ),
+      floatingActionButton: stationId == null ? null : const _TripFab(),
       body: stationId == null
           ? const _NoStation()
           : const _OrdersList(),
+    );
+  }
+}
+
+/// زر بدء «جولة توصيل»: يوصّل مندوب واحد عدة طلبات جاهزة معاً بترتيب يدوي.
+class _TripFab extends ConsumerWidget {
+  const _TripFab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final orders = ref.watch(stationOrdersProvider).value ?? const <Order>[];
+    // مؤهّلة للجولة: الجاهزة للإرسال أو التي في الطريق فعلاً.
+    final eligible = orders
+        .where((o) =>
+            o.status == OrderStatus.ready || o.status == OrderStatus.onTheWay)
+        .toList();
+    if (eligible.isEmpty) return const SizedBox.shrink();
+
+    return FloatingActionButton.extended(
+      backgroundColor: AppColors.primary,
+      onPressed: () => showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => _TripSetupSheet(orders: eligible),
+      ),
+      icon: const Icon(Icons.local_shipping, color: Colors.white),
+      label: Text('جولة توصيل (${eligible.length})',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+    );
+  }
+}
+
+/// اختيار الطلبات وترتيبها يدوياً قبل بدء الجولة.
+class _TripSetupSheet extends StatefulWidget {
+  const _TripSetupSheet({required this.orders});
+  final List<Order> orders;
+
+  @override
+  State<_TripSetupSheet> createState() => _TripSetupSheetState();
+}
+
+class _TripSetupSheetState extends State<_TripSetupSheet> {
+  late List<Order> _ordered; // الترتيب اليدوي.
+  late Set<String> _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _ordered = [...widget.orders];
+    _selected = widget.orders.map((o) => o.id).toSet();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.8),
+      decoration: const BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 44,
+            height: 4,
+            decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2)),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
+            child: Text('جولة توصيل مجمّعة',
+                style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.navy)),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Text('اختر الطلبات ورتّبها بالسحب حسب مسارك.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ),
+          const SizedBox(height: 10),
+          Flexible(
+            child: ReorderableListView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              itemCount: _ordered.length,
+              onReorder: (oldI, newI) => setState(() {
+                if (newI > oldI) newI -= 1;
+                final o = _ordered.removeAt(oldI);
+                _ordered.insert(newI, o);
+              }),
+              itemBuilder: (_, i) {
+                final o = _ordered[i];
+                final on = _selected.contains(o.id);
+                return Container(
+                  key: ValueKey(o.id),
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: on ? AppColors.primary : AppColors.border),
+                  ),
+                  child: CheckboxListTile(
+                    value: on,
+                    activeColor: AppColors.primary,
+                    onChanged: (v) => setState(() {
+                      if (v == true) {
+                        _selected.add(o.id);
+                      } else {
+                        _selected.remove(o.id);
+                      }
+                    }),
+                    title: Text('${o.customerName} · #${o.displayNumber}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(o.addressSummary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12)),
+                    secondary: Icon(Icons.drag_handle,
+                        color: Colors.grey.shade400),
+                  ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+                16, 10, 16, 16 + MediaQuery.of(context).padding.bottom),
+            child: SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton.icon(
+                onPressed: _selected.isEmpty
+                    ? null
+                    : () {
+                        final ids = [
+                          for (final o in _ordered)
+                            if (_selected.contains(o.id)) o.id
+                        ];
+                        Navigator.of(context).pop();
+                        Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) =>
+                              BatchDeliveryScreen(orderIds: ids),
+                        ));
+                      },
+                icon: const Icon(Icons.play_arrow, color: Colors.white),
+                label: Text('بدء الجولة (${_selected.length})',
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navy,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -69,7 +243,7 @@ class _OrdersListState extends ConsumerState<_OrdersList> {
     final ordersAsync = ref.watch(stationOrdersProvider);
 
     return ordersAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const SkeletonList(),
       error: (e, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -288,9 +462,8 @@ class _AcceptRejectRow extends ConsumerWidget {
     Future<void> run(Future<bool> Function() action, String done) async {
       final ok = await action();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ok ? done : 'تعذّر تنفيذ العملية')),
-      );
+      showAppSnack(context, ok ? done : 'تعذّر تنفيذ العملية',
+          type: ok ? SnackType.success : SnackType.error);
     }
 
     final actions = ref.read(orderActionsProvider.notifier);
@@ -301,7 +474,14 @@ class _AcceptRejectRow extends ConsumerWidget {
           child: OutlinedButton(
             onPressed: busy
                 ? null
-                : () => run(() => actions.reject(order.id), 'تم رفض الطلب'),
+                : () async {
+                    final c = await confirmAction(context,
+                        title: 'رفض الطلب؟',
+                        message: 'سيُلغى الطلب ويُبلَّغ العميل بذلك.',
+                        confirmLabel: 'رفض الطلب',
+                        icon: Icons.block);
+                    if (c) run(() => actions.reject(order.id), 'تم رفض الطلب');
+                  },
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.red.shade600,
               side: BorderSide(color: Colors.red.shade300),
@@ -396,13 +576,9 @@ class _NoStation extends ConsumerWidget {
     Future<void> create() async {
       final ok = await ref.read(createStationProvider.notifier).create();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ok
+      showAppSnack(context, ok
               ? 'تم إنشاء محطتك، صارت ظاهرة للعملاء'
-              : 'تعذّر إنشاء المحطة، حاول مجدداً'),
-        ),
-      );
+              : 'تعذّر إنشاء المحطة، حاول مجدداً', type: SnackType.success);
     }
 
     return Center(

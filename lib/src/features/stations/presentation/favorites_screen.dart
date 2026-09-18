@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../home/presentation/customer_shell.dart';
 import '../application/favorites_provider.dart';
 import '../application/station_providers.dart';
@@ -126,7 +127,8 @@ class FavoritesScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             TextButton(
-              onPressed: () {},
+              onPressed: () => showAppSnack(context,
+                  'افتح أي محطة واضغط أيقونة القلب ♥ لإضافتها إلى المفضلة'),
               child: const Text(
                 'كيف أقوم بإضافة محطة للمفضلة؟',
                 style: TextStyle(

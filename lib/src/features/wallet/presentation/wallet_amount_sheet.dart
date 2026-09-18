@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../application/wallet_providers.dart';
 
 /// نافذة إدخال مبلغ لإيداع/سحب من المحفظة.
@@ -60,7 +61,7 @@ class _AmountSheetState extends ConsumerState<_AmountSheet> {
   }
 
   void _snack(String m) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+      showAppSnack(context, m);
 
   @override
   Widget build(BuildContext context) {

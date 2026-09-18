@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
@@ -62,8 +64,7 @@ class StationDetailScreen extends ConsumerWidget {
             },
           ),
           IconButton(
-            onPressed: () =>
-                showAppSnack(context, 'ميزة المشاركة قريباً'),
+            onPressed: () => _shareStation(context, station),
             tooltip: 'مشاركة',
             icon: const Icon(Icons.share_outlined),
           ),
@@ -121,6 +122,60 @@ class StationDetailScreen extends ConsumerWidget {
       bottomNavigationBar: cartCount == 0
           ? null
           : _CartBar(station: station),
+    );
+  }
+
+  /// يشارك بطاقة المحطة: يعرض خيارات المشاركة (واتساب/نسخ) عبر أدوات النظام
+  /// المتاحة بلا حِزم إضافية.
+  Future<void> _shareStation(BuildContext context, Station station) async {
+    final where = [station.region, station.city]
+        .where((s) => s.trim().isNotEmpty)
+        .join(' - ');
+    final mapLink = station.hasLocation
+        ? 'https://www.openstreetmap.org/?mlat=${station.latitude}'
+            '&mlon=${station.longitude}'
+            '#map=16/${station.latitude}/${station.longitude}'
+        : '';
+    final text = [
+      '💧 محطة ${station.name}',
+      if (where.isNotEmpty) '📍 $where',
+      if (station.phone.isNotEmpty) '📞 ${station.phone}',
+      if (mapLink.isNotEmpty) '🗺️ الموقع: $mapLink',
+      '',
+      'تطبيق غيث — لتوصيل المياه',
+    ].join('\n');
+
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.chat, color: Color(0xFF25D366)),
+              title: const Text('مشاركة عبر واتساب'),
+              onTap: () async {
+                Navigator.pop(ctx);
+                final uri = Uri.parse(
+                    'https://wa.me/?text=${Uri.encodeComponent(text)}');
+                if (await canLaunchUrl(uri)) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy, color: AppColors.primary),
+              title: const Text('نسخ التفاصيل'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Clipboard.setData(ClipboardData(text: text));
+                showAppSnack(context, 'نُسخت تفاصيل المحطة',
+                    type: SnackType.success);
+              },
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -255,9 +310,7 @@ class _ActionButtons extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    void soon(String what) => ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$what لم تُضَف بعد.')),
-        );
+    void soon(String what) => showAppSnack(context, '$what لم تُضَف بعد.');
 
     void openStationChat() {
       final uid = ref.read(authStateProvider).value;

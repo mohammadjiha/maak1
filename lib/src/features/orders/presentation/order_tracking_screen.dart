@@ -156,14 +156,17 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                     height: 36,
                     child: const _MapIcon(
                         icon: Icons.home, color: AppColors.navy)),
-                Marker(
-                    point: driver,
-                    width: 48,
-                    height: 48,
-                    child: const _MapIcon(
-                        icon: Icons.local_shipping,
-                        color: AppColors.primary,
-                        isLarge: true)),
+                // مركبة التوصيل تظهر فقط أثناء «في الطريق» أو عند الوصول —
+                // لا قبل الانطلاق ولا بعد التسليم.
+                if (live.status == OrderStatus.onTheWay || arrived)
+                  Marker(
+                      point: driver,
+                      width: 48,
+                      height: 48,
+                      child: const _MapIcon(
+                          icon: Icons.local_shipping,
+                          color: AppColors.primary,
+                          isLarge: true)),
               ]),
             ],
           ),

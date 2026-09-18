@@ -12,38 +12,53 @@ class SplashScreen extends StatelessWidget {
       body: Stack(
         children: [
           const Positioned.fill(child: _WaveBackground()),
+          // الشعار والشعار النصي في منتصف الشاشة تماماً.
           SafeArea(
-            child: Column(
-              children: [
-                const Spacer(flex: 3),
-                _Logo(),
-                SizedBox(height: context.scale(4)),
-                Text(
-                  'مياهك أقرب مما تتخيّل',
-                  style: TextStyle(
-                    fontSize: context.scale(15),
-                    color: AppColors.primary,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _Logo(),
+                  SizedBox(height: context.scale(4)),
+                  Text(
+                    'مياهك أقرب مما تتخيّل',
+                    style: TextStyle(
+                      fontSize: context.scale(15),
+                      color: AppColors.primary,
+                    ),
                   ),
+                ],
+              ),
+            ),
+          ),
+          // مؤشّر التحميل ثابت أسفل الشاشة دون التأثير على مركزة الشعار.
+          SafeArea(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: context.scale(48)),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    SizedBox(height: context.scale(12)),
+                    Text(
+                      'جاري التحميل',
+                      style: TextStyle(
+                        fontSize: context.scale(13),
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
-                const Spacer(flex: 3),
-                const SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 3,
-                    color: AppColors.primary,
-                  ),
-                ),
-                SizedBox(height: context.scale(12)),
-                Text(
-                  'جاري التحميل',
-                  style: TextStyle(
-                    fontSize: context.scale(13),
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                SizedBox(height: context.scale(48)),
-              ],
+              ),
             ),
           ),
         ],

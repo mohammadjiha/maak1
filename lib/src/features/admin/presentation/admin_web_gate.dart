@@ -105,7 +105,7 @@ class _AdminLoginScreenState extends ConsumerState<_AdminLoginScreen> {
                 ),
                 const SizedBox(height: 4),
                 const Center(
-                  child: Text('ماءك — إدارة المنصّة',
+                  child: Text('غيث — إدارة المنصّة',
                       style: TextStyle(color: Colors.grey, fontSize: 13)),
                 ),
                 const SizedBox(height: 24),

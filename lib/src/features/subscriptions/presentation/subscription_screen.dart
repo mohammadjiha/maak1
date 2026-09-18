@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../application/subscription_providers.dart';
 import '../domain/plan.dart';
 
@@ -158,11 +159,9 @@ class _PlanCard extends ConsumerWidget {
                           .read(subscribeProvider.notifier)
                           .subscribe(plan);
                       if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(ok
+                        showAppSnack(context, ok
                               ? 'تم الاشتراك في ${plan.name} ✅'
-                              : 'تعذّر الاشتراك، حاول ثانية.'),
-                        ));
+                              : 'تعذّر الاشتراك، حاول ثانية.', type: SnackType.success);
                       }
                     },
               child: Text(isCurrent ? 'باقتك الحالية' : 'اشترك الآن'),

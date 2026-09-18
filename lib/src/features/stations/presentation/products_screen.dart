@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/app_dialogs.dart';
 import '../application/product_admin_providers.dart';
 import '../application/station_owner_providers.dart';
 import '../../reports/application/reports_providers.dart';
@@ -343,23 +345,17 @@ class _ProductCard extends ConsumerWidget {
   }
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('حذف المنتج؟'),
-        content: Text('سيُحذف «${product.name}» نهائياً.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('تراجع')),
-          TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('حذف')),
-        ],
-      ),
+    final ok = await confirmAction(
+      context,
+      title: 'حذف المنتج؟',
+      message: 'سيُحذف «${product.name}» نهائياً ولا يمكن التراجع.',
+      confirmLabel: 'حذف',
+      icon: Icons.delete_outline,
     );
-    if (ok ?? false) {
-      await ref.read(productAdminProvider.notifier).delete(product.id);
+    if (!ok) return;
+    await ref.read(productAdminProvider.notifier).delete(product.id);
+    if (context.mounted) {
+      showAppSnack(context, 'تم حذف المنتج', type: SnackType.success);
     }
   }
 }

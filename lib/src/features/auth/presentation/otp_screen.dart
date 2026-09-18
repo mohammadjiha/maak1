@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../../core/widgets/app_top_bar.dart';
 import '../application/phone_auth_controller.dart';
 import 'widgets/otp_input.dart';
@@ -71,9 +72,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
       _otpKey.currentState?.clear();
       setState(() => _code = '');
       _startCountdown();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إرسال رمز جديد.')),
-      );
+      showAppSnack(context, 'تم إرسال رمز جديد.', type: SnackType.success);
     }
   }
 

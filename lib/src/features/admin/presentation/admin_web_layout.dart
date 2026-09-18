@@ -72,7 +72,7 @@ class _AdminWebLayoutState extends ConsumerState<AdminWebLayout> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Text('ماءك',
+              const Text('غيث',
                   style: TextStyle(
                       color: Colors.white,
                       fontSize: 22,

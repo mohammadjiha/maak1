@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_top_bar.dart';
+import '../../legal/legal_screen.dart';
 import '../application/phone_auth_controller.dart';
 import '../domain/auth_mode.dart';
 import 'email_login_screen.dart';
@@ -78,7 +79,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ? () => Navigator.of(context).pop()
                         : null,
                   ),
-                  SizedBox(height: context.scale(40)),
+                  SizedBox(height: context.scale(24)),
+                  Center(
+                    child: Image.asset(
+                      'assets/images/logo.png',
+                      width: context.scale(110),
+                      height: context.scale(110),
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stack) => Icon(
+                        Icons.water_drop,
+                        size: context.scale(90),
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: context.scale(20)),
                   Text(
                     isSignUp ? 'إنشاء حساب جديد' : 'تسجيل الدخول',
                     style: TextStyle(
@@ -220,10 +235,8 @@ class _TermsText extends StatelessWidget {
       decoration: TextDecoration.underline,
     );
 
-    void openPlaceholder(String title) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('صفحة "$title" لم تُضَف بعد.')),
-      );
+    void openLegal(Widget screen) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
     }
 
     return Text.rich(
@@ -239,14 +252,14 @@ class _TermsText extends StatelessWidget {
             text: 'شروط الاستخدام',
             style: linkStyle,
             recognizer: TapGestureRecognizer()
-              ..onTap = () => openPlaceholder('شروط الاستخدام'),
+              ..onTap = () => openLegal(LegalScreen.terms()),
           ),
           const TextSpan(text: ' و '),
           TextSpan(
             text: 'سياسة الخصوصية',
             style: linkStyle,
             recognizer: TapGestureRecognizer()
-              ..onTap = () => openPlaceholder('سياسة الخصوصية'),
+              ..onTap = () => openLegal(LegalScreen.privacy()),
           ),
         ],
       ),

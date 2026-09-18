@@ -5,6 +5,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/app_dialogs.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
 import '../../reports/application/reports_providers.dart';
@@ -634,21 +636,23 @@ class _ActionBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final busy = ref.watch(orderActionsProvider).isLoading;
 
-    Future<void> run(Future<bool> Function() action, String done) async {
+    Future<void> run(Future<bool> Function() action, String done,
+        {VoidCallback? onSuccess}) async {
       final ok = await action();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ok ? done : 'تعذّر تنفيذ العملية، حاول مجدداً')),
-      );
+      showAppSnack(context, ok ? done : 'تعذّر تنفيذ العملية، حاول مجدداً',
+          type: ok ? SnackType.success : SnackType.error);
+      if (ok && onSuccess != null) onSuccess();
     }
 
     final actions = ref.read(orderActionsProvider.notifier);
 
-    Widget primary(String label, Future<bool> Function() onTap, String done) {
+    Widget primary(String label, Future<bool> Function() onTap, String done,
+        {VoidCallback? onSuccess}) {
       return SizedBox(
         height: 50,
         child: ElevatedButton(
-          onPressed: busy ? null : () => run(onTap, done),
+          onPressed: busy ? null : () => run(onTap, done, onSuccess: onSuccess),
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.navy,
             elevation: 0,
@@ -691,8 +695,18 @@ class _ActionBar extends ConsumerWidget {
               child: SizedBox(
                 height: 50,
                 child: OutlinedButton(
-                  onPressed:
-                      busy ? null : () => run(() => actions.reject(order.id), 'أُلغي الطلب'),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final c = await confirmAction(context,
+                              title: 'إلغاء الطلب؟',
+                              message: 'سيُلغى الطلب ويُبلَّغ العميل بذلك.',
+                              confirmLabel: 'إلغاء الطلب',
+                              icon: Icons.block);
+                          if (c) {
+                            run(() => actions.reject(order.id), 'أُلغي الطلب');
+                          }
+                        },
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.red.shade600,
                     side: BorderSide(color: Colors.red.shade300),
@@ -717,8 +731,16 @@ class _ActionBar extends ConsumerWidget {
             () => actions.markReady(order.id), 'الطلب جاهز للتوصيل');
         break;
       case OrderStatus.ready:
-        content = primary('إخراج الطلب للتوصيل',
-            () => actions.dispatch(order.id), 'الطلب في الطريق');
+        // بعد الإخراج للتوصيل نفتح شاشة التوصيل مباشرة ليبدأ بثّ الموقع فوراً.
+        content = primary(
+          'إخراج الطلب للتوصيل',
+          () => actions.dispatch(order.id),
+          'الطلب في الطريق',
+          onSuccess: () => Navigator.of(context).push(
+            MaterialPageRoute(
+                builder: (_) => DriverDeliveryScreen(order: order)),
+          ),
+        );
         break;
       case OrderStatus.onTheWay:
         content = SizedBox(

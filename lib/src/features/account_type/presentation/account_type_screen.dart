@@ -40,7 +40,7 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
                 const _BrandHeader(),
                 SizedBox(height: context.scale(28)),
                 Text(
-                  'كيف ستستخدم ماءك؟',
+                  'كيف ستستخدم غيث؟',
                   style: TextStyle(
                     fontSize: context.scale(24),
                     fontWeight: FontWeight.w800,
@@ -84,12 +84,6 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
                   ),
                   child: const Text('متابعة'),
                 ),
-                SizedBox(height: context.scale(4)),
-                TextButton(
-                  onPressed: () => _openAuth(AuthMode.signIn),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.primary),
-                  child: const Text('لدي حساب بالفعل'),
-                ),
                 SizedBox(height: context.scale(8)),
               ],
             ),
@@ -105,26 +99,31 @@ class _BrandHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = context.scale(30);
-    // أيقونة مختصرة بدل اللوجو الكامل: اللوجو يحتوي اسم التطبيق فيتكرّر النص.
+    final size = context.scale(34);
     return Row(
       children: [
-        Container(
+        Image.asset(
+          'assets/images/logo.png',
           width: size,
           height: size,
-          decoration: BoxDecoration(
-            color: AppColors.primary,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(
-            Icons.water_drop,
-            size: size * 0.6,
-            color: Colors.white,
+          fit: BoxFit.contain,
+          errorBuilder: (context, error, stack) => Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              Icons.water_drop,
+              size: size * 0.6,
+              color: Colors.white,
+            ),
           ),
         ),
         const SizedBox(width: 8),
         Text(
-          'ماءك',
+          'غيث',
           style: TextStyle(
             fontSize: context.scale(20),
             fontWeight: FontWeight.w800,
@@ -244,7 +243,7 @@ class _PromoBanner extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              'انضم إلى آلاف المستخدمين الذين يثقون بـ"ماءك" يومياً.',
+              'انضم إلى آلاف المستخدمين الذين يثقون بـ"غيث" يومياً.',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: context.scale(13),

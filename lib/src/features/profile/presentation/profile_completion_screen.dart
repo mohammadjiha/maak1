@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../account_type/application/account_type_providers.dart';
 import '../../account_type/domain/account_type.dart';
 import '../../auth/application/auth_providers.dart';
@@ -68,11 +69,7 @@ class _ProfileCompletionScreenState
   }
 
   void _selectManually() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('اختر المدينة والمنطقة من القائمتين أعلاه.'),
-      ),
-    );
+    showAppSnack(context, 'اختر المدينة والمنطقة من القائمتين أعلاه.');
   }
 
   bool _validate() {
@@ -372,7 +369,7 @@ class _Header extends StatelessWidget {
           ),
           const Spacer(),
           Text(
-            'ماءك',
+            'غيث',
             style: TextStyle(
               fontSize: context.scale(16),
               fontWeight: FontWeight.w800,

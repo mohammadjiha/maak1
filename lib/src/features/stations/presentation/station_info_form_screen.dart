@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/storage/image_upload_field.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../auth/application/auth_providers.dart';
 import '../application/station_owner_providers.dart';
 import '../domain/station.dart';
@@ -537,7 +538,6 @@ class _StationInfoFormScreenState
   }
 
   void _snack(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showAppSnack(context, message);
   }
 }

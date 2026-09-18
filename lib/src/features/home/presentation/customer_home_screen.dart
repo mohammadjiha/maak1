@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../alerts/presentation/alerts_bell_button.dart';
 import '../../addresses/application/address_providers.dart';
 import '../../addresses/presentation/address_list_screen.dart';
@@ -370,7 +371,8 @@ class _SearchBar extends ConsumerWidget {
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(14),
           child: InkWell(
-            onTap: () {},
+            onTap: () => showAppSnack(
+                context, 'رتّب المحطات من الأزرار أسفل شريط البحث'),
             borderRadius: BorderRadius.circular(14),
             child: Container(
               width: 48,

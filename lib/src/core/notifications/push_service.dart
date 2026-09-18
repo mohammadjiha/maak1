@@ -32,7 +32,7 @@ class PushService {
         if (notification != null) {
           _notifications.show(
             id: message.hashCode & 0x7fffffff,
-            title: notification.title ?? 'ماءك',
+            title: notification.title ?? 'غيث',
             body: notification.body ?? '',
           );
         }

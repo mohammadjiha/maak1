@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
@@ -285,7 +286,12 @@ class _Stepper extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            onPressed: quantity <= 1 ? null : () => onChanged(quantity - 1),
+            onPressed: quantity <= 1
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    onChanged(quantity - 1);
+                  },
             iconSize: 16,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -300,7 +306,10 @@ class _Stepper extends StatelessWidget {
             ),
           ),
           IconButton(
-            onPressed: () => onChanged(quantity + 1),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              onChanged(quantity + 1);
+            },
             iconSize: 16,
             padding: EdgeInsets.zero,
             color: AppColors.primary,
@@ -620,6 +629,7 @@ class _ConfirmBar extends ConsumerWidget {
       return;
     }
 
+    HapticFeedback.mediumImpact();
     OrderSuccessDialog.show(context, order: order);
   }
 

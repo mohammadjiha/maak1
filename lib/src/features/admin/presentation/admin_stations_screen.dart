@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../orders/domain/order.dart';
 import '../../stations/domain/station.dart';
 import '../application/admin_providers.dart';
@@ -327,8 +328,7 @@ class AdminStationDetailScreen extends ConsumerWidget {
     Future<void> run(Future<bool> Function() f, String done) async {
       final ok = await f();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ok ? done : 'تعذّر تنفيذ العملية')));
+      showAppSnack(context, ok ? done : 'تعذّر تنفيذ العملية', type: SnackType.error);
     }
 
     return Scaffold(

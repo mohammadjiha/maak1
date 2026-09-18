@@ -141,6 +141,12 @@ service cloud.firestore {
                 && request.resource.data.status == 'cancelled')
               || (resource.data.status == 'arrived'
                 && request.resource.data.status == 'delivered')
+              // تعديل الطلب قبل قبوله (العنوان/الأصناف) مع بقائه معلّقاً
+              // ومنع تغيير مالكه أو محطته.
+              || (resource.data.status == 'pending'
+                && request.resource.data.status == 'pending'
+                && request.resource.data.customerId == resource.data.customerId
+                && request.resource.data.stationId == resource.data.stationId)
               || resource.data.get('isTest', false) == true
             )
           )

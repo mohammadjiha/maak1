@@ -10,7 +10,7 @@ class NotificationsService {
   final FlutterLocalNotificationsPlugin _plugin;
 
   static const _channelId = 'maak_orders';
-  static const _channelName = 'طلبات ماءك';
+  static const _channelName = 'طلبات غيث';
 
   bool _ready = false;
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../addresses/application/address_providers.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../../stations/application/station_providers.dart';
@@ -663,9 +664,7 @@ class _ConfirmBar extends ConsumerWidget {
 
   Future<void> _submit(BuildContext context, WidgetRef ref) async {
     if (items.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('الطلب فارغ، أضف منتجات قبل الحفظ.')),
-      );
+      showAppSnack(context, 'الطلب فارغ، أضف منتجات قبل الحفظ.', type: SnackType.success);
       return;
     }
 
@@ -686,20 +685,12 @@ class _ConfirmBar extends ConsumerWidget {
     if (!context.mounted) return;
 
     if (!success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'تعذّر تحديث الطلب: ${ref.read(updateOrderProvider).error}',
-          ),
-        ),
-      );
+      showAppSnack(context, 'تعذّر تحديث الطلب: ${ref.read(updateOrderProvider).error}', type: SnackType.error);
       return;
     }
 
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم تحديث الطلب بنجاح.')),
-    );
+    showAppSnack(context, 'تم تحديث الطلب بنجاح.', type: SnackType.success);
   }
 
   @override

@@ -46,8 +46,10 @@ final visibleStationsProvider = Provider<List<Station>>((ref) {
   final sort = ref.watch(stationSortProvider);
   final origin = ref.watch(userLocationProvider);
 
-  // نعرض المحطات التي لها موقع وغير المحظورة فقط.
-  final located = stations.where((s) => s.hasLocation && !s.blocked);
+  // نعرض للعميل المحطات الموثّقة فقط، التي لها موقع وغير محظورة — كي لا يطلب
+  // من محطة صاحبها لا يزال قيد المراجعة ولا يستطيع معالجة الطلب.
+  final located =
+      stations.where((s) => s.hasLocation && !s.blocked && s.isVerified);
 
   final filtered = query.isEmpty
       ? located.toList()

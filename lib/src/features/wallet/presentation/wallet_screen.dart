@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
+import '../../alerts/presentation/alerts_bell_button.dart';
 import '../application/wallet_providers.dart';
 import '../domain/wallet_account.dart';
 import 'wallet_amount_sheet.dart';
@@ -28,9 +30,7 @@ String _date(DateTime? d) {
 
 /// عرض رسالة موحّدة للأزرار المعطّلة مؤقتاً (وضع القراءة فقط).
 void _comingSoon(BuildContext context) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('ستتوفر هذه الخدمة قريباً')),
-  );
+  showAppSnack(context, 'ستتوفر هذه الخدمة قريباً');
 }
 
 class WalletScreen extends ConsumerWidget {
@@ -48,15 +48,13 @@ class WalletScreen extends ConsumerWidget {
         centerTitle: true,
         backgroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.notifications_none_outlined,
-              color: AppColors.navy),
-          onPressed: () {},
-        ),
+        leading: const AlertsBellButton(),
         actions: [
           IconButton(
+            tooltip: 'خيارات',
             icon: const Icon(Icons.menu, color: AppColors.navy),
-            onPressed: () {},
+            onPressed: () =>
+                showAppSnack(context, 'خيارات إضافية قريباً'),
           ),
         ],
       ),
@@ -130,11 +128,7 @@ class _WalletEmpty extends ConsumerWidget {
     Future<void> activate() async {
       final ok = await ref.read(createWalletProvider.notifier).create();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ok ? 'تم تفعيل محفظتك' : 'تعذّر التفعيل، حاول مجدداً'),
-        ),
-      );
+      showAppSnack(context, ok ? 'تم تفعيل محفظتك' : 'تعذّر التفعيل، حاول مجدداً', type: SnackType.success);
     }
 
     return Center(

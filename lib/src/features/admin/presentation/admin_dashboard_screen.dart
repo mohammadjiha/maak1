@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../orders/domain/order.dart';
 import '../../stations/domain/station.dart';
@@ -268,11 +269,7 @@ class _PendingRow extends ConsumerWidget {
                       .read(approveStationProvider.notifier)
                       .approve(station.id);
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                        content:
-                            Text(ok ? 'تم اعتماد المحطة' : 'تعذّر الاعتماد')),
-                  );
+                  showAppSnack(context, ok ? 'تم اعتماد المحطة' : 'تعذّر الاعتماد', type: SnackType.success);
                 },
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.navy,

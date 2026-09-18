@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../home/presentation/owner_shell.dart';
@@ -82,10 +83,7 @@ class _SubmitScreen extends ConsumerWidget {
                               .read(createStationProvider.notifier)
                               .create();
                           if (context.mounted && !ok) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text('تعذّر إرسال الطلب، حاول ثانية.')),
-                            );
+                            showAppSnack(context, 'تعذّر إرسال الطلب، حاول ثانية.', type: SnackType.error);
                           }
                         },
                   icon: busy
