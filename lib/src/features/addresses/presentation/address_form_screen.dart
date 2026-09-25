@@ -6,10 +6,12 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../auth/presentation/widgets/auth_text_field.dart';
 import '../../profile/application/profile_providers.dart';
 import '../../profile/domain/jordan_places.dart';
 import '../application/address_providers.dart';
+import '../data/geocoding_service.dart';
 import '../domain/address.dart';
 
 /// إضافة عنوان أو تعديله. يُمرَّر [existing] عند التعديل.
@@ -42,11 +44,75 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
   late double? _longitude = widget.existing?.longitude;
 
   bool _locationLoading = false;
+  bool _geocoding = false;
   String? _locationError;
   final _errors = <String, String?>{};
   final _mapController = MapController();
 
   bool get _isEditing => widget.existing != null;
+
+  /// يحرّك الخريطة إلى مركز المحافظة المختارة ويضع المؤشّر عليها كبداية.
+  void _onCityChanged(String? value) {
+    setState(() {
+      _city = value;
+      _district = null;
+      _region = null;
+      final center = value == null ? null : jordanGovernorateCenters[value];
+      if (center != null) {
+        _latitude = center.lat;
+        _longitude = center.lng;
+      }
+    });
+    final center = value == null ? null : jordanGovernorateCenters[value];
+    if (center != null) {
+      _mapController.move(LatLng(center.lat, center.lng), 12);
+    }
+  }
+
+  /// عند الضغط على الخريطة: نضع النقطة ثم نجلب العنوان التفصيلي ونعبّئه.
+  Future<void> _onMapTap(LatLng point) async {
+    setState(() {
+      _latitude = point.latitude;
+      _longitude = point.longitude;
+      _geocoding = true;
+    });
+
+    final result = await ref
+        .read(geocodingServiceProvider)
+        .reverse(point.latitude, point.longitude);
+
+    if (!mounted) return;
+    setState(() => _geocoding = false);
+    if (result == null) return;
+
+    setState(() {
+      if (result.governorate != null) {
+        _city = result.governorate;
+        // نضبط اللواء/المنطقة فقط إن كانا ضمن قوائم هذه المحافظة.
+        final districts = jordanPlaces[_city];
+        _district = (result.district != null &&
+                districts != null &&
+                districts.containsKey(result.district))
+            ? result.district
+            : null;
+        final regions =
+            _district == null ? null : jordanPlaces[_city]?[_district];
+        _region = (result.region != null &&
+                regions != null &&
+                regions.contains(result.region))
+            ? result.region
+            : null;
+      }
+      if (result.street.isNotEmpty && _street.text.trim().isEmpty) {
+        _street.text = result.street;
+      }
+      if (result.landmark.isNotEmpty && _landmark.text.trim().isEmpty) {
+        _landmark.text = result.landmark;
+      }
+    });
+    showAppSnack(context, 'تم جلب تفاصيل العنوان من الموقع',
+        type: SnackType.success);
+  }
 
   @override
   void initState() {
@@ -180,10 +246,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
                   initialCenter: LatLng(
                       _latitude ?? 31.9539, _longitude ?? 35.9106),
                   initialZoom: 14,
-                  onTap: (_, point) => setState(() {
-                    _latitude = point.latitude;
-                    _longitude = point.longitude;
-                  }),
+                  onTap: (_, point) => _onMapTap(point),
                 ),
                 children: [
                   TileLayer(
@@ -208,16 +271,31 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
             ),
           ),
           SizedBox(height: context.scale(4)),
-          Text(
-            _latitude == null
-                ? 'اضغط على الخريطة لتحديد موقع بيتك بدقّة — يصل إليه السائق مباشرة.'
-                : 'تم تحديد موقع البيت بدقّة على الخريطة.',
-            style: TextStyle(
-              fontSize: 11,
-              color: _latitude == null
-                  ? Colors.orange.shade800
-                  : AppColors.textSecondary,
-            ),
+          Row(
+            children: [
+              if (_geocoding) ...[
+                const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: Text(
+                  _geocoding
+                      ? 'جارٍ جلب تفاصيل العنوان من الموقع...'
+                      : _latitude == null
+                          ? 'اختر المحافظة أو اضغط على الخريطة لتحديد موقع بيتك — يُملأ العنوان تلقائياً.'
+                          : 'تم تحديد موقع البيت على الخريطة، وعبّئنا ما أمكن من التفاصيل.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: _latitude == null && !_geocoding
+                        ? Colors.orange.shade800
+                        : AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
           ),
           SizedBox(height: context.scale(20)),
           AuthTextField(
@@ -237,11 +315,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
                   value: _city,
                   items: jordanGovernorates,
                   errorText: _errors['city'],
-                  onChanged: (value) => setState(() {
-                    _city = value;
-                    _district = null;
-                    _region = null;
-                  }),
+                  onChanged: _onCityChanged,
                 ),
               ),
               const SizedBox(width: 12),

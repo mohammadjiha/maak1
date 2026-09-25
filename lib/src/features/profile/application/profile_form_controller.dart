@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../account_type/domain/account_type.dart';
+import '../../addresses/application/address_providers.dart';
+import '../../addresses/domain/address.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/domain/auth_failure.dart';
 import '../domain/user_profile.dart';
@@ -48,6 +50,25 @@ class ProfileFormController extends AsyncNotifier<void> {
               longitude: longitude,
             ),
           );
+
+      // للعميل: نبذر عنوان توصيل افتراضي من بيانات التسجيل، فيصبح دفتر
+      // العناوين هو المصدر الوحيد لموقع التوصيل (الطلب يقرأ منه).
+      if (accountType == AccountType.customer) {
+        await ref.read(addressRepositoryProvider).add(
+              uid,
+              Address(
+                id: '',
+                label: 'المنزل',
+                city: city,
+                district: district,
+                region: region,
+                phone: phone,
+                latitude: latitude,
+                longitude: longitude,
+                isDefault: true,
+              ),
+            );
+      }
     });
     return !state.hasError;
   }

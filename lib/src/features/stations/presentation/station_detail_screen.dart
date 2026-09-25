@@ -3,10 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/prefs/hidden_items.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_dialogs.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../moderation/report_service.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
 import '../../orders/presentation/chat_screen.dart';
@@ -532,7 +535,12 @@ class _Reviews extends ConsumerWidget {
         child: Center(child: CircularProgressIndicator()),
       ),
       error: (error, _) => _InlineError(message: '$error'),
-      data: (reviews) {
+      data: (allReviews) {
+        // إخفاء تقييمات الكتّاب المحظورين محلياً.
+        final blocked = ref.watch(hiddenItemsProvider('blocked_users'));
+        final reviews = allReviews
+            .where((r) => r.authorId.isEmpty || !blocked.contains(r.authorId))
+            .toList();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -560,13 +568,32 @@ class _Reviews extends ConsumerWidget {
   }
 }
 
-class _ReviewCard extends StatelessWidget {
+class _ReviewCard extends ConsumerWidget {
   const _ReviewCard({required this.review});
 
   final Review review;
 
+  Future<void> _blockAuthor(BuildContext context, WidgetRef ref) async {
+    final ok = await confirmAction(
+      context,
+      title: 'حظر ${review.authorName}؟',
+      message: 'لن تظهر لك تقييمات هذا المستخدم بعد الآن.',
+      confirmLabel: 'حظر',
+      cancelLabel: 'تراجع',
+      destructive: true,
+      icon: Icons.block,
+    );
+    if (!ok || review.authorId.isEmpty) return;
+    await ref
+        .read(hiddenItemsProvider('blocked_users').notifier)
+        .hide(review.authorId);
+    if (context.mounted) {
+      showAppSnack(context, 'تم حظر المستخدم', type: SnackType.success);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final initial = review.authorName.isEmpty ? '؟' : review.authorName[0];
 
     return Container(
@@ -603,14 +630,36 @@ class _ReviewCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              Row(
-                children: [
-                  Text(
-                    review.rating.toStringAsFixed(1),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(Icons.star_rounded, size: 14, color: Colors.amber.shade600),
+              Text(
+                review.rating.toStringAsFixed(1),
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(width: 2),
+              Icon(Icons.star_rounded, size: 14, color: Colors.amber.shade600),
+              // إبلاغ/حظر — متطلّب App Store لمحتوى المستخدمين.
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_horiz,
+                    size: 18, color: AppColors.textSecondary),
+                padding: EdgeInsets.zero,
+                onSelected: (v) {
+                  if (v == 'report') {
+                    showReportSheet(context, ref,
+                        type: ReportType.review,
+                        targetId: review.id,
+                        targetName: review.authorName);
+                  } else if (v == 'block') {
+                    _blockAuthor(context, ref);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                      value: 'report',
+                      child: Text('الإبلاغ عن التقييم',
+                          textAlign: TextAlign.right)),
+                  PopupMenuItem(
+                      value: 'block',
+                      child:
+                          Text('حظر الكاتب', textAlign: TextAlign.right)),
                 ],
               ),
             ],

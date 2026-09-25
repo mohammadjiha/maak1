@@ -6,8 +6,10 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/storage/image_upload_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_dialogs.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../addresses/presentation/address_list_screen.dart';
+import '../application/account_deletion_controller.dart';
 import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../legal/legal_screen.dart';
@@ -364,7 +366,23 @@ class ProfileScreen extends ConsumerWidget {
           ),
         ),
         
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+
+        // حذف الحساب — مطلوب من App Store لأي تطبيق فيه تسجيل.
+        Center(
+          child: TextButton.icon(
+            onPressed: () => _confirmDeleteAccount(context, ref),
+            icon: Icon(Icons.delete_forever_outlined,
+                size: 18, color: Colors.red.shade400),
+            label: Text('حذف الحساب نهائياً',
+                style: TextStyle(
+                    color: Colors.red.shade400,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600)),
+          ),
+        ),
+
+        const SizedBox(height: 8),
         const Center(
           child: Text(
             'إصدار التطبيق 1.0.4',
@@ -374,6 +392,42 @@ class ProfileScreen extends ConsumerWidget {
         const SizedBox(height: 32),
       ],
     );
+  }
+
+  /// تأكيد ثم حذف الحساب وبياناته نهائياً.
+  Future<void> _confirmDeleteAccount(
+      BuildContext context, WidgetRef ref) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'حذف الحساب نهائياً؟',
+      message:
+          'سيُحذف حسابك وكل بياناتك (العناوين والملف الشخصي) نهائياً ولا يمكن '
+          'التراجع. هل أنت متأكد؟',
+      confirmLabel: 'حذف نهائي',
+      cancelLabel: 'تراجع',
+      destructive: true,
+      icon: Icons.delete_forever,
+    );
+    if (!confirmed || !context.mounted) return;
+
+    final ok = await ref.read(accountDeletionProvider.notifier).deleteAccount();
+    if (!context.mounted) return;
+
+    if (ok) {
+      showAppSnack(context, 'تم حذف حسابك', type: SnackType.success);
+      // ينتقل تلقائياً لشاشة الدخول عبر مراقبة حالة المصادقة.
+    } else {
+      final err = ref.read(accountDeletionProvider).error;
+      final needsRelogin = err.toString().contains('requires-recent-login') ||
+          err.toString().contains('سجّل الدخول');
+      showAppSnack(
+        context,
+        needsRelogin
+            ? 'لأمان حسابك، سجّل الخروج ثم ادخل من جديد وأعد المحاولة.'
+            : 'تعذّر حذف الحساب، حاول مرة أخرى.',
+        type: SnackType.error,
+      );
+    }
   }
 }
 

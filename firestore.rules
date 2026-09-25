@@ -32,7 +32,9 @@ service cloud.firestore {
           || isAdmin()
         );
 
-      allow delete: if false;
+      // يحق لصاحب الحساب حذف حسابه (متطلّب App Store)، والمشرف كذلك.
+      allow delete: if request.auth != null
+        && (request.auth.uid == userId || isAdmin());
 
       // عناوين التوصيل: يملكها صاحب الحساب، ويطّلع عليها المشرف.
       match /addresses/{addressId} {
@@ -198,6 +200,14 @@ service cloud.firestore {
     match /announcements/{annId} {
       allow read: if request.auth != null;
       allow write: if isAdmin();
+    }
+
+    // بلاغات المحتوى: أي مستخدم مسجّل يُنشئ بلاغاً، والمشرف يراجعها ويديرها.
+    match /reports/{reportId} {
+      allow read: if isAdmin();
+      allow create: if request.auth != null
+        && request.resource.data.reporterId == request.auth.uid;
+      allow update, delete: if isAdmin();
     }
 
     // تسويات/تحصيلات العمولات: يديرها المشرف، ويقرأ صاحب المحطة تسوياته.

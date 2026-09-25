@@ -24,8 +24,34 @@ class MyOrdersScreen extends ConsumerStatefulWidget {
 }
 
 class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
-  static const _pageStep = 20;
+  static const _pageStep = 5;
   int _pastLimit = _pageStep;
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    // تحميل تلقائي لخمسة طلبات إضافية عند الاقتراب من نهاية القائمة.
+    _scroll.addListener(() {
+      if (_scroll.position.pixels >=
+          _scroll.position.maxScrollExtent - 240) {
+        _loadMoreIfPossible();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  int _lastClosedCount = 0;
+  void _loadMoreIfPossible() {
+    if (_pastLimit < _lastClosedCount) {
+      setState(() => _pastLimit += _pageStep);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,9 +79,12 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
 
           final open = orders.where((o) => o.status.isOpen).toList();
           final closedAll = orders.where((o) => !o.status.isOpen).toList();
+          _lastClosedCount = closedAll.length;
           final closed = closedAll.take(_pastLimit).toList();
+          final hasMore = closedAll.length > _pastLimit;
 
           return ListView(
+            controller: _scroll,
             padding: EdgeInsets.fromLTRB(
               context.pagePadding,
               16,
@@ -79,13 +108,17 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
                   _OrderCard(order: order),
                   SizedBox(height: context.scale(12)),
                 ],
-                if (closedAll.length > _pastLimit)
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        setState(() => _pastLimit += _pageStep),
-                    icon: const Icon(Icons.expand_more),
-                    label: Text(
-                        'تحميل المزيد (${closedAll.length - _pastLimit} متبقٍّ)'),
+                // مؤشّر تحميل يظهر أثناء الاقتراب من النهاية (تحميل تلقائي 5).
+                if (hasMore)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Center(
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
                   ),
               ],
             ],

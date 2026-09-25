@@ -70,9 +70,12 @@ class CreateStationController extends AsyncNotifier<void> {
         'ownerId': uid,
         'city': profile?.city ?? '',
         'region': profile?.region ?? '',
-        // يُترك الموقع غير محدّد ليضبطه صاحب المحطة بدقّة من نموذج بيانات
-        // المحطة على الخريطة، فيظهر عند العميل ويُحسب منه القرب.
-        'location': {'lat': 0, 'lng': 0},
+        // نبدأ من موقع تسجيل صاحب المحطة (GPS الـ onboarding) كنقطة انطلاق،
+        // ويقدر يضبطه بدقّة لاحقاً من الخريطة في نموذج بيانات المحطة.
+        'location': {
+          'lat': profile?.latitude ?? 0,
+          'lng': profile?.longitude ?? 0,
+        },
         'rating': 0,
         'ratingCount': 0,
         'deliveryFee': 0,

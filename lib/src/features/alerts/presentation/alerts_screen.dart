@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../announcements/announcements.dart';
 import '../application/alerts_providers.dart';
@@ -28,16 +29,19 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
     // تنبيهات الطلبات (لحظية) + إعلانات المشرف/المحطة (دائمة) في قائمة واحدة.
     final orderAlerts = ref.watch(alertsProvider);
     final announcements = ref.watch(announcementsProvider).value ?? const [];
+    // إعلانات المشرف لا يملك المستخدم حذفها من Firebase، فنخفيها محلياً.
+    final hiddenAnn = ref.watch(hiddenItemsProvider('announcements'));
     final alerts = <AppAlert>[
       ...orderAlerts,
       for (final a in announcements)
-        AppAlert(
-          id: 'ann_${a.id}',
-          kind: AlertKind.announcement,
-          title: a.title,
-          body: a.body,
-          createdAt: a.createdAt ?? DateTime.now(),
-        ),
+        if (!hiddenAnn.contains(a.id))
+          AppAlert(
+            id: 'ann_${a.id}',
+            kind: AlertKind.announcement,
+            title: a.title,
+            body: a.body,
+            createdAt: a.createdAt ?? DateTime.now(),
+          ),
     ]..sort((x, y) => y.createdAt.compareTo(x.createdAt));
 
     return Scaffold(
@@ -62,8 +66,43 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
               padding: const EdgeInsets.all(16),
               itemCount: alerts.length,
               separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (_, i) => _AlertTile(alert: alerts[i]),
+              itemBuilder: (_, i) {
+                final alert = alerts[i];
+                return Dismissible(
+                  key: ValueKey(alert.id),
+                  direction: DismissDirection.endToStart,
+                  onDismissed: (_) => _deleteAlert(alert),
+                  background: _DismissBg(),
+                  child: _AlertTile(alert: alert),
+                );
+              },
             ),
+    );
+  }
+
+  /// حذف تنبيه واحد: إعلان المشرف يُخفى محلياً، وتنبيه الطلب يُحذف فعلياً.
+  void _deleteAlert(AppAlert alert) {
+    if (alert.id.startsWith('ann_')) {
+      final annId = alert.id.substring(4);
+      ref.read(hiddenItemsProvider('announcements').notifier).hide(annId);
+    } else {
+      ref.read(alertsProvider.notifier).remove(alert.id);
+    }
+  }
+}
+
+/// خلفية حمراء تظهر أثناء السحب للحذف.
+class _DismissBg extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      alignment: AlignmentDirectional.centerStart,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(
+        color: Colors.red.shade400,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: const Icon(Icons.delete_outline, color: Colors.white),
     );
   }
 }

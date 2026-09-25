@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../orders/application/order_providers.dart';
 import '../../orders/domain/order.dart';
@@ -62,8 +63,10 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
         ),
         data: (orders) {
           if (orders.isEmpty) return const _Empty();
+          final hidden = ref.watch(hiddenItemsProvider('payments'));
           final cutoff = _range.cutoff;
           final filtered = orders
+              .where((o) => !hidden.contains(o.id))
               .where((o) =>
                   cutoff == null ||
                   (o.createdAt != null && o.createdAt!.isAfter(cutoff)))
@@ -111,7 +114,24 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                 )
               else ...[
                 for (final o in visible) ...[
-                  _PaymentTile(order: o),
+                  Dismissible(
+                    key: ValueKey(o.id),
+                    direction: DismissDirection.endToStart,
+                    onDismissed: (_) => ref
+                        .read(hiddenItemsProvider('payments').notifier)
+                        .hide(o.id),
+                    background: Container(
+                      alignment: AlignmentDirectional.centerStart,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade400,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(Icons.delete_outline,
+                          color: Colors.white),
+                    ),
+                    child: _PaymentTile(order: o),
+                  ),
                   const SizedBox(height: 10),
                 ],
                 if (filtered.length > _limit)

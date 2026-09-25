@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../chat/application/chat_providers.dart';
@@ -29,11 +30,16 @@ class MessagesScreen extends ConsumerWidget {
         error: (error, _) => Center(child: Text('حدث خطأ: $error')),
         data: (orders) {
           if (uid == null) return const _Empty();
-          // محطات فريدة تعامل معها العميل.
+          final hidden = ref.watch(hiddenItemsProvider('messages'));
+          final blocked = ref.watch(hiddenItemsProvider('blocked_threads'));
+          // محطات فريدة تعامل معها العميل (باستثناء المخفيّة والمحظورة).
           final seen = <String>{};
           final stations = <({String id, String name})>[];
           for (final o in orders) {
-            if (o.stationId.isNotEmpty && seen.add(o.stationId)) {
+            if (o.stationId.isNotEmpty &&
+                !hidden.contains(o.stationId) &&
+                !blocked.contains(stationThreadPath(o.stationId, uid)) &&
+                seen.add(o.stationId)) {
               stations.add((id: o.stationId, name: o.stationName));
             }
           }
@@ -44,10 +50,23 @@ class MessagesScreen extends ConsumerWidget {
             itemCount: stations.length,
             separatorBuilder: (_, __) =>
                 Divider(height: 1, color: Colors.grey.shade200, indent: 80),
-            itemBuilder: (_, i) => _StationTile(
-              stationId: stations[i].id,
-              stationName: stations[i].name,
-              customerId: uid,
+            itemBuilder: (_, i) => Dismissible(
+              key: ValueKey(stations[i].id),
+              direction: DismissDirection.endToStart,
+              onDismissed: (_) => ref
+                  .read(hiddenItemsProvider('messages').notifier)
+                  .hide(stations[i].id),
+              background: Container(
+                alignment: AlignmentDirectional.centerStart,
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                color: Colors.red.shade400,
+                child: const Icon(Icons.delete_outline, color: Colors.white),
+              ),
+              child: _StationTile(
+                stationId: stations[i].id,
+                stationName: stations[i].name,
+                customerId: uid,
+              ),
             ),
           );
         },

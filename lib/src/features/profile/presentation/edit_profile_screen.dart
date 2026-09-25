@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:latlong2/latlong.dart';
 
-import '../../../core/location/location_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../addresses/presentation/address_list_screen.dart';
 import '../application/profile_providers.dart';
 import '../domain/user_profile.dart';
 
@@ -26,13 +24,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   late final TextEditingController _cityController;
   late final TextEditingController _regionController;
 
-  final _mapController = MapController();
-  double? _lat;
-  double? _lng;
   bool _isLoading = false;
-  bool _locating = false;
-
-  bool get _hasLocation => _lat != null && _lng != null;
 
   @override
   void initState() {
@@ -42,8 +34,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _emailController = TextEditingController(text: widget.profile.email);
     _cityController = TextEditingController(text: widget.profile.city);
     _regionController = TextEditingController(text: widget.profile.region);
-    _lat = widget.profile.latitude;
-    _lng = widget.profile.longitude;
   }
 
   @override
@@ -53,31 +43,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _emailController.dispose();
     _cityController.dispose();
     _regionController.dispose();
-    _mapController.dispose();
     super.dispose();
-  }
-
-  Future<void> _useMyLocation() async {
-    setState(() => _locating = true);
-    final result =
-        await ref.read(locationServiceProvider).requestCurrentPosition();
-    if (!mounted) return;
-    setState(() => _locating = false);
-    switch (result) {
-      case LocationGranted(:final latitude, :final longitude):
-        setState(() {
-          _lat = latitude;
-          _lng = longitude;
-        });
-        _mapController.move(LatLng(latitude, longitude), 16);
-      case LocationDenied(:final message):
-        showAppSnack(context, message);
-    }
   }
 
   Future<void> _save() async {
     setState(() => _isLoading = true);
-    
+
     final updatedProfile = UserProfile(
       uid: widget.profile.uid,
       fullName: _nameController.text.trim(),
@@ -87,8 +58,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       city: _cityController.text.trim(),
       district: widget.profile.district,
       region: _regionController.text.trim(),
-      latitude: _lat,
-      longitude: _lng,
+      // موقع التوصيل يُدار من دفتر العناوين؛ نمرّر القيمة الحالية كما هي.
+      latitude: widget.profile.latitude,
+      longitude: widget.profile.longitude,
       stationId: widget.profile.stationId,
     );
 
@@ -154,82 +126,26 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               icon: Icons.place_outlined,
             ),
             SizedBox(height: context.scale(16)),
-            const Align(
-              alignment: Alignment.centerRight,
-              child: Text('موقعي على الخريطة',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold, color: AppColors.navy)),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _locating ? null : _useMyLocation,
-              icon: _locating
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : Icon(_hasLocation ? Icons.check_circle : Icons.my_location,
-                      size: 18),
-              label: Text(
-                  _hasLocation ? 'تم تحديد موقعي' : 'استخدم موقعي الحالي'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(46),
-                foregroundColor:
-                    _hasLocation ? Colors.green.shade700 : AppColors.primary,
-                side: BorderSide(
-                    color: _hasLocation
-                        ? Colors.green.shade600
-                        : AppColors.primary),
+            // موقع التوصيل صار يُدار من دفتر العناوين فقط (مصدر واحد).
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
               ),
-            ),
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(
-                height: 180,
-                child: FlutterMap(
-                  mapController: _mapController,
-                  options: MapOptions(
-                    initialCenter:
-                        LatLng(_lat ?? 31.9539, _lng ?? 35.9106),
-                    initialZoom: 14,
-                    onTap: (_, point) => setState(() {
-                      _lat = point.latitude;
-                      _lng = point.longitude;
-                    }),
-                  ),
-                  children: [
-                    TileLayer(
-                      urlTemplate:
-                          'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                      retinaMode: RetinaMode.isHighDensity(context),
-                      userAgentPackageName: 'com.maak.maak',
-                    ),
-                    if (_hasLocation)
-                      MarkerLayer(markers: [
-                        Marker(
-                          point: LatLng(_lat!, _lng!),
-                          width: 44,
-                          height: 44,
-                          alignment: Alignment.topCenter,
-                          child: const Icon(Icons.location_on,
-                              color: AppColors.navy, size: 40),
-                        ),
-                      ]),
-                  ],
+              child: ListTile(
+                leading: const Icon(Icons.location_on_outlined,
+                    color: AppColors.primary),
+                title: const Text('عناوين التوصيل',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text(
+                    'أضف أو عدّل مواقع التوصيل من دفتر العناوين',
+                    style: TextStyle(fontSize: 12)),
+                trailing: const Icon(Icons.chevron_left, color: Colors.grey),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AddressListScreen()),
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _hasLocation
-                  ? 'الإحداثيات: ${_lat!.toStringAsFixed(5)}، ${_lng!.toStringAsFixed(5)}'
-                  : 'اضغط على الخريطة لتحديد موقعك بدقّة.',
-              style: TextStyle(
-                  fontSize: 11,
-                  color: _hasLocation
-                      ? AppColors.textSecondary
-                      : Colors.orange.shade800),
             ),
             SizedBox(height: context.scale(32)),
             SizedBox(

@@ -2,10 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_dialogs.dart';
+import '../../../core/ui/app_snack.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
+import '../../moderation/report_service.dart';
 import '../domain/order.dart';
 import 'order_tracking_screen.dart';
 
@@ -53,6 +57,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           text: text,
         );
     _scrollToBottom();
+  }
+
+  Future<void> _confirmBlock() async {
+    final ok = await confirmAction(
+      context,
+      title: 'حظر هذه المحادثة؟',
+      message:
+          'لن تظهر هذه المحادثة في قائمتك ولن تستطيع إرسال رسائل فيها. يمكنك '
+          'إلغاء الحظر لاحقاً من هنا.',
+      confirmLabel: 'حظر',
+      cancelLabel: 'تراجع',
+      destructive: true,
+      icon: Icons.block,
+    );
+    if (!ok) return;
+    await ref
+        .read(hiddenItemsProvider('blocked_threads').notifier)
+        .hide(widget.threadPath);
+    if (!mounted) return;
+    showAppSnack(context, 'تم حظر المحادثة', type: SnackType.success);
+    Navigator.of(context).pop();
   }
 
   void _scrollToBottom() {
@@ -130,6 +155,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 if (await canLaunchUrl(uri)) await launchUrl(uri);
               },
             ),
+          // إبلاغ/حظر — متطلّب App Store لمحتوى المستخدمين.
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, color: AppColors.navy),
+            onSelected: (v) {
+              if (v == 'report') {
+                showReportSheet(context, ref,
+                    type: ReportType.chat,
+                    targetId: widget.threadPath,
+                    targetName: widget.title);
+              } else if (v == 'block') {
+                _confirmBlock();
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                  value: 'report',
+                  child: Text('الإبلاغ عن المحادثة',
+                      textAlign: TextAlign.right)),
+              PopupMenuItem(
+                  value: 'block',
+                  child: Text('حظر ومنع المحادثة',
+                      textAlign: TextAlign.right)),
+            ],
+          ),
         ],
       ),
       body: Column(

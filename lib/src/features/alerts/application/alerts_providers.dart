@@ -41,6 +41,14 @@ class AlertsNotifier extends Notifier<List<AppAlert>> {
     await _persist(next);
   }
 
+  /// حذف تنبيه واحد بمعرّفه.
+  Future<void> remove(String id) async {
+    final next = state.where((a) => a.id != id).toList();
+    if (next.length == state.length) return;
+    state = next;
+    await _persist(next);
+  }
+
   Future<void> markAllRead() async {
     if (state.every((a) => a.read)) return;
     final next = [for (final a in state) a.copyWith(read: true)];
