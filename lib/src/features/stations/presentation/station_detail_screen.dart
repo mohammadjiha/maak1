@@ -86,7 +86,7 @@ class StationDetailScreen extends ConsumerWidget {
                   children: [
                     SizedBox(height: context.scale(12)),
                     // نخبر العميل مبكراً أن المحطة مغلقة، قبل أن يعبّئ السلة.
-                    if (!station.isOpen) ...[
+                    if (!station.isOpenNow) ...[
                       _ClosedBanner(station: station),
                       SizedBox(height: context.scale(12)),
                     ],
@@ -296,9 +296,12 @@ class _ClosedBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hours = station.hasWorkingHours
-        ? ' — ساعات العمل ‎${station.opensAt} - ${station.closesAt}'
-        : '';
+    // «من … إلى …» بدل «08:00 - 23:00»: الشرطة بين رقمين في نص عربي تقلب
+    // ترتيبهما بصرياً فيبدو الدوام معكوساً.
+    final hours = station.closedManually || !station.hasWorkingHours
+        ? ''
+        : ' — تفتح الساعة ‎${station.opensAt} (الدوام من ‎${station.opensAt} '
+            'إلى ‎${station.closesAt})';
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(

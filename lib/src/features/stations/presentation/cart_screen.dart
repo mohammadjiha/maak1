@@ -171,7 +171,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               address: address,
               total: subtotal + live.deliveryFee,
               enabled:
-                  live.isOpen &&
+                  live.isOpenNow &&
                       !belowMinimum &&
                       address != null &&
                       !missingPin &&
@@ -179,7 +179,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               floorNumber: _isFloorDelivery ? _floorController.text : null,
               notes: _notesController.text,
               paymentMethod: _selectedPayment,
-              hint: !live.isOpen
+              hint: !live.isOpenNow
                   ? 'المحطة مغلقة حالياً، لا يمكن الطلب'
                   : address == null
                       ? 'اختر عنوان التوصيل أولاً'

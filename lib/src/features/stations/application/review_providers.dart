@@ -12,12 +12,13 @@ import 'station_providers.dart';
 /// معرّفات الطلبات التي قيّمها العميل الحالي في هذه المحطة.
 final reviewedOrderIdsProvider =
     Provider.family<Set<String>, String>((ref, stationId) {
-  final uid = ref.watch(authStateProvider).value;
-  final reviews = ref.watch(stationReviewsProvider(stationId)).value ??
+  // من تقييمات العميل نفسه لا من آخر تقييمات المحطة: تقييمه القديم قد لا
+  // يكون بينها، فيُعرض عليه تقييم الطلب مجدداً وترفضه القواعد.
+  final reviews = ref.watch(myStationReviewsProvider(stationId)).value ??
       const <Review>[];
   return {
     for (final r in reviews)
-      if (r.authorId == uid && r.orderId.isNotEmpty) r.orderId,
+      if (r.orderId.isNotEmpty) r.orderId,
   };
 });
 

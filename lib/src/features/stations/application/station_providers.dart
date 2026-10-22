@@ -93,9 +93,12 @@ final stationProductsProvider =
       );
 });
 
-final stationReviewsProvider =
+/// تقييمات العميل الحالي لمحطة بعينها (كلها، لا آخر 20 تقييماً للمحطة).
+final myStationReviewsProvider =
     StreamProvider.family<List<Review>, String>((ref, stationId) {
-  return ref.watch(stationRepositoryProvider).watchReviews(stationId);
+  final uid = ref.watch(authStateProvider).value;
+  if (uid == null) return Stream.value(const []);
+  return ref.watch(stationRepositoryProvider).watchReviewsBy(stationId, uid);
 });
 
 String reviewsLimitKey(String stationId) => 'reviews_$stationId';

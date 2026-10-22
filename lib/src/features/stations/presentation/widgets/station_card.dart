@@ -81,8 +81,8 @@ class StationCard extends ConsumerWidget {
                     RatingPill(
                         value: station.rating, count: station.ratingCount),
                     StatusBadge(
-                      label: station.isOpen ? 'مفتوحة' : 'مغلقة',
-                      tone: station.isOpen
+                      label: station.isOpenNow ? 'مفتوحة' : 'مغلقة',
+                      tone: station.isOpenNow
                           ? BadgeTone.success
                           : BadgeTone.neutral,
                       dot: true,

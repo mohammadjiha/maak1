@@ -91,6 +91,33 @@ class Station {
 
   bool get hasWorkingHours => opensAt.isNotEmpty && closesAt.isNotEmpty;
 
+  /// هل تستقبل المحطة طلبات في الوقت [t]؟ يجمع بين مفتاح «مفتوحة» الذي
+  /// يضبطه صاحبها يدوياً وساعات عملها (بما فيها دوام يعبر منتصف الليل مثل
+  /// 18:00 - 02:00). بلا ساعات صالحة نكتفي بالمفتاح اليدوي.
+  bool isOpenAt(DateTime t) {
+    if (!isOpen) return false;
+    final from = _minuteOfDay(opensAt);
+    final to = _minuteOfDay(closesAt);
+    if (from == null || to == null || from == to) return true;
+    final now = t.hour * 60 + t.minute;
+    return from < to ? now >= from && now < to : now >= from || now < to;
+  }
+
+  /// مفتوحة الآن فعلاً (المفتاح اليدوي + ساعات العمل) — ما يراه العميل.
+  bool get isOpenNow => isOpenAt(DateTime.now());
+
+  /// أغلقها صاحبها يدوياً (لا بسبب ساعات العمل)، فلا نعرف متى تفتح.
+  bool get closedManually => !isOpen;
+
+  static int? _minuteOfDay(String hhmm) {
+    final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(hhmm.trim());
+    if (m == null) return null;
+    final h = int.parse(m.group(1)!);
+    final min = int.parse(m.group(2)!);
+    if (h > 24 || min > 59) return null;
+    return (h * 60 + min) % (24 * 60);
+  }
+
   /// العنوان كاملاً من الأدق للأعم: التفصيلي ← المنطقة ← اللواء ← المحافظة.
   String get fullAddress => joinPlaceParts([address, region, district, city]);
 
@@ -262,6 +289,7 @@ List<Station> sortStations(
     Iterable<Station> stations, StationSort sort, double lat, double lng) {
   final dist = {for (final s in stations) s.id: s.distanceKmFrom(lat, lng)};
   int byDistance(Station a, Station b) => dist[a.id]!.compareTo(dist[b.id]!);
+  final open = {for (final s in stations) s.id: s.isOpenNow};
 
   int byKey(Station a, Station b) => switch (sort) {
         StationSort.nearest => 0,
@@ -273,7 +301,7 @@ List<Station> sortStations(
 
   return stations.toList()
     ..sort((a, b) {
-      if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
+      if (open[a.id] != open[b.id]) return open[a.id]! ? -1 : 1;
       final c = byKey(a, b);
       return c != 0 ? c : byDistance(a, b);
     });
