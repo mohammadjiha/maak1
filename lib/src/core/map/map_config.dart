@@ -28,6 +28,11 @@ class MapConfig {
     defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   );
 
+  /// تلوين البلاطات بألوان التطبيق (كحلي/أبيض مائل للأزرق). عطّله عند استخدام
+  /// مزوّد بنمط جاهز عبر --dart-define=MAP_THEME_TINT=false.
+  static const themeTint =
+      bool.fromEnvironment('MAP_THEME_TINT', defaultValue: true);
+
   /// نص الإسناد المطلوب قانونياً لمزوّد البلاطات وبيانات OpenStreetMap.
   static const attribution = String.fromEnvironment(
     'MAP_ATTRIBUTION',

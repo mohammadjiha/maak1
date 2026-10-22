@@ -19,7 +19,44 @@ class AppTileLayer extends StatelessWidget {
           RetinaMode.isHighDensity(context),
       maxNativeZoom: 19,
       userAgentPackageName: MapConfig.packageName,
+      tileBuilder: MapConfig.themeTint ? _tintTile : null,
     );
+  }
+
+  static Widget _tintTile(BuildContext context, Widget tile, TileImage _) =>
+      ColorFiltered(colorFilter: _themeFilter, child: tile);
+
+  /// يلوّن بلاطات OSM بألوان غيث (درجتان: كحلي للنصوص والخطوط، وأبيض مائل
+  /// للأزرق للأرضية) مع إبقاء قليل من اللون الأصلي لتمييز الحدائق والطرق
+  /// الرئيسية. يُطبَّق على البلاطات فقط، فلا تتأثّر العلامات والمسار.
+  static final _themeFilter = ColorFilter.matrix(
+    _duotone(
+      dark: const Color(0xFF163F6B),
+      light: const Color(0xFFF6FAFE),
+      keep: 0.22,
+      gain: 1.05,
+    ),
+  );
+
+  /// مصفوفة 5×4: out = keep·الأصل + (1−keep)·(dark + (light−dark)·gain·الإضاءة).
+  static List<double> _duotone({
+    required Color dark,
+    required Color light,
+    required double keep,
+    required double gain,
+  }) {
+    const lum = [0.2126, 0.7152, 0.0722];
+    final d = [dark.r, dark.g, dark.b];
+    final l = [light.r, light.g, light.b];
+    return [
+      for (var c = 0; c < 3; c++) ...[
+        for (var k = 0; k < 3; k++)
+          (c == k ? keep : 0) + (1 - keep) * (l[c] - d[c]) * gain * lum[k],
+        0,
+        (1 - keep) * d[c] * 255,
+      ],
+      0, 0, 0, 1, 0,
+    ];
   }
 }
 
