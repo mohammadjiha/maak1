@@ -53,6 +53,13 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   }
 
   Future<void> _save() async {
+    // نفس شرط التسجيل (والقواعد ترفض أقل من 3 أحرف برسالة غير مفهومة).
+    final name = _nameController.text.trim();
+    if (name.length < 3 || name.split(RegExp(r'\s+')).length < 2) {
+      showAppSnack(context, 'أدخل الاسم الثنائي على الأقل.',
+          type: SnackType.error);
+      return;
+    }
     if (_city == null || _district == null || _region == null) {
       showAppSnack(context, 'اختر المحافظة واللواء والمنطقة.',
           type: SnackType.error);
@@ -62,7 +69,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
     final updatedProfile = UserProfile(
       uid: widget.profile.uid,
-      fullName: _nameController.text.trim(),
+      fullName: name,
       email: _emailController.text.trim(),
       phone: _phoneController.text.trim(),
       accountType: widget.profile.accountType,
@@ -73,6 +80,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       latitude: widget.profile.latitude,
       longitude: widget.profile.longitude,
       stationId: widget.profile.stationId,
+      photoUrl: widget.profile.photoUrl,
+      createdAt: widget.profile.createdAt,
     );
 
     try {

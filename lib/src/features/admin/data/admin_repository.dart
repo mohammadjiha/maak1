@@ -110,6 +110,12 @@ class AdminRepository {
   Future<void> merge(String path, Map<String, dynamic> data) =>
       _db.doc(path).set(data, SetOptions(merge: true));
 
+  /// مثل [merge] لكن لا يُنشئ الوثيقة إن لم تكن موجودة.
+  Future<void> updateIfExists(String path, Map<String, dynamic> data) async {
+    final ref = _db.doc(path);
+    if ((await ref.get()).exists) await ref.update(data);
+  }
+
   Future<void> add(String collection, Map<String, dynamic> data) =>
       _db.collection(collection).add(data);
 

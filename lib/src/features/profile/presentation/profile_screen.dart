@@ -15,6 +15,8 @@ import '../../addresses/application/address_providers.dart';
 import '../../home/presentation/customer_shell.dart';
 import '../../orders/application/order_providers.dart';
 import '../../stations/application/favorites_provider.dart';
+import '../../stations/application/station_providers.dart';
+import '../../../core/prefs/hidden_items.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../application/account_deletion_controller.dart';
 import '../../alerts/application/alerts_providers.dart';
@@ -123,6 +125,19 @@ class ProfileScreen extends ConsumerWidget {
     void push(Widget page) =>
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
     final isCustomer = profile.accountType != AccountType.stationOwner;
+    // العدّادات تطابق ما تعرضه شاشتا «طلباتي» و«المفضلة»: بلا الطلبات المنتهية
+    // التي أخفاها العميل، وبلا محطات مفضّلة حُذفت من المنصّة.
+    final hiddenOrders = ref.watch(hiddenItemsProvider(kHiddenCustomerOrders));
+    final orderCount = ref
+        .watch(myOrdersProvider)
+        .value
+        ?.where((o) => o.status.isOpen || !hiddenOrders.contains(o.id))
+        .length;
+    final favoriteIds = ref.watch(favoritesProvider);
+    final stations = ref.watch(stationsProvider).value;
+    final favoriteCount = stations == null
+        ? favoriteIds.length
+        : stations.where((st) => favoriteIds.contains(st.id)).length;
 
     return ListView(
       // مسافة شريط التنقّل العائم (المحتوى يمرّ خلفه).
@@ -141,8 +156,8 @@ class ProfileScreen extends ConsumerWidget {
             children: [
               if (isCustomer) ...[
                 _QuickStats(
-                  orders: ref.watch(myOrdersProvider).value?.length,
-                  favorites: ref.watch(favoritesProvider).length,
+                  orders: orderCount,
+                  favorites: favoriteCount,
                   addresses: ref.watch(addressesProvider).value?.length,
                   onOrders: () =>
                       ref.read(customerTabIndexProvider.notifier).select(1),

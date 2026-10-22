@@ -10,6 +10,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../auth/presentation/widgets/auth_text_field.dart';
 import '../../profile/application/profile_providers.dart';
+import '../../profile/domain/jordan_place_match.dart';
 import '../../profile/domain/jordan_places.dart';
 import '../application/address_providers.dart';
 import '../data/geocoding_service.dart';
@@ -124,13 +125,29 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
   @override
   void initState() {
     super.initState();
-    // أول عنوان يُنشأ افتراضياً من بيانات التسجيل، توفيراً للكتابة.
-    if (!_isEditing) {
-      final profile = ref.read(currentProfileProvider).value;
-      _city ??= profile?.city;
-      _district ??= profile?.district;
-      _region ??= profile?.region;
+    // العنوان الجديد يبدأ من مكان التسجيل، توفيراً للكتابة. ونطابق المكان مع
+    // القوائم الرسمية كما في «تعديل البيانات»: الاسم المخزّن قد يختلف كتابةً
+    // (مثل «لواء الرمثا») فيظهر اللواء والمنطقة فارغين.
+    final profile =
+        _isEditing ? null : ref.read(currentProfileProvider).value;
+    final place = resolveJordanPlace(
+      _city ?? profile?.city,
+      _district ?? profile?.district,
+      _region ?? profile?.region,
+    );
+    _city = place.city;
+    _district = place.district;
+    _region = place.region;
+  }
+
+  /// مركز الخريطة الأولي: موقع العنوان، وإلا مركز محافظته، وإلا عمّان.
+  LatLng get _initialCenter {
+    if (_latitude != null && _longitude != null) {
+      return LatLng(_latitude!, _longitude!);
     }
+    final center = _city == null ? null : jordanGovernorateCenters[_city];
+    if (center != null) return LatLng(center.lat, center.lng);
+    return const LatLng(31.9539, 35.9106);
   }
 
   @override
@@ -263,9 +280,8 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
               child: FlutterMap(
                 mapController: _mapController,
                 options: MapOptions(
-                  initialCenter: LatLng(
-                      _latitude ?? 31.9539, _longitude ?? 35.9106),
-                  initialZoom: 14,
+                  initialCenter: _initialCenter,
+                  initialZoom: _latitude == null ? 12 : 14,
                   onTap: (_, point) => _onMapTap(point),
                 ),
                 children: [

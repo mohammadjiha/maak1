@@ -8,6 +8,7 @@ import '../../../orders/domain/order.dart';
 import '../../../profile/domain/jordan_place_match.dart';
 import '../../../profile/presentation/widgets/jordan_place_fields.dart';
 import '../../application/admin_providers.dart';
+import '../../data/admin_repository.dart';
 import '../../domain/admin_doc.dart';
 import '../admin_nav.dart';
 import '../widgets/admin_ui.dart';
@@ -299,8 +300,12 @@ class AdminUserDetailScreen extends ConsumerWidget {
                 value: u.flag('disabled'),
                 onChanged: (v) => runAdminAction(
                   context,
-                  () => repo.merge('users/$uid', {'disabled': v}),
-                  success: v ? 'عُطّل الحساب' : 'فُعّل الحساب',
+                  () => _setFlag(repo, owner, stationId, 'disabled', v),
+                  success: v
+                      ? (owner ? 'عُطّل الحساب وأُوقفت محطته' : 'عُطّل الحساب')
+                      : (owner
+                          ? 'فُعّل الحساب. المحطة تبقى موقوفة حتى ترفع حظرها من صفحتها'
+                          : 'فُعّل الحساب'),
                 ),
               ),
               SwitchListTile(
@@ -311,8 +316,12 @@ class AdminUserDetailScreen extends ConsumerWidget {
                 activeTrackColor: AppColors.danger,
                 onChanged: (v) => runAdminAction(
                   context,
-                  () => repo.merge('users/$uid', {'blocked': v}),
-                  success: v ? 'حُظر المستخدم' : 'رُفع الحظر',
+                  () => _setFlag(repo, owner, stationId, 'blocked', v),
+                  success: v
+                      ? (owner ? 'حُظر المستخدم وأُوقفت محطته' : 'حُظر المستخدم')
+                      : (owner
+                          ? 'رُفع الحظر. المحطة تبقى موقوفة حتى ترفع حظرها من صفحتها'
+                          : 'رُفع الحظر'),
                   confirmTitle: v ? 'حظر هذا المستخدم؟' : null,
                   confirmMessage: u.str('fullName'),
                   destructive: true,
@@ -359,6 +368,19 @@ class AdminUserDetailScreen extends ConsumerWidget {
           for (final o in orders.take(15)) AdminOrderTile(order: o),
       ],
     );
+  }
+
+  /// يضبط الحظر/التعطيل على الحساب. صاحب المحطة المحظور لا يدخل التطبيق،
+  /// فلو بقيت محطته ظاهرة لاستقبلت طلبات لا يعالجها أحد: نوقفها معه. رفع
+  /// الحظر لا يعيدها تلقائياً (قد تكون موقوفة لسبب آخر)، بل من صفحة المحطة.
+  Future<void> _setFlag(AdminRepository repo, bool owner, String stationId,
+      String flag, bool value) async {
+    await repo.merge('users/$uid', {flag: value});
+    if (owner && value) {
+      // لا نُنشئ محطة لمالك لم يسجّل محطته بعد.
+      await repo.updateIfExists(
+          'stations/$stationId', {'blocked': true, 'isOpen': false});
+    }
   }
 
   Future<void> _edit(BuildContext context, WidgetRef ref, AdminDoc u) async {
