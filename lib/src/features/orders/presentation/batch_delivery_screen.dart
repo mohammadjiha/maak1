@@ -164,7 +164,8 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 10,
+        distanceFilter: 5,
+        intervalDuration: const Duration(seconds: 2),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'غيث — جولة توصيل',
           notificationText: 'يتم بثّ موقعك لعملاء الجولة أثناء التوصيل',
@@ -177,14 +178,15 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
         defaultTargetPlatform == TargetPlatform.macOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 10,
+        distanceFilter: 5,
+        activityType: ActivityType.automotiveNavigation,
         allowBackgroundLocationUpdates: true,
         pauseLocationUpdatesAutomatically: false,
         showBackgroundLocationIndicator: true,
       );
     }
     return const LocationSettings(
-        accuracy: LocationAccuracy.high, distanceFilter: 10);
+        accuracy: LocationAccuracy.high, distanceFilter: 5);
   }
 
   void _releaseAll() {

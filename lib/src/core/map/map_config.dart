@@ -17,9 +17,15 @@ class MapConfig {
   const MapConfig._();
 
   /// قالب رابط بلاطات الخريطة ({z}/{x}/{y} و {r} اختياري للشاشات عالية الدقة).
+  ///
+  /// الافتراضي CARTO Voyager: مجاني بلا مفتاح، ملوّن، يُظهر أسماء الشوارع
+  /// بالعربية وتصنيف الطرق (رئيسي/فرعي) والحدائق والمباني، وأوضح بكثير من
+  /// light_all الباهت. بديل أغنى بالمعالم (محلات، مساجد، أرقام مبانٍ) هو بلاطات
+  /// OpenStreetMap القياسية، لكن سياستها تمنع استخدامها في تطبيق منشور.
   static const tileUrl = String.fromEnvironment(
     'MAP_TILE_URL',
-    defaultValue: 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    defaultValue:
+        'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
   );
 
   /// نص الإسناد المطلوب قانونياً لمزوّد البلاطات وبيانات OpenStreetMap.
