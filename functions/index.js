@@ -5,6 +5,7 @@ const {
   onDocumentCreated,
   onDocumentUpdated,
   onDocumentDeleted,
+  onDocumentWritten,
 } = require("firebase-functions/v2/firestore");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {initializeApp} = require("firebase-admin/app");
@@ -32,27 +33,53 @@ async function stationOwner(stationId) {
   return snap.get("ownerId") || null;
 }
 
+/** قناة أندرويد نفسها التي ينشئها التطبيق (أهمية عالية = إشعار منبثق). */
+const ANDROID_CHANNEL = "maak_orders";
+
 /**
- * يرسل إشعاراً لعدة توكنات، ويحذف التوكنات المنتهية من ملف المستخدم.
- * [data] قيم نصية يقرأها التطبيق عند الضغط (مثل فتح محادثة الدعم).
+ * حمولة FCM موحّدة: صوت وقناة عالية الأهمية على أندرويد وiOS، و[tag] يجعل
+ * تكرار الحدث نفسه (إعادة محاولة الدالة) يستبدل الإشعار بدل أن يضيف آخر.
  */
-async function sendToUser(uid, title, body, data = {}) {
-  const tokens = await tokensForUser(uid);
+function message(title, body, data, tag) {
+  return {
+    notification: {title, body},
+    data,
+    android: {
+      priority: "high",
+      notification: {
+        channelId: ANDROID_CHANNEL,
+        sound: "default",
+        ...(tag ? {tag} : {}),
+      },
+    },
+    apns: {
+      headers: {"apns-priority": "10", ...(tag ? {"apns-collapse-id": tag} : {})},
+      payload: {aps: {sound: "default"}},
+    },
+  };
+}
+
+const deadToken = (r) => {
+  const code = r.error && r.error.code;
+  return code === "messaging/registration-token-not-registered" ||
+    code === "messaging/invalid-registration-token";
+};
+
+/**
+ * يرسل إشعاراً لكل أجهزة المستخدم، ويحذف التوكنات المنتهية من ملفه.
+ * [data] قيم نصية يقرأها التطبيق عند الضغط لفتح الشاشة الصحيحة؛ ونضيف لها
+ * uid المستلم كي يتجاهلها التطبيق إن كان مسجّلاً بحساب آخر على الجهاز.
+ */
+async function sendToUser(uid, title, body, data = {}, tag) {
+  if (!uid) return;
+  // توكن مكرّر في المصفوفة كان سيُرسل الإشعار مرتين لنفس الجهاز.
+  const tokens = [...new Set(await tokensForUser(uid))];
   if (!tokens.length) return;
   const res = await getMessaging().sendEachForMulticast({
     tokens,
-    notification: {title, body},
-    data,
-    android: {priority: "high"},
+    ...message(title, body, {...data, uid}, tag),
   });
-  const dead = [];
-  res.responses.forEach((r, i) => {
-    const code = r.error && r.error.code;
-    if (code === "messaging/registration-token-not-registered" ||
-        code === "messaging/invalid-registration-token") {
-      dead.push(tokens[i]);
-    }
-  });
+  const dead = tokens.filter((_, i) => deadToken(res.responses[i]));
   if (dead.length) {
     await db.collection("users").doc(uid)
         .update({fcmTokens: FieldValue.arrayRemove(...dead)})
@@ -61,49 +88,62 @@ async function sendToUser(uid, title, body, data = {}) {
 }
 
 /** يرسل إشعاراً لكل أجهزة المشرفين (adminTokens/{uid}.fcmTokens). */
-async function sendToAdmins(title, body, data = {}) {
+async function sendToAdmins(title, body, data = {}, tag) {
   const snap = await db.collection("adminTokens").get();
-  const owners = [];
-  const tokens = [];
+  const owners = new Map(); // توكن ← وثيقته (بلا تكرار لنفس الجهاز)
   snap.forEach((doc) => {
     const list = doc.get("fcmTokens");
     if (!Array.isArray(list)) return;
-    for (const t of list) {
-      tokens.push(t);
-      owners.push(doc.ref);
-    }
+    for (const t of list) owners.set(t, doc.ref);
   });
+  const tokens = [...owners.keys()];
   if (!tokens.length) return;
   const res = await getMessaging().sendEachForMulticast({
     tokens,
-    notification: {title, body},
-    data,
-    android: {priority: "high"},
+    ...message(title, body, data, tag),
   });
-  const cleanups = [];
-  res.responses.forEach((r, i) => {
-    const code = r.error && r.error.code;
-    if (code === "messaging/registration-token-not-registered" ||
-        code === "messaging/invalid-registration-token") {
-      cleanups.push(owners[i]
-          .update({fcmTokens: FieldValue.arrayRemove(tokens[i])})
-          .catch(() => {}));
-    }
-  });
-  await Promise.all(cleanups);
+  await Promise.all(tokens
+      .filter((_, i) => deadToken(res.responses[i]))
+      .map((t) => owners.get(t)
+          .update({fcmTokens: FieldValue.arrayRemove(t)})
+          .catch(() => {})));
 }
+
+// توكن جهاز سُجّل لمستخدم ← نحذفه من أي حساب آخر كان عليه. جهاز واحد يتبع
+// آخر من سجّل الدخول عليه فقط، فلا تصل إشعارات حساب قديم لمستخدم جديد
+// (خروج بلا إنترنت، أو نسخة قديمة من التطبيق لم تكن تحذف التوكن).
+exports.onUserTokensChanged = onDocumentWritten("users/{uid}", async (event) => {
+  const before = (event.data.before && event.data.before.get("fcmTokens")) || [];
+  const after = (event.data.after && event.data.after.get("fcmTokens")) || [];
+  const added = after.filter((t) => !before.includes(t));
+  for (const token of added) {
+    const others = await db.collection("users")
+        .where("fcmTokens", "array-contains", token).get();
+    await Promise.all(others.docs
+        .filter((d) => d.id !== event.params.uid)
+        .map((d) => d.ref
+            .update({fcmTokens: FieldValue.arrayRemove(token)})
+            .catch(() => {})));
+  }
+});
 
 const num = (o) => o.orderNumber || "";
 const reasonSuffix = (o) => (o.cancelReason ? ` — ${o.cancelReason}` : "");
+
+/** بيانات فتح الطلب عند الضغط على إشعاره. */
+const orderData = (orderId) => ({type: "order", orderId});
 
 // طلب جديد ← إشعار لصاحب المحطة.
 exports.onNewOrder = onDocumentCreated("orders/{orderId}", async (event) => {
   const order = event.data && event.data.data();
   if (!order || !order.stationId || order.isTest) return;
+  const {orderId} = event.params;
   const ownerId = await stationOwner(order.stationId);
   const total = Number(order.total || 0).toFixed(2);
+  const who = order.customerName ? ` من ${order.customerName}` : "";
   await sendToUser(ownerId, "طلب جديد",
-      `طلب ${num(order)} بقيمة ${total} د.أ — بانتظار قبولك`);
+      `طلب ${num(order)}${who} بقيمة ${total} د.أ — بانتظار قبولك`,
+      orderData(orderId), `order_${orderId}_new`);
 });
 
 /** يعيد حساب متوسط تقييم المحطة وعدد تقييماتها من وثائق التقييم. */
@@ -137,46 +177,72 @@ exports.onReviewDeleted = onDocumentDeleted(
     (event) => recomputeRating(event.params.stationId),
 );
 
-// تغيّر حالة الطلب ← إشعار للطرف المعني (العميل أو المحطة).
+// تغيّر الطلب ← إشعار للطرف المعني: كل تغيّر حالة، وتعديل العميل لطلبه.
 exports.onOrderStatusChange = onDocumentUpdated(
     "orders/{orderId}",
     async (event) => {
       const before = event.data && event.data.before.data();
       const o = event.data && event.data.after.data();
-      if (!before || !o || before.status === o.status || o.isTest) return;
+      if (!before || !o || o.isTest) return;
+      const {orderId} = event.params;
+      const data = orderData(orderId);
+      const tag = `order_${orderId}_${o.status}`;
+
+      // عدّل العميل طلبه وهو ما يزال بانتظار القبول (الأصناف/العنوان/…).
+      if (before.status === o.status) {
+        if (o.status !== "pending" || !o.editedAt ||
+            o.editedAt === before.editedAt) {
+          return;
+        }
+        const total = Number(o.total || 0).toFixed(2);
+        return sendToUser(await stationOwner(o.stationId),
+            "عدّل العميل طلبه",
+            `${o.customerName || "العميل"} عدّل الطلب ${num(o)} — ` +
+            `القيمة الآن ${total} د.أ`,
+            data, `order_${orderId}_edit_${o.editedAt}`);
+      }
 
       const station = o.stationName || "المحطة";
+      const toCustomer = (title, body) =>
+        sendToUser(o.customerId, title, body, data, tag);
+      const toOwner = async (title, body) =>
+        sendToUser(await stationOwner(o.stationId), title, body, data, tag);
+
       switch (o.status) {
         case "preparing":
-          return sendToUser(o.customerId, "قُبل طلبك",
-              `محطة ${station} قبلت طلبك وبدأت تجهيزه`);
+          return toCustomer("قُبل طلبك",
+              `محطة ${station} قبلت طلبك ${num(o)} وبدأت تجهيزه`);
         case "onTheWay":
-          return sendToUser(o.customerId, "طلبك في الطريق",
+          return toCustomer("طلبك في الطريق",
               "مندوب التوصيل في الطريق إليك — تابعه على الخريطة");
         case "arrived":
-          return sendToUser(o.customerId, "وصل مندوب التوصيل",
+          return toCustomer("وصل مندوب التوصيل",
               "أكّد استلامك للطلب من التطبيق");
         case "delivered":
           // من أكّد الاستلام لا يحتاج إشعاراً؛ نبلّغ الطرف الآخر.
           if (o.deliveredBy === "station") {
-            return sendToUser(o.customerId, "تم توصيل طلبك",
+            return toCustomer("تم توصيل طلبك",
                 `أكّدت محطة ${station} تسليم الطلب ${num(o)}`);
           }
-          return sendToUser(await stationOwner(o.stationId),
-              "أكّد العميل الاستلام", `اكتمل الطلب ${num(o)}`);
+          return toOwner("أكّد العميل الاستلام", `اكتمل الطلب ${num(o)}`);
         case "cancelled":
           if (o.cancelledBy === "customer") {
-            return sendToUser(await stationOwner(o.stationId),
-                "ألغى العميل طلبه", `أُلغي الطلب ${num(o)} من العميل`);
+            return toOwner("ألغى العميل طلبه",
+                `أُلغي الطلب ${num(o)} من العميل${reasonSuffix(o)}`);
           }
           if (o.cancelledBy === "system") {
-            await sendToUser(await stationOwner(o.stationId),
-                "أُلغي طلب تلقائياً",
+            await toOwner("أُلغي طلب تلقائياً",
                 `لم يُقبل الطلب ${num(o)} خلال ${PENDING_TIMEOUT_MIN} دقيقة`);
-            return sendToUser(o.customerId, "أُلغي طلبك",
+            return toCustomer("أُلغي طلبك",
                 `لم تردّ محطة ${station} في الوقت المحدد — جرّب محطة أخرى`);
           }
-          return sendToUser(o.customerId, "أُلغي طلبك",
+          if (o.cancelledBy === "admin") {
+            await toOwner("ألغت الإدارة طلباً",
+                `أُلغي الطلب ${num(o)}${reasonSuffix(o)}`);
+            return toCustomer("أُلغي طلبك",
+                `ألغت إدارة غيث الطلب ${num(o)}${reasonSuffix(o)}`);
+          }
+          return toCustomer("أُلغي طلبك",
               `ألغت محطة ${station} الطلب ${num(o)}${reasonSuffix(o)}`);
         default:
           return;
@@ -215,23 +281,36 @@ exports.autoCancelStalePending = onSchedule("every 10 minutes", async () => {
 
 // ـــــــــ المحادثات ـــــــــ
 
-// رسالة في محادثة طلب ← إشعار للطرف الآخر (العميل أو المحطة).
+// رسالة في محادثة طلب ← إشعار للطرف الآخر (العميل، أو المحطة ومندوبها).
 exports.onOrderMessage = onDocumentCreated(
     "orders/{orderId}/messages/{messageId}",
     async (event) => {
       const m = event.data && event.data.data();
       if (!m) return;
-      const snap = await db.collection("orders")
-          .doc(event.params.orderId).get();
+      const {orderId, messageId} = event.params;
+      const snap = await db.collection("orders").doc(orderId).get();
       const o = snap.data();
       if (!o || o.isTest) return;
       const body = short(m.text);
+      const data = {
+        type: "orderChat",
+        orderId,
+        thread: `orders/${orderId}/messages`,
+      };
+      const tag = `msg_${messageId}`;
+      const ownerId = await stationOwner(o.stationId);
       if (m.senderId === o.customerId) {
-        return sendToUser(await stationOwner(o.stationId),
-            `رسالة من ${o.customerName || "العميل"} — طلب ${num(o)}`, body);
+        if (ownerId === o.customerId) return;
+        return sendToUser(ownerId,
+            `رسالة من ${o.customerName || "العميل"} — طلب ${num(o)}`, body,
+            data, tag);
       }
+      // المندوب يستخدم حساب المحطة: أثناء التوصيل الرسالة منه.
+      const fromDriver = ["onTheWay", "arrived"].includes(o.status);
       return sendToUser(o.customerId,
-          `رسالة من ${o.stationName || "المحطة"}`, body);
+          fromDriver ? "رسالة من مندوب التوصيل" :
+            `رسالة من محطة ${o.stationName || ""}`.trim(),
+          body, data, tag);
     },
 );
 
@@ -241,18 +320,26 @@ exports.onStationChatMessage = onDocumentCreated(
     async (event) => {
       const m = event.data && event.data.data();
       if (!m) return;
-      const {stationId, customerId} = event.params;
+      const {stationId, customerId, messageId} = event.params;
       const body = short(m.text);
+      const thread =
+        `stations/${stationId}/customerChats/${customerId}/messages`;
+      const tag = `msg_${messageId}`;
+      const station = await db.collection("stations").doc(stationId).get();
+      const stationName = station.get("name") || "";
       if (m.senderId === customerId) {
+        const ownerId = station.get("ownerId");
+        if (!ownerId || ownerId === customerId) return;
         const chat = await db.doc(
             `stations/${stationId}/customerChats/${customerId}`).get();
         const name = chat.get("customerName") || "عميل";
-        return sendToUser(await stationOwner(stationId),
-            `رسالة جديدة من ${name}`, body);
+        return sendToUser(ownerId, `رسالة جديدة من ${name}`, body,
+            {type: "stationChat", stationId, customerId, name, thread}, tag);
       }
-      const station = await db.collection("stations").doc(stationId).get();
       return sendToUser(customerId,
-          `رسالة من محطة ${station.get("name") || ""}`.trim(), body);
+          `رسالة من محطة ${stationName}`.trim(), body,
+          {type: "stationChat", stationId, customerId,
+            name: `محطة ${stationName}`.trim(), thread}, tag);
     },
 );
 

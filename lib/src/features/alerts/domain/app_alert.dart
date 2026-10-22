@@ -10,6 +10,7 @@ enum AlertKind {
   cancelled('cancelled'),
   announcement('announcement'),
   support('support'),
+  edited('edited'),
   general('general');
 
   const AlertKind(this.id);
@@ -29,6 +30,7 @@ class AppAlert {
     required this.body,
     required this.createdAt,
     this.orderId,
+    this.target,
     this.read = false,
   });
 
@@ -39,7 +41,15 @@ class AppAlert {
   final String body;
   final DateTime createdAt;
   final String? orderId;
+
+  /// الشاشة التي يفتحها الضغط عليه (حمولة مثل `ticket:<id>`)؛ تنبيه طلب
+  /// بلا [target] يفتح الطلب نفسه.
+  final String? target;
   final bool read;
+
+  /// حمولة فتح الشاشة المعنية، أو null إن لم يكن له وجهة.
+  String? get payload =>
+      target ?? (orderId == null ? null : 'order:$orderId');
 
   AppAlert copyWith({bool? read}) => AppAlert(
         id: id,
@@ -48,6 +58,7 @@ class AppAlert {
         body: body,
         createdAt: createdAt,
         orderId: orderId,
+        target: target,
         read: read ?? this.read,
       );
 
@@ -58,6 +69,7 @@ class AppAlert {
         'body': body,
         'createdAt': createdAt.toIso8601String(),
         if (orderId != null) 'orderId': orderId,
+        if (target != null) 'target': target,
         'read': read,
       };
 
@@ -69,6 +81,7 @@ class AppAlert {
         createdAt:
             DateTime.tryParse(m['createdAt'] as String? ?? '') ?? DateTime.now(),
         orderId: m['orderId'] as String?,
+        target: m['target'] as String?,
         read: m['read'] as bool? ?? false,
       );
 

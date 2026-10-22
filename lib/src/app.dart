@@ -13,8 +13,8 @@ import 'features/account_type/domain/account_type.dart';
 import 'features/admin/application/admin_providers.dart';
 import 'features/admin/presentation/admin_home.dart';
 import 'features/admin/presentation/admin_web_gate.dart';
-import 'features/admin/presentation/sections/admin_support_screen.dart';
 import 'features/alerts/application/alerts_providers.dart';
+import 'features/alerts/presentation/notification_router.dart';
 import 'features/auth/application/auth_providers.dart';
 import 'features/home/presentation/customer_shell.dart';
 import 'features/stations/presentation/owner_gate.dart';
@@ -23,7 +23,6 @@ import 'features/onboarding/presentation/onboarding_screen.dart';
 import 'features/profile/application/profile_providers.dart';
 import 'features/profile/presentation/profile_completion_screen.dart';
 import 'features/splash/presentation/splash_screen.dart';
-import 'features/support/presentation/support_screen.dart';
 
 /// مفتاح الملاحة العام: لفتح شاشة من خارج شجرة الواجهات (ضغط إشعار).
 final appNavigatorKey = GlobalKey<NavigatorState>();
@@ -72,11 +71,16 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
     Future.delayed(const Duration(milliseconds: 2200), () {
       if (mounted) setState(() => _splashDone = true);
     });
-    // ضغط إشعار رسالة دعم يفتح المحادثة نفسها (عند المستخدم أو المشرف).
+    // ضغط إشعار يفتح شاشته: الطلب، أو محادثته، أو محادثة المحطة، أو الدعم.
     if (!kIsWeb && ref.read(firebaseReadyProvider)) {
+      final notifications = ref.read(notificationsServiceProvider);
       _tapSubs
-        ..add(ref.read(notificationsServiceProvider).taps.listen(_openPayload))
+        ..add(notifications.taps.listen(_openPayload))
         ..add(ref.read(pushServiceProvider).openedPayloads.listen(_openPayload));
+      // إشعار محلي فُتح منه التطبيق بعد أن أُغلق.
+      notifications.launchPayload().then((p) {
+        if (p != null) _openPayload(p);
+      });
     }
   }
 
@@ -88,35 +92,44 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
     super.dispose();
   }
 
-  Future<void> _openPayload(String payload) async {
-    if (!payload.startsWith('ticket:')) return;
-    final id = payload.substring('ticket:'.length);
-    if (id.isEmpty) return;
-    // الإشعار قد يفتح التطبيق وهو مغلق: ننتظر معرفة الحساب ونوعه أولاً.
-    final uid = await ref.read(authStateProvider.future);
-    if (uid == null || !mounted) return;
-    final isAdmin = await ref.read(isAdminProvider.future);
-    appNavigatorKey.currentState?.push(MaterialPageRoute(
-      builder: (_) => isAdmin
-          ? AdminTicketDetailScreen(ticketId: id)
-          : TicketDetailScreen(ticketId: id),
-    ));
+  Future<void> _openPayload(String payload) =>
+      openNotificationPayload(ref, payload, () => appNavigatorKey.currentState);
+
+  /// يربط توكن هذا الجهاز بالحساب الحالي — إلا إن أوقف المستخدم الإشعارات.
+  void _syncPushToken() {
+    if (kIsWeb || !ref.read(firebaseReadyProvider)) return;
+    final uid = ref.read(authStateProvider).value;
+    if (uid == null || !ref.read(notificationsEnabledProvider)) return;
+    final push = ref.read(pushServiceProvider);
+    push.saveTokenForUser(uid);
+    if (ref.read(isAdminProvider).value == true) push.saveTokenForAdmin(uid);
   }
 
   @override
   Widget build(BuildContext context) {
     // عند تسجيل الدخول نحفظ توكن FCM ليصل الإشعار عبر الأجهزة.
     ref.listen(authStateProvider, (previous, next) {
-      final uid = next.value;
-      if (uid != null && ref.read(firebaseReadyProvider)) {
-        ref.read(pushServiceProvider).saveTokenForUser(uid);
+      if (next.value != null && next.value != previous?.value) {
+        _syncPushToken();
       }
+    });
+    // الحساب الجديد: حفظ التوكن قبل إنشاء ملفه ترفضه قواعد Firestore، فنعيده
+    // فور اكتمال الملف وإلا لا تصله أي إشعارات حتى يعيد فتح التطبيق.
+    ref.listen(currentProfileProvider, (previous, next) {
+      if (previous?.value == null && next.value != null) _syncPushToken();
     });
     // المشرف: توكنه في adminTokens ليصله إشعار كل رسالة دعم جديدة.
     ref.listen(isAdminProvider, (previous, next) {
-      final uid = ref.read(authStateProvider).value;
-      if (next.value == true && uid != null && !kIsWeb) {
-        ref.read(pushServiceProvider).saveTokenForAdmin(uid);
+      if (next.value == true) _syncPushToken();
+    });
+    // مفتاح الإشعارات في الملف الشخصي يوقف إشعارات الخادم أيضاً، لا المحلية
+    // وحدها: الإيقاف يفصل الجهاز عن الحساب، والتشغيل يعيد ربطه.
+    ref.listen(notificationsEnabledProvider, (previous, enabled) {
+      if (kIsWeb || !ref.read(firebaseReadyProvider)) return;
+      if (enabled) {
+        _syncPushToken();
+      } else {
+        ref.read(pushServiceProvider).forgetDevice();
       }
     });
 

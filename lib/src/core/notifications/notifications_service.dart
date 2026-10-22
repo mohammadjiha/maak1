@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-/// غلاف بسيط حول الإشعارات المحلية. يعمل والتطبيق مفتوح؛ الإشعار عبر الأجهزة
-/// عندما يكون التطبيق مغلقاً يتطلب Firebase Cloud Messaging لاحقاً.
+/// غلاف بسيط حول الإشعارات المحلية: ما تكتشفه مستمعات التطبيق وهو مفتوح،
+/// ورسائل FCM التي تصل والتطبيق في المقدمة. والتطبيق بالخلفية أو مغلق يعرض
+/// النظام رسائل FCM بنفسه (انظر PushService).
 class NotificationsService {
   NotificationsService([FlutterLocalNotificationsPlugin? plugin])
       : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
@@ -20,6 +21,21 @@ class NotificationsService {
 
   /// حمولة الإشعار المحلي الذي ضغطه المستخدم (مثل `ticket:<id>`).
   Stream<String> get taps => _taps.stream;
+
+  /// حمولة الإشعار المحلي الذي فُتح منه التطبيق وهو مغلق، إن وُجد. لا تمرّ
+  /// عبر [taps] لأن أحداً لا يستمع لها لحظة الإقلاع.
+  Future<String?> launchPayload() async {
+    if (!_ready) return null;
+    try {
+      final details = await _plugin.getNotificationAppLaunchDetails();
+      if (details?.didNotificationLaunchApp != true) return null;
+      final payload = details?.notificationResponse?.payload;
+      return payload == null || payload.isEmpty ? null : payload;
+    } catch (error) {
+      debugPrint('تعذّرت قراءة إشعار الإقلاع: $error');
+      return null;
+    }
+  }
 
   /// تهيئة سريعة بلا أي نافذة إذن، فلا تؤخّر ظهور أول شاشة.
   /// الأذونات تُطلب لاحقاً عبر [requestPermissions].
