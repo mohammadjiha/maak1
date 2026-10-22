@@ -11,6 +11,7 @@ const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
+const {createHash} = require("crypto");
 
 initializeApp();
 const db = getFirestore();
@@ -98,9 +99,10 @@ async function sendToAdmins(title, body, data = {}, tag) {
   });
   const tokens = [...owners.keys()];
   if (!tokens.length) return;
+  // admin: يميّز رسائل المشرف فيتجاهلها التطبيق إن لم يعد المشرف مسجّلاً.
   const res = await getMessaging().sendEachForMulticast({
     tokens,
-    ...message(title, body, data, tag),
+    ...message(title, body, {...data, admin: "1"}, tag),
   });
   await Promise.all(tokens
       .filter((_, i) => deadToken(res.responses[i]))
@@ -343,6 +345,111 @@ exports.onStationChatMessage = onDocumentCreated(
     },
 );
 
+// ـــــــــ الإدارة: طلبات تحتاج قراراً، ونتيجة القرار لصاحبها ـــــــــ
+
+/** بيانات فتح قسم في لوحة المشرف (وتفصيله إن وُجد) عند الضغط. */
+const adminData = (section, id = "") => ({type: "admin", section, id});
+
+// محطة جديدة ← طلب توثيق بانتظار مراجعة المشرف.
+exports.onStationCreated = onDocumentCreated(
+    "stations/{stationId}",
+    async (event) => {
+      const st = event.data && event.data.data();
+      if (!st || st.isVerified) return;
+      const {stationId} = event.params;
+      await sendToAdmins("طلب توثيق محطة جديد",
+          `${st.name || "محطة جديدة"} بانتظار مراجعتك`,
+          adminData("kyc", stationId), `kyc_${stationId}_new`);
+    },
+);
+
+const KYC_DOCS = ["idImageUrl", "licensePdfUrl"];
+const reviewMessages = {
+  approved: ["تم توثيق محطتك", "وافقت إدارة غيث على محطتك، صارت ظاهرة للعملاء"],
+  rejected: ["رُفض طلب توثيق محطتك", "افتح التطبيق لمعرفة السبب"],
+  need_docs: ["الإدارة تطلب مستندات إضافية", "افتح التطبيق لمعرفة المطلوب"],
+};
+
+// تغيّر المحطة ← قرار المشرف يصل صاحبها، ومستندات جديدة من صاحب محطة غير
+// موثّقة تصل المشرفين (كي لا يبقى طلب «أرسل مستندات» معلّقاً بلا علم أحد).
+exports.onStationUpdated = onDocumentUpdated(
+    "stations/{stationId}",
+    async (event) => {
+      const before = event.data && event.data.before.data();
+      const st = event.data && event.data.after.data();
+      if (!before || !st) return;
+      const {stationId} = event.params;
+
+      if (st.reviewStatus !== before.reviewStatus &&
+          reviewMessages[st.reviewStatus]) {
+        const [title, body] = reviewMessages[st.reviewStatus];
+        const note = st.reviewNote ? ` — ${short(st.reviewNote)}` : "";
+        await sendToUser(st.ownerId, title,
+            st.reviewStatus === "approved" ? body : `${body}${note}`, {},
+            `review_${stationId}_${st.reviewStatus}`);
+      }
+
+      const newDocs = KYC_DOCS.some((k) => st[k] && st[k] !== before[k]);
+      if (newDocs && !st.isVerified && !st.blocked) {
+        await sendToAdmins("مستندات توثيق جديدة",
+            `أرسلت ${st.name || "محطة"} مستندات للمراجعة`,
+            adminData("kyc", stationId),
+            `kyc_${stationId}_` + createHash("sha1")
+                .update(KYC_DOCS.map((k) => st[k] || "").join("|"))
+                .digest("hex").slice(0, 12));
+      }
+    },
+);
+
+const walletLabel = (r) => (r.type === "withdraw" ? "سحب" : "إيداع");
+const money = (r) => `${Number(r.amount || 0).toFixed(2)} د.أ`;
+
+// طلب إيداع/سحب جديد ← المشرفون.
+exports.onWalletRequestCreated = onDocumentCreated(
+    "walletRequests/{reqId}",
+    async (event) => {
+      const r = event.data && event.data.data();
+      if (!r || r.status !== "pending") return;
+      const user = await db.collection("users").doc(r.uid || "-").get();
+      const name = user.get("fullName") || "مستخدم";
+      await sendToAdmins(`طلب ${walletLabel(r)} جديد`,
+          `${name} — ${money(r)}`,
+          adminData("payments"), `wallet_${event.params.reqId}`);
+    },
+);
+
+// قرار المشرف على طلب المحفظة ← صاحب الطلب.
+exports.onWalletRequestUpdated = onDocumentUpdated(
+    "walletRequests/{reqId}",
+    async (event) => {
+      const before = event.data && event.data.before.data();
+      const r = event.data && event.data.after.data();
+      if (!before || !r || before.status === r.status) return;
+      const tag = `wallet_${event.params.reqId}_${r.status}`;
+      if (r.status === "approved") {
+        return sendToUser(r.uid, `تمت الموافقة على طلب ال${walletLabel(r)}`,
+            `${money(r)} — تحقّق من محفظتك`, {}, tag);
+      }
+      if (r.status === "rejected") {
+        return sendToUser(r.uid, `رُفض طلب ال${walletLabel(r)}`,
+            `${money(r)} — تواصل مع الدعم للاستفسار`, {}, tag);
+      }
+    },
+);
+
+// بلاغ جديد على محتوى ← المشرفون.
+exports.onReportCreated = onDocumentCreated(
+    "reports/{reportId}",
+    async (event) => {
+      const r = event.data && event.data.data();
+      if (!r) return;
+      await sendToAdmins("بلاغ جديد",
+          short(`${r.targetName ? `${r.targetName}: ` : ""}${r.reason || ""}`),
+          adminData("reports", event.params.reportId),
+          `report_${event.params.reportId}`);
+    },
+);
+
 // ـــــــــ الدعم الفني ـــــــــ
 
 const short = (s) => String(s || "").replace(/\s+/g, " ").slice(0, 140);
@@ -361,11 +468,11 @@ exports.onTicketCreated = onDocumentCreated(
           chat ? `رسالة جديدة من ${t.customerName || who}` :
             `تذكرة دعم جديدة من ${t.customerName || who}`,
           short(chat ? t.body : (t.subject || t.body)),
-          data,
+          data, `ticket_${event.params.ticketId}_new`,
       );
       if (t.ownerId && t.ownerId !== t.customerId) {
         await sendToUser(t.ownerId, "شكوى جديدة على محطتك", short(t.subject),
-            data);
+            data, `ticket_${event.params.ticketId}_new`);
       }
     },
 );
@@ -387,17 +494,20 @@ exports.onTicketMessage = onDocumentCreated(
         (m.senderId === t.customerId ? "customer" : "owner");
       const body = short(m.body);
       const data = {type: "ticket", ticketId: event.params.ticketId};
+      const tag = `msg_${event.params.messageId}`;
 
       if (role === "support") {
-        await sendToUser(t.customerId, "رد جديد من الدعم الفني", body, data);
+        await sendToUser(t.customerId, "رد جديد من الدعم الفني", body, data,
+            tag);
       } else if (role === "owner") {
         await sendToUser(t.customerId,
-            `ردّت ${t.stationName || "المحطة"} على شكواك`, body, data);
+            `ردّت ${t.stationName || "المحطة"} على شكواك`, body, data, tag);
       } else {
-        await sendToAdmins(`رسالة من ${t.customerName || "عميل"}`, body, data);
+        await sendToAdmins(`رسالة من ${t.customerName || "عميل"}`, body, data,
+            tag);
         if (t.ownerId && t.ownerId !== t.customerId) {
           await sendToUser(t.ownerId, "رسالة جديدة على شكوى محطتك", body,
-              data);
+              data, tag);
         }
       }
     },

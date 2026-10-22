@@ -44,6 +44,7 @@ class PushService {
   /// - `order:<orderId>` تفاصيل الطلب.
   /// - `orderChat:<orderId>` محادثة الطلب.
   /// - `stationChat:<stationId>:<customerId>:<الاسم>` محادثة عامة مع محطة.
+  /// - `admin:<القسم>:<المعرّف>` قسم في لوحة المشرف (توثيق، مدفوعات، بلاغات).
   static String? payloadOf(Map<String, dynamic> data) {
     String s(String key) {
       final v = data[key];
@@ -57,6 +58,8 @@ class PushService {
       'ticket' => one('ticket', s('ticketId')),
       'order' => one('order', s('orderId')),
       'orderChat' => one('orderChat', s('orderId')),
+      'admin' when s('section').isNotEmpty =>
+        'admin:${s('section')}:${s('id')}',
       'stationChat' when s('stationId').isNotEmpty &&
               s('customerId').isNotEmpty =>
         'stationChat:${s('stationId')}:${s('customerId')}:${s('name')}',
@@ -101,6 +104,8 @@ class PushService {
     // رسالة لحساب آخر سجّل الخروج من هذا الجهاز: لا تخصّ المستخدم الحالي.
     final to = data['uid'];
     if (to is String && to.isNotEmpty && to != _uid) return false;
+    // رسالة للمشرفين وصلت جهازاً لم يعد عليه مشرف.
+    if (data['admin'] == '1' && !_admin) return false;
     // أحداث الطلبات والدعم يعرضها مستمعو التطبيق (OwnerAlertsListener
     // وCustomerAlertsListener وSupportAlertsListener) ويسجّلونها في مركز
     // التنبيهات؛ عرضها هنا أيضاً كان يُظهر كل إشعار مرتين. رسائل المشرف
@@ -117,6 +122,7 @@ class PushService {
   /// وحده (اشتراك واحد، يُستبدل عند تبديل الحساب).
   Future<void> saveTokenForUser(String uid) async {
     _uid = uid;
+    _admin = false; // يعيده saveTokenForAdmin إن كان الحساب مشرفاً.
     await _refreshSub?.cancel();
     _refreshSub = _messaging.onTokenRefresh.listen((t) {
       if (_uid != null) _store(_uid!, t);

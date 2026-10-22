@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../admin/application/admin_providers.dart';
+import '../../admin/presentation/admin_nav.dart';
+import '../../admin/presentation/admin_sections.dart';
+import '../../admin/presentation/sections/admin_kyc_screen.dart';
 import '../../admin/presentation/sections/admin_support_screen.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../chat/application/chat_providers.dart';
@@ -18,7 +21,7 @@ import '../../support/presentation/support_screen.dart';
 /// يفتح الشاشة التي يخصّها إشعار أو تنبيه ضُغط. الحمولات من
 /// PushService.payloadOf والمستمعين المحليين:
 /// `ticket:<id>`، `order:<id>`، `orderChat:<id>`،
-/// `stationChat:<stationId>:<customerId>:<الاسم>`.
+/// `stationChat:<stationId>:<customerId>:<الاسم>`، `admin:<القسم>:<المعرّف>`.
 ///
 /// الطرف (عميل أو صاحب محطة) يُعرف من الطلب أو المحادثة نفسها، فالإشعار نفسه
 /// يفتح الشاشة الصحيحة لكلٍّ منهما. [navigator] يُقرأ بعد الانتظار لأن
@@ -64,6 +67,16 @@ Future<void> openNotificationPayload(
         phone: mine ? order.driverPhone : order.addressPhone,
         trackingOrder: order,
       );
+    case 'admin':
+      // إشعار للمشرفين فقط: لا يفتح شيئاً لحساب آخر على الجهاز.
+      if (!await ref.read(isAdminProvider.future)) return;
+      final parts = arg.split(':');
+      final section = AdminSection.values.asNameMap()[parts[0]];
+      if (section == null) return;
+      final id = parts.length > 1 ? parts[1] : '';
+      screen = section == AdminSection.kyc && id.isNotEmpty
+          ? AdminKycReviewScreen(stationId: id)
+          : adminSectionScreen(section);
     case 'stationChat':
       final parts = arg.split(':');
       if (parts.length < 2 || parts[0].isEmpty || parts[1].isEmpty) return;

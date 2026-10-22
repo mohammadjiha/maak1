@@ -72,6 +72,13 @@ void main() {
         }),
         'stationChat:s1:c1:محطة: النبع',
       );
+      expect(
+        PushService.payloadOf(
+            const {'type': 'admin', 'section': 'kyc', 'id': 's1'}),
+        'admin:kyc:s1',
+      );
+      expect(PushService.payloadOf(const {'type': 'admin', 'section': ''}),
+          isNull);
     });
 
     test('بيانات ناقصة لا تفتح شيئاً', () {
