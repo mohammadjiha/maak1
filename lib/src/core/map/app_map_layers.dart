@@ -13,7 +13,11 @@ class AppTileLayer extends StatelessWidget {
   Widget build(BuildContext context) {
     return TileLayer(
       urlTemplate: MapConfig.tileUrl,
-      retinaMode: RetinaMode.isHighDensity(context),
+      // دقة عالية فقط لمزوّد يقدّم بلاطات @2x عبر {r}؛ محاكاتها تضاعف الطلبات
+      // أربع مرات وتخالف سياسة خوادم OSM.
+      retinaMode: MapConfig.tileUrl.contains('{r}') &&
+          RetinaMode.isHighDensity(context),
+      maxNativeZoom: 19,
       userAgentPackageName: MapConfig.packageName,
     );
   }
