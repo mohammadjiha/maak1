@@ -670,6 +670,14 @@ class _ConfirmBar extends ConsumerWidget {
       showAppSnack(context, 'الطلب فارغ، أضف منتجات قبل الحفظ.', type: SnackType.success);
       return;
     }
+    // عنوان جديد بلا دبوس كان يُبقي إحداثيات العنوان القديم مع نص العنوان
+    // الجديد، فيذهب المندوب للمكان القديم.
+    if (newAddress != null && !newAddress!.hasCoordinates) {
+      showAppSnack(context,
+          'حدّد موقع العنوان الجديد على الخريطة من «عناويني» قبل الحفظ.',
+          type: SnackType.error);
+      return;
+    }
 
     final updatedOrder = order.copyWith(
       items: items,
@@ -681,8 +689,8 @@ class _ConfirmBar extends ConsumerWidget {
       addressPhone: newAddress?.contactPhone(order.addressPhone) ??
           order.addressPhone,
       addressLandmark: newAddress?.landmark ?? order.addressLandmark,
-      latitude: newAddress?.latitude ?? order.latitude,
-      longitude: newAddress?.longitude ?? order.longitude,
+      latitude: newAddress != null ? newAddress!.latitude : order.latitude,
+      longitude: newAddress != null ? newAddress!.longitude : order.longitude,
       paymentMethod: paymentMethod,
     );
 
