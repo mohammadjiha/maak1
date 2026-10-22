@@ -43,6 +43,16 @@ final ticketMessagesProvider =
   return repo.watchMessages(id);
 });
 
+/// المحادثة المباشرة مع الإدارة: أحدث تذكرة عامة (غير مرتبطة بمحطة) فتحها
+/// المستخدم. تبقى محادثة واحدة مستمرة؛ ردّه بعد حلّها يعيد فتحها.
+final supportChatTicketProvider = Provider<Ticket?>((ref) {
+  final mine = ref.watch(myTicketsProvider).value ?? const <Ticket>[];
+  for (final t in mine) {
+    if (t.stationId.isEmpty) return t; // القائمة مرتّبة الأحدث أولاً.
+  }
+  return null;
+});
+
 /// عدد تذاكر المستخدم التي فيها رد جديد لم يقرأه (من الدعم أو المحطة)،
 /// زائد شكاوى جديدة على محطته إن كان صاحب محطة.
 final unreadSupportCountProvider = Provider<int>((ref) {
@@ -67,6 +77,22 @@ class CreateTicketController extends AsyncNotifier<void> {
   @override
   FutureOr<void> build() {}
 
+  /// يبدأ المحادثة المباشرة مع الإدارة بأول رسالة، ويعيد معرّف التذكرة.
+  Future<String?> startSupportChat(String body) async {
+    state = const AsyncValue.loading();
+    String? id;
+    final result = await AsyncValue.guard(() async {
+      id = await _create(
+        subject: kSupportChatSubject,
+        department: kTicketDepartments.last,
+        body: body,
+        priority: TicketPriority.medium,
+      );
+    });
+    state = result;
+    return result.hasError ? null : id;
+  }
+
   Future<bool> submit({
     required String subject,
     required String department,
@@ -78,13 +104,36 @@ class CreateTicketController extends AsyncNotifier<void> {
     String orderId = '',
   }) async {
     state = const AsyncValue.loading();
-    final result = await AsyncValue.guard(() async {
-      final repo = ref.read(ticketRepositoryProvider);
-      final uid = ref.read(authRepositoryProvider).currentUserId;
-      if (repo == null || uid == null) throw Exception('غير متاح.');
-      final profile = ref.read(currentProfileProvider).value;
-      final number = 'TK-${DateTime.now().millisecondsSinceEpoch % 100000}';
-      await repo.create(Ticket(
+    final result = await AsyncValue.guard(() => _create(
+          subject: subject,
+          department: department,
+          body: body,
+          priority: priority,
+          stationId: stationId,
+          stationName: stationName,
+          ownerId: ownerId,
+          orderId: orderId,
+        ));
+    state = result;
+    return !result.hasError;
+  }
+
+  Future<String> _create({
+    required String subject,
+    required String department,
+    required String body,
+    required TicketPriority priority,
+    String stationId = '',
+    String stationName = '',
+    String ownerId = '',
+    String orderId = '',
+  }) async {
+    final repo = ref.read(ticketRepositoryProvider);
+    final uid = ref.read(authRepositoryProvider).currentUserId;
+    if (repo == null || uid == null) throw Exception('غير متاح.');
+    final profile = ref.read(currentProfileProvider).value;
+    final number = 'TK-${DateTime.now().millisecondsSinceEpoch % 100000}';
+    return repo.create(Ticket(
         requesterType: profile?.accountType.id ?? 'customer',
         id: '',
         number: number,
@@ -101,9 +150,6 @@ class CreateTicketController extends AsyncNotifier<void> {
         status: TicketStatus.open,
         orderId: orderId,
       ));
-    });
-    state = result;
-    return !result.hasError;
   }
 }
 

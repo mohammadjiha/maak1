@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'dart:async';
+
 import 'core/notifications/push_service.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
@@ -11,6 +13,8 @@ import 'features/account_type/domain/account_type.dart';
 import 'features/admin/application/admin_providers.dart';
 import 'features/admin/presentation/admin_home.dart';
 import 'features/admin/presentation/admin_web_gate.dart';
+import 'features/admin/presentation/sections/admin_support_screen.dart';
+import 'features/alerts/application/alerts_providers.dart';
 import 'features/auth/application/auth_providers.dart';
 import 'features/home/presentation/customer_shell.dart';
 import 'features/stations/presentation/owner_gate.dart';
@@ -19,6 +23,10 @@ import 'features/onboarding/presentation/onboarding_screen.dart';
 import 'features/profile/application/profile_providers.dart';
 import 'features/profile/presentation/profile_completion_screen.dart';
 import 'features/splash/presentation/splash_screen.dart';
+import 'features/support/presentation/support_screen.dart';
+
+/// مفتاح الملاحة العام: لفتح شاشة من خارج شجرة الواجهات (ضغط إشعار).
+final appNavigatorKey = GlobalKey<NavigatorState>();
 
 class MaakApp extends StatelessWidget {
   const MaakApp({super.key});
@@ -26,6 +34,7 @@ class MaakApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'غيث',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
@@ -55,6 +64,7 @@ class _AppEntry extends ConsumerStatefulWidget {
 
 class _AppEntryState extends ConsumerState<_AppEntry> {
   bool _splashDone = false;
+  final _tapSubs = <StreamSubscription<String>>[];
 
   @override
   void initState() {
@@ -62,6 +72,35 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
     Future.delayed(const Duration(milliseconds: 2200), () {
       if (mounted) setState(() => _splashDone = true);
     });
+    // ضغط إشعار رسالة دعم يفتح المحادثة نفسها (عند المستخدم أو المشرف).
+    if (!kIsWeb && ref.read(firebaseReadyProvider)) {
+      _tapSubs
+        ..add(ref.read(notificationsServiceProvider).taps.listen(_openPayload))
+        ..add(ref.read(pushServiceProvider).openedPayloads.listen(_openPayload));
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final s in _tapSubs) {
+      s.cancel();
+    }
+    super.dispose();
+  }
+
+  Future<void> _openPayload(String payload) async {
+    if (!payload.startsWith('ticket:')) return;
+    final id = payload.substring('ticket:'.length);
+    if (id.isEmpty) return;
+    // الإشعار قد يفتح التطبيق وهو مغلق: ننتظر معرفة الحساب ونوعه أولاً.
+    final uid = await ref.read(authStateProvider.future);
+    if (uid == null || !mounted) return;
+    final isAdmin = await ref.read(isAdminProvider.future);
+    appNavigatorKey.currentState?.push(MaterialPageRoute(
+      builder: (_) => isAdmin
+          ? AdminTicketDetailScreen(ticketId: id)
+          : TicketDetailScreen(ticketId: id),
+    ));
   }
 
   @override

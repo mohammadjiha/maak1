@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:maak/src/core/notifications/push_service.dart';
 import 'package:maak/src/features/support/domain/ticket.dart';
 import 'package:maak/src/features/support/presentation/widgets/support_chat.dart';
 
@@ -95,6 +97,31 @@ void main() {
         supportFooterFor(Ticket.fromMap('r', {'status': 'resolved'})),
         isNotNull,
       );
+    });
+  });
+
+  group('المحادثة المباشرة مع الإدارة', () {
+    Ticket ticket({String subject = kSupportChatSubject, String stationId = ''}) =>
+        Ticket.fromMap('t1', {
+          'customerId': 'c1',
+          'subject': subject,
+          'stationId': stationId,
+          'body': 'مرحبا',
+        });
+
+    test('تُعرف بموضوعها وبلا محطة', () {
+      expect(ticket().isSupportChat, isTrue);
+      expect(ticket(subject: 'مشكلة بالدفع').isSupportChat, isFalse);
+      expect(ticket(stationId: 's1').isSupportChat, isFalse);
+    });
+
+    test('إشعار رسالة الدعم يحمل معرّف المحادثة لفتحها عند الضغط', () {
+      expect(
+        PushService.payloadOf(const RemoteMessage(
+            data: {'type': 'ticket', 'ticketId': 't1'})),
+        'ticket:t1',
+      );
+      expect(PushService.payloadOf(const RemoteMessage(data: {})), isNull);
     });
   });
 }

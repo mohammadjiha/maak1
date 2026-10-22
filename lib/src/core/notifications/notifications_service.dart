@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -14,6 +16,11 @@ class NotificationsService {
 
   bool _ready = false;
 
+  final _taps = StreamController<String>.broadcast();
+
+  /// حمولة الإشعار المحلي الذي ضغطه المستخدم (مثل `ticket:<id>`).
+  Stream<String> get taps => _taps.stream;
+
   /// تهيئة سريعة بلا أي نافذة إذن، فلا تؤخّر ظهور أول شاشة.
   /// الأذونات تُطلب لاحقاً عبر [requestPermissions].
   Future<void> init() async {
@@ -27,7 +34,13 @@ class NotificationsService {
           requestSoundPermission: false,
         ),
       );
-      await _plugin.initialize(settings);
+      await _plugin.initialize(
+        settings,
+        onDidReceiveNotificationResponse: (r) {
+          final payload = r.payload;
+          if (payload != null && payload.isNotEmpty) _taps.add(payload);
+        },
+      );
 
       final android =
           _plugin.resolvePlatformSpecificImplementation<
@@ -68,6 +81,7 @@ class NotificationsService {
     required int id,
     required String title,
     required String body,
+    String? payload,
   }) async {
     if (!_ready) return;
     try {
@@ -84,6 +98,7 @@ class NotificationsService {
           ),
           iOS: DarwinNotificationDetails(),
         ),
+        payload: payload,
       );
     } catch (error) {
       debugPrint('تعذّر عرض الإشعار: $error');

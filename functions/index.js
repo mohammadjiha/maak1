@@ -32,13 +32,17 @@ async function stationOwner(stationId) {
   return snap.get("ownerId") || null;
 }
 
-/** يرسل إشعاراً لعدة توكنات، ويحذف التوكنات المنتهية من ملف المستخدم. */
-async function sendToUser(uid, title, body) {
+/**
+ * يرسل إشعاراً لعدة توكنات، ويحذف التوكنات المنتهية من ملف المستخدم.
+ * [data] قيم نصية يقرأها التطبيق عند الضغط (مثل فتح محادثة الدعم).
+ */
+async function sendToUser(uid, title, body, data = {}) {
   const tokens = await tokensForUser(uid);
   if (!tokens.length) return;
   const res = await getMessaging().sendEachForMulticast({
     tokens,
     notification: {title, body},
+    data,
     android: {priority: "high"},
   });
   const dead = [];
@@ -57,7 +61,7 @@ async function sendToUser(uid, title, body) {
 }
 
 /** يرسل إشعاراً لكل أجهزة المشرفين (adminTokens/{uid}.fcmTokens). */
-async function sendToAdmins(title, body) {
+async function sendToAdmins(title, body, data = {}) {
   const snap = await db.collection("adminTokens").get();
   const owners = [];
   const tokens = [];
@@ -73,6 +77,7 @@ async function sendToAdmins(title, body) {
   const res = await getMessaging().sendEachForMulticast({
     tokens,
     notification: {title, body},
+    data,
     android: {priority: "high"},
   });
   const cleanups = [];
@@ -261,13 +266,19 @@ exports.onTicketCreated = onDocumentCreated(
     async (event) => {
       const t = event.data && event.data.data();
       if (!t) return;
+      const data = {type: "ticket", ticketId: event.params.ticketId};
       const who = t.requesterType === "station_owner" ? "صاحب محطة" : "عميل";
+      // المحادثة المباشرة: نص الرسالة نفسه أوضح من الموضوع الثابت.
+      const chat = t.subject === "محادثة مع الإدارة" && !t.stationId;
       await sendToAdmins(
-          `تذكرة دعم جديدة من ${t.customerName || who}`,
-          short(t.subject || t.body),
+          chat ? `رسالة جديدة من ${t.customerName || who}` :
+            `تذكرة دعم جديدة من ${t.customerName || who}`,
+          short(chat ? t.body : (t.subject || t.body)),
+          data,
       );
       if (t.ownerId && t.ownerId !== t.customerId) {
-        await sendToUser(t.ownerId, "شكوى جديدة على محطتك", short(t.subject));
+        await sendToUser(t.ownerId, "شكوى جديدة على محطتك", short(t.subject),
+            data);
       }
     },
 );
@@ -282,20 +293,24 @@ exports.onTicketMessage = onDocumentCreated(
           .doc(event.params.ticketId).get();
       const t = snap.data();
       if (!t) return;
-      const role = m.role ||
-        (m.senderName === "الدعم الفني" ? "support" :
-          (m.senderId === t.customerId ? "customer" : "owner"));
+      // الدور من هوية الكاتب لا من حقل الرسالة: لا ينتحل أحد «الدعم».
+      const isAdmin = m.senderId && (await db.collection("admins")
+          .doc(m.senderId).get()).exists;
+      const role = isAdmin ? "support" :
+        (m.senderId === t.customerId ? "customer" : "owner");
       const body = short(m.body);
+      const data = {type: "ticket", ticketId: event.params.ticketId};
 
       if (role === "support") {
-        await sendToUser(t.customerId, "رد جديد من الدعم الفني", body);
+        await sendToUser(t.customerId, "رد جديد من الدعم الفني", body, data);
       } else if (role === "owner") {
         await sendToUser(t.customerId,
-            `ردّت ${t.stationName || "المحطة"} على شكواك`, body);
+            `ردّت ${t.stationName || "المحطة"} على شكواك`, body, data);
       } else {
-        await sendToAdmins(`رسالة من ${t.customerName || "عميل"}`, body);
+        await sendToAdmins(`رسالة من ${t.customerName || "عميل"}`, body, data);
         if (t.ownerId && t.ownerId !== t.customerId) {
-          await sendToUser(t.ownerId, "رسالة جديدة على شكوى محطتك", body);
+          await sendToUser(t.ownerId, "رسالة جديدة على شكوى محطتك", body,
+              data);
         }
       }
     },

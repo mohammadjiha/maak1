@@ -13,6 +13,7 @@ import '../../profile/application/profile_providers.dart';
 import '../../stations/application/station_providers.dart';
 import '../application/ticket_providers.dart';
 import '../domain/ticket.dart';
+import 'support_chat_screen.dart';
 import 'widgets/support_chat.dart';
 
 Color priorityColor(TicketPriority p) => switch (p) {
@@ -52,13 +53,25 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('المساعدة والدعم')),
+      appBar: AppBar(
+        title: const Text('المساعدة والدعم'),
+        actions: [
+          if (tab == 0)
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const NewTicketScreen())),
+              icon: const Icon(Icons.report_gmailerrorred_rounded, size: 20),
+              label: const Text('شكوى'),
+            ),
+        ],
+      ),
+      // المحادثة المباشرة مع الإدارة؛ الشكوى المفصّلة (على محطة) من الأعلى.
       floatingActionButton: tab == 0
           ? FloatingActionButton.extended(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const NewTicketScreen())),
-              icon: const Icon(Icons.add_comment_rounded),
-              label: const Text('راسل الدعم',
+                  builder: (_) => const SupportChatScreen())),
+              icon: const Icon(Icons.chat_rounded),
+              label: const Text('راسل الإدارة',
                   style: TextStyle(fontWeight: FontWeight.w700)),
             )
           : null,
@@ -113,7 +126,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                 Text(
                   tab == 1
                       ? 'لما عميل يشتكي على محطتك بتوصلك هون.'
-                      : 'اضغط «راسل الدعم» وفريقنا بيرد عليك هون.',
+                      : 'اضغط «راسل الإدارة» وفريقنا بيرد عليك هون.',
                   style: const TextStyle(
                       fontSize: 12.5, color: AppColors.textSecondary),
                 ),
@@ -321,7 +334,9 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
       appBar: AppBar(
         title: Column(
           children: [
-            const Text('الدعم الفني'),
+            Text(ticketAsync.value?.isSupportChat == true
+                ? 'إدارة غيث'
+                : 'الدعم الفني'),
             Text(
               ticketAsync.value?.status.label ?? '',
               style: const TextStyle(
@@ -356,10 +371,14 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
                   isMine: (m) => isOwnerView
                       ? m.role == TicketRole.owner
                       : m.role == TicketRole.customer,
-                  header: TicketSummaryCard(
-                    ticket: t,
-                    trailing: isOwnerView ? null : StatusBadge(label: t.status.label),
-                  ),
+                  header: t.isSupportChat
+                      ? null
+                      : TicketSummaryCard(
+                          ticket: t,
+                          trailing: isOwnerView
+                              ? null
+                              : StatusBadge(label: t.status.label),
+                        ),
                 ),
               ),
               if (isOwnerView) _ownerStatusRow(t),
