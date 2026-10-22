@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_providers.dart';
+import '../../profile/application/profile_providers.dart';
+import '../../reports/application/reports_providers.dart';
 import '../data/chat_repository.dart';
 import '../domain/chat_message.dart';
 
@@ -36,6 +38,13 @@ final lastMessageProvider =
       .map((list) => list.isEmpty ? null : list.last);
 });
 
+/// محادثات العملاء العامة مع محطة صاحب الحساب (من زر «راسل المحطة»).
+final ownerStationChatsProvider = StreamProvider<List<StationChat>>((ref) {
+  final stationId = ref.watch(ownerStationIdProvider);
+  if (stationId == null) return Stream.value(const []);
+  return ref.watch(chatRepositoryProvider).watchStationChats(stationId);
+});
+
 /// إرسال رسالة إلى محادثة محدّدة بمسارها.
 final sendMessageProvider =
     AsyncNotifierProvider<SendMessageController, void>(
@@ -62,6 +71,10 @@ class SendMessageController extends AsyncNotifier<void> {
       await ref.read(chatRepositoryProvider).send(
             threadPath,
             ChatMessage(id: '', senderId: uid, role: role, text: trimmed),
+            // اسم العميل يُحفظ في ملخّص محادثة المحطة لتعرف المحطة من يراسلها.
+            customerName: role == ChatRole.customer
+                ? ref.read(currentProfileProvider).value?.fullName
+                : null,
           );
     });
     state = result;

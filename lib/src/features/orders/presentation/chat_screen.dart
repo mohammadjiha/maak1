@@ -52,11 +52,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final text = _controller.text;
     if (text.trim().isEmpty) return;
     _controller.clear();
-    await ref.read(sendMessageProvider.notifier).send(
+    final ok = await ref.read(sendMessageProvider.notifier).send(
           threadPath: widget.threadPath,
           role: widget.role,
           text: text,
         );
+    if (!mounted) return;
+    if (!ok) {
+      // لا نُضيّع ما كتبه: نعيده للحقل ونوضّح السبب.
+      if (_controller.text.isEmpty) _controller.text = text;
+      showAppSnack(context,
+          'لم تُرسل الرسالة. ${friendlyError(ref.read(sendMessageProvider).error)}',
+          type: SnackType.error);
+      return;
+    }
     _scrollToBottom();
   }
 
@@ -119,22 +128,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(widget.title,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                        color: AppColors.navy)),
-                Text(
-                    order != null
-                        ? 'توصيل الطلب ${order.displayNumber}'
-                        : 'محادثة المحطة',
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, fontSize: 11)),
-              ],
+            // Expanded + سطر واحد: اسم محطة طويل كان يفيض عن شريط العنوان.
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: AppColors.navy)),
+                  Text(
+                      order != null
+                          ? 'توصيل الطلب ${order.displayNumber}'
+                          : widget.role == ChatRole.owner
+                              ? 'محادثة عميل'
+                              : 'محادثة المحطة',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: AppColors.textSecondary, fontSize: 11)),
+                ],
+              ),
             ),
           ],
         ),

@@ -15,7 +15,10 @@ import '../../stations/application/station_owner_providers.dart';
 import '../../reports/application/reports_providers.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
+import '../../chat/application/chat_providers.dart';
+import '../../chat/domain/chat_message.dart';
 import 'batch_delivery_screen.dart';
+import 'owner_chats_screen.dart';
 import 'owner_order_details_screen.dart';
 import 'widgets/cancel_reason_sheet.dart';
 import 'widgets/order_ui.dart';
@@ -30,7 +33,11 @@ class OwnerOrdersScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('الطلبات'),
-        actions: const [AlertsBellButton(), SizedBox(width: 8)],
+        actions: [
+          if (stationId != null) const _CustomerChatsButton(),
+          const AlertsBellButton(),
+          const SizedBox(width: 8),
+        ],
       ),
       floatingActionButton: stationId == null
           ? null
@@ -38,6 +45,28 @@ class OwnerOrdersScreen extends ConsumerWidget {
       body: stationId == null
           ? const _NoStation()
           : const _OrdersList(),
+    );
+  }
+}
+
+/// يفتح رسائل العملاء العامة، مع نقطة حين تنتظر محادثة ردّ المحطة.
+class _CustomerChatsButton extends ConsumerWidget {
+  const _CustomerChatsButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final waiting = ref.watch(ownerStationChatsProvider.select((a) =>
+        (a.value ?? const <StationChat>[]).where((c) => c.awaitingReply).length));
+    return IconButton(
+      tooltip: 'رسائل العملاء',
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const OwnerChatsScreen()),
+      ),
+      icon: Badge(
+        isLabelVisible: waiting > 0,
+        label: Text('$waiting'),
+        child: const Icon(Icons.chat_bubble_outline_rounded),
+      ),
     );
   }
 }
