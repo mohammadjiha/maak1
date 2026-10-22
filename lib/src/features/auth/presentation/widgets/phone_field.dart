@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
+import 'digit_input.dart';
 
 @immutable
 class Country {
@@ -12,6 +13,7 @@ class Country {
     required this.nationalDigits,
     required this.hint,
     required this.flag,
+    required this.mobilePrefixes,
   });
 
   final String name;
@@ -21,6 +23,9 @@ class Country {
   final int nationalDigits;
   final String hint;
   final String flag;
+
+  /// بدايات أرقام الجوال المقبولة (بعد حذف الصفر)؛ الرسائل لا تصل للأرضي.
+  final List<String> mobilePrefixes;
 }
 
 const supportedCountries = <Country>[
@@ -30,6 +35,7 @@ const supportedCountries = <Country>[
     nationalDigits: 9,
     hint: '7X XXX XXXX',
     flag: '🇯🇴',
+    mobilePrefixes: ['77', '78', '79'],
   ),
   Country(
     name: 'السعودية',
@@ -37,6 +43,7 @@ const supportedCountries = <Country>[
     nationalDigits: 9,
     hint: '5X XXX XXXX',
     flag: '🇸🇦',
+    mobilePrefixes: ['5'],
   ),
   Country(
     name: 'الإمارات',
@@ -44,6 +51,7 @@ const supportedCountries = <Country>[
     nationalDigits: 9,
     hint: '5X XXX XXXX',
     flag: '🇦🇪',
+    mobilePrefixes: ['5'],
   ),
 ];
 
@@ -128,7 +136,8 @@ class _PhoneFieldState extends State<PhoneField> {
                   autofillHints: const [AutofillHints.telephoneNumber],
                   onSubmitted: (_) => widget.onSubmitted?.call(),
                   inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
+                    const AsciiDigitsFormatter(),
+                    _CountryCodeStripper(widget.country),
                     LengthLimitingTextInputFormatter(
                         widget.country.nationalDigits + 1),
                   ],
@@ -255,19 +264,54 @@ class _CountryPicker extends StatelessWidget {
 }
 
 /// يحوّل ما أدخله المستخدم إلى صيغة E.164 المطلوبة من Firebase.
-String toE164(Country country, String input) {
-  var digits = input.replaceAll(RegExp(r'\D'), '');
+/// الرقم الوطني دون صفر البداية ودون مفتاح الدولة إن كُتب أو لُصق معه
+/// (`+962…` أو `00962…`)، بأرقام لاتينية.
+String nationalNumber(Country country, String input) {
+  var digits = normalizeDigits(input).replaceAll(RegExp(r'\D'), '');
+  final code = country.dialCode.substring(1);
+  if (digits.startsWith('00$code')) {
+    digits = digits.substring(2 + code.length);
+  } else if (digits.startsWith(code) &&
+      digits.length > country.nationalDigits + 1) {
+    digits = digits.substring(code.length);
+  }
   if (digits.startsWith('0')) digits = digits.substring(1);
-  return '${country.dialCode}$digits';
+  return digits;
 }
 
-/// يتحقق من طول الرقم الوطني؛ يعيد رسالة خطأ أو null.
+String toE164(Country country, String input) =>
+    '${country.dialCode}${nationalNumber(country, input)}';
+
+/// يتحقق من طول الرقم الوطني وأنه رقم جوال؛ يعيد رسالة خطأ أو null.
 String? validatePhone(Country country, String input) {
-  final digits = input.replaceAll(RegExp(r'\D'), '');
-  final national = digits.startsWith('0') ? digits.substring(1) : digits;
+  final national = nationalNumber(country, input);
   if (national.isEmpty) return 'أدخل رقم هاتفك.';
   if (national.length != country.nationalDigits) {
     return 'رقم الهاتف يجب أن يتكوّن من ${country.nationalDigits} أرقام.';
   }
+  if (!country.mobilePrefixes.any(national.startsWith)) {
+    final prefixes = country.mobilePrefixes.map((p) => '0$p').join(' أو ');
+    return 'أدخل رقم جوال صحيحاً يبدأ بـ $prefixes.';
+  }
   return null;
+}
+
+/// يحذف مفتاح الدولة عند لصق رقم كامل، قبل أن يقصّه محدِّد الطول.
+class _CountryCodeStripper extends TextInputFormatter {
+  const _CountryCodeStripper(this.country);
+
+  final Country country;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.length <= country.nationalDigits + 1) return newValue;
+    final national = nationalNumber(country, newValue.text);
+    return TextEditingValue(
+      text: national,
+      selection: TextSelection.collapsed(offset: national.length),
+    );
+  }
 }

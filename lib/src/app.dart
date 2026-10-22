@@ -8,6 +8,8 @@ import 'dart:async';
 import 'core/notifications/push_service.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'core/ui/app_snack.dart';
+import 'features/account_type/application/account_type_providers.dart';
 import 'features/account_type/presentation/account_type_screen.dart';
 import 'features/account_type/domain/account_type.dart';
 import 'features/admin/application/admin_providers.dart';
@@ -100,9 +102,33 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
     if (kIsWeb || !ref.read(firebaseReadyProvider)) return;
     final uid = ref.read(authStateProvider).value;
     if (uid == null || !ref.read(notificationsEnabledProvider)) return;
+    // الحساب الموقوف لا يدخل التطبيق، فلا معنى لوصول إشعاراته لهذا الجهاز.
+    if (ref.read(currentProfileProvider).value?.isSuspended ?? false) return;
     final push = ref.read(pushServiceProvider);
     push.saveTokenForUser(uid);
     if (ref.read(isAdminProvider).value == true) push.saveTokenForAdmin(uid);
+  }
+
+  /// نوع الحساب الفعلي هو المحفوظ في ملفه، لا ما اختير قبل الدخول. من اختار
+  /// «صاحب محطة» ودخل برقم حساب عميل (أو العكس) يُبلَّغ بدل أن تتغيّر
+  /// الواجهة بصمت، ونحدّث الاختيار المحفوظ ليطابق الحساب.
+  void _alignAccountType(AccountType actual) {
+    final chosen = ref.read(accountTypeProvider);
+    if (chosen == actual) return;
+    ref.read(accountTypeProvider.notifier).select(actual);
+    if (chosen == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = appNavigatorKey.currentContext;
+      final messenger = context == null ? null : ScaffoldMessenger.maybeOf(context);
+      if (messenger == null) return;
+      showAppSnackOn(
+        messenger,
+        actual == AccountType.stationOwner
+            ? 'هذا الحساب مسجّل كحساب صاحب محطة، فتحنا لك لوحة المحطة.'
+            : 'هذا الحساب مسجّل كحساب عميل، فتحنا لك واجهة العميل.',
+        duration: const Duration(seconds: 5),
+      );
+    });
   }
 
   @override
@@ -116,7 +142,22 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
     // الحساب الجديد: حفظ التوكن قبل إنشاء ملفه ترفضه قواعد Firestore، فنعيده
     // فور اكتمال الملف وإلا لا تصله أي إشعارات حتى يعيد فتح التطبيق.
     ref.listen(currentProfileProvider, (previous, next) {
-      if (previous?.value == null && next.value != null) _syncPushToken();
+      final before = previous?.value;
+      final profile = next.value;
+      if (profile == null) return;
+      if (before == null) {
+        _syncPushToken();
+        _alignAccountType(profile.accountType);
+      }
+      // إيقاف الحساب أثناء استخدامه يفصل الجهاز، ورفع الإيقاف يعيد ربطه.
+      if (!kIsWeb && ref.read(firebaseReadyProvider)) {
+        final wasSuspended = before?.isSuspended ?? false;
+        if (!wasSuspended && profile.isSuspended) {
+          ref.read(pushServiceProvider).forgetDevice();
+        } else if (wasSuspended && !profile.isSuspended) {
+          _syncPushToken();
+        }
+      }
     });
     // المشرف: توكنه في adminTokens ليصله إشعار كل رسالة دعم جديدة.
     ref.listen(isAdminProvider, (previous, next) {
