@@ -101,7 +101,9 @@ void main() {
 
     test('المحطة تؤكّد التسليم فيُسجَّل أنها من أكّدت', () async {
       final repository = DevOrderRepository();
-      final id = await repository.place(_order);
+      // التسليم يأتي بعد وصول المركبة فقط.
+      final id = await repository
+          .place(_order.copyWith(status: OrderStatus.arrived));
 
       await repository.markDelivered(id, by: 'station');
       final orders = await repository.watchForCustomer('u1').first;

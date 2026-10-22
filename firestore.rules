@@ -191,8 +191,16 @@ service cloud.firestore {
                 && request.resource.data.get('isTest', false) == false)
             )
           )
-          || get(/databases/$(database)/documents/stations/$(resource.data.stationId))
+          || (
+            get(/databases/$(database)/documents/stations/$(resource.data.stationId))
               .data.get('ownerId', '') == request.auth.uid
+            // الطلب المنتهي (موصَّل/ملغى) لا تُغيَّر حالته: يمنع جهازاً بقائمة
+            // قديمة من «قبول» طلب ألغاه العميل أو إعادة فتح طلب مُسلَّم.
+            && (
+              !(resource.data.status in ['delivered', 'cancelled'])
+              || request.resource.data.status == resource.data.status
+            )
+          )
           || isAdmin()
         );
 

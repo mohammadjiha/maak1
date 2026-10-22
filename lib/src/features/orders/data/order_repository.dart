@@ -5,10 +5,6 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 
 import '../domain/order.dart';
 
-/// مدة صلاحية حجز التوصيل بلا نبض: بعدها يستطيع جهاز آخر استلام الطلب
-/// (مثلاً إن انطفأ جهاز المندوب أو أُغلق التطبيق فجأة).
-const kDeliveryLockTtl = Duration(minutes: 3);
-
 abstract class OrderRepository {
   Future<String> place(Order order);
 
@@ -52,6 +48,20 @@ abstract class OrderRepository {
   Future<void> updateStatus(String orderId, OrderStatus status);
 }
 
+/// يرفض انتقالاً غير مسموح من [current] إلى [next] برسالة مفهومة. الحالة
+/// الحالية تُقرأ لحظة الكتابة، فالخطأ هنا يعني أن أحداً سبقنا إلى الطلب.
+void checkTransition(OrderStatus current, OrderStatus next,
+    {Set<OrderStatus>? from}) {
+  if ((from ?? next.allowedFrom).contains(current)) return;
+  if (next == OrderStatus.cancelled && current == OrderStatus.preparing) {
+    // الحالة الأشيع عند العميل: المحطة قبلت في نفس اللحظة.
+    throw Exception('المحطة قبلت طلبك للتو، فما عاد ممكناً إلغاؤه من '
+        'التطبيق. تواصل مع المحطة إن احتجت.');
+  }
+  throw Exception('تغيّرت حالة الطلب للتو إلى «${current.label}» '
+      '(ربما من جهاز آخر)، فلم يُنفَّذ الإجراء.');
+}
+
 class FirestoreOrderRepository implements OrderRepository {
   FirestoreOrderRepository(this._firestore);
 
@@ -71,16 +81,26 @@ class FirestoreOrderRepository implements OrderRepository {
   }
 
   /// تغيير حالة مع توقيت وسجل وحقول إضافية في كتابة واحدة.
+  ///
+  /// داخل معاملة تتحقق من الحالة الحالية أولاً: إن سبق جهازٌ آخر (مندوب
+  /// ثانٍ، أو العميل بإلغائه) وغيّر الحالة، نرفض بدل الكتابة فوقه.
   Future<void> _changeStatus(String orderId, OrderStatus status,
-      [Map<String, dynamic> extra = const {}]) {
-    final nowIso = DateTime.now().toUtc().toIso8601String();
-    return _orders.doc(orderId).update({
-      'status': status.name,
-      'statusUpdatedAt': nowIso,
-      'statusHistory': FieldValue.arrayUnion([
-        {'status': status.name, 'at': nowIso},
-      ]),
-      ...extra,
+      [Map<String, dynamic> extra = const {}, Set<OrderStatus>? from]) {
+    final ref = _orders.doc(orderId);
+    return _firestore.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) throw Exception('الطلب غير موجود أو تم حذفه.');
+      final current = OrderStatus.fromId(snap.data()?['status'] as String?);
+      checkTransition(current, status, from: from);
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      tx.update(ref, {
+        'status': status.name,
+        'statusUpdatedAt': nowIso,
+        'statusHistory': FieldValue.arrayUnion([
+          {'status': status.name, 'at': nowIso},
+        ]),
+        ...extra,
+      });
     });
   }
 
@@ -179,10 +199,16 @@ class FirestoreOrderRepository implements OrderRepository {
 
   @override
   Future<void> cancel(String orderId, {required String by, String? reason}) {
-    return _changeStatus(orderId, OrderStatus.cancelled, {
-      'cancelledBy': by,
-      if (reason != null && reason.isNotEmpty) 'cancelReason': reason,
-    });
+    return _changeStatus(
+      orderId,
+      OrderStatus.cancelled,
+      {
+        'cancelledBy': by,
+        if (reason != null && reason.isNotEmpty) 'cancelReason': reason,
+      },
+      // العميل يلغي قبل القبول فقط.
+      by == 'customer' ? const {OrderStatus.pending} : null,
+    );
   }
 
   @override
@@ -290,6 +316,8 @@ class DevOrderRepository implements OrderRepository {
     final index = _orders.indexWhere((o) => o.id == orderId);
     if (index == -1) return;
     final current = _orders[index];
+    checkTransition(current.status, OrderStatus.cancelled,
+        from: by == 'customer' ? const {OrderStatus.pending} : null);
     _orders[index] = current.copyWith(
       status: OrderStatus.cancelled,
       cancelledBy: by,
@@ -307,6 +335,7 @@ class DevOrderRepository implements OrderRepository {
     final index = _orders.indexWhere((o) => o.id == orderId);
     if (index == -1) return;
     final current = _orders[index];
+    checkTransition(current.status, OrderStatus.delivered);
     _orders[index] = current.copyWith(
       status: OrderStatus.delivered,
       deliveredBy: by,
@@ -331,6 +360,7 @@ class DevOrderRepository implements OrderRepository {
     final index = _orders.indexWhere((o) => o.id == orderId);
     if (index == -1) return;
     final current = _orders[index];
+    checkTransition(current.status, status);
     _orders[index] = current.copyWith(
       status: status,
       statusHistory: [

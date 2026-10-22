@@ -38,7 +38,15 @@ final ownerStationIdProvider = Provider<String?>((ref) {
 final stationOrdersProvider = StreamProvider<List<Order>>((ref) {
   final stationId = ref.watch(ownerStationIdProvider);
   if (stationId == null) return Stream.value(const []);
-  return ref.watch(orderRepositoryProvider).watchForStation(stationId);
+  // الطلبات التجريبية (يحاكي التطبيق مندوبها بنفسه) لا تخصّ المحطة: لا تظهر
+  // في قائمتها ولا تدخل جولات توصيلها ولا تقاريرها.
+  return ref
+      .watch(orderRepositoryProvider)
+      .watchForStation(stationId)
+      .map((orders) => [
+            for (final o in orders)
+              if (!o.isTest) o
+          ]);
 });
 
 /// تقييم المحطة من وثيقتها (لبطاقة "متوسط التقييم").

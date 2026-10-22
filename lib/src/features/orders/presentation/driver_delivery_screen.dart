@@ -107,10 +107,9 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     if (_claiming || _hasLock) return; // حجز واحد يكفي.
     final status =
         ref.read(orderStreamProvider(order.id)).value?.status ?? order.status;
-    if (status != OrderStatus.onTheWay) {
-      setState(() => _lockChecked = true);
-      return;
-    }
+    // قبل «في الطريق» (أو قبل أن يصل تحديث الإخراج من الخادم) لا نحجز،
+    // ولا نعرض تنبيه «جهاز آخر»؛ المستمع أدناه يحجز حين تتغيّر الحالة.
+    if (status != OrderStatus.onTheWay) return;
     _claiming = true;
     final deviceId = ref.read(deviceIdProvider);
     final ok =
@@ -227,8 +226,20 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     //   الموقع خارج نافذة التوصيل الفعلية.
     ref.listen<AsyncValue<Order?>>(orderStreamProvider(order.id), (_, next) {
       final s = next.value?.status;
+      // انتهى حجزنا (توقّف النبض طويلاً) واستلم الطلبَ جهازٌ آخر: نتوقّف عن
+      // البثّ فوراً كي لا يرى العميل مركبتين تتبادلان الموقع.
+      if (_hasLock &&
+          next.value?.lockedByOther(ref.read(deviceIdProvider)) == true) {
+        _heartbeat?.cancel();
+        _stopSharing();
+        setState(() => _hasLock = false);
+        return;
+      }
       if (s == OrderStatus.onTheWay) {
-        if (!_sharing && !_hasLock) _claimThenShare();
+        // لا نحاول الحجز مع كل تحديث موقع يكتبه جهاز آخر يحمل الحجز.
+        final other =
+            next.value?.lockedByOther(ref.read(deviceIdProvider)) ?? false;
+        if (!_sharing && !_hasLock && !other) _claimThenShare();
       } else if (s != null) {
         _stopAndRelease();
       }

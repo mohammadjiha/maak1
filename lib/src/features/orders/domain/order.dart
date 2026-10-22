@@ -31,6 +31,25 @@ enum OrderStatus {
         OrderStatus.cancelled => 0,
       };
 
+  /// الحالات التي يجوز الانتقال منها إلى هذه الحالة. يُتحقَّق منها لحظة
+  /// الكتابة فلا يُعاد إحياء طلب ملغى أو يُخرج للتوصيل مرتين حين يضغط جهازان
+  /// (أو العميل والمحطة) في نفس اللحظة.
+  Set<OrderStatus> get allowedFrom => switch (this) {
+        OrderStatus.pending => const {},
+        OrderStatus.preparing => const {OrderStatus.pending},
+        OrderStatus.ready => const {OrderStatus.preparing},
+        OrderStatus.onTheWay => const {OrderStatus.ready},
+        OrderStatus.arrived => const {OrderStatus.onTheWay},
+        OrderStatus.delivered => const {OrderStatus.arrived},
+        OrderStatus.cancelled => const {
+            OrderStatus.pending,
+            OrderStatus.preparing,
+            OrderStatus.ready,
+            OrderStatus.onTheWay,
+            OrderStatus.arrived,
+          },
+      };
+
   static OrderStatus fromId(String? id) {
     return values.firstWhere(
       (status) => status.name == id,
@@ -38,6 +57,10 @@ enum OrderStatus {
     );
   }
 }
+
+/// مدة صلاحية حجز التوصيل بلا نبض: بعدها يستطيع جهاز آخر استلام الطلب
+/// (مثلاً إن انطفأ جهاز المندوب أو أُغلق التطبيق فجأة).
+const kDeliveryLockTtl = Duration(minutes: 3);
 
 /// يولّد رقم طلب مقروءاً وفريداً عملياً: GH-يوم شهر سنة-٤ رموز عشوائية
 /// (مثل GH-261009-K7QX). الرموز بلا أحرف ملتبسة (O/0، I/1). احتمال التكرار
@@ -185,6 +208,8 @@ class Order {
     this.deliveredBy,
     this.driverLocationAt,
     this.tripStopsBefore = 0,
+    this.driverDeviceId = '',
+    this.driverDeviceAt,
   });
 
   final String id;
@@ -257,6 +282,17 @@ class Order {
 
   /// في جولة مجمّعة: عدد التوصيلات قبل هذا الطلب (0 = أنت التالي).
   final int tripStopsBefore;
+
+  /// الجهاز الذي يحجز توصيل الطلب الآن (فارغ = لا أحد) وآخر نبض منه.
+  final String driverDeviceId;
+  final DateTime? driverDeviceAt;
+
+  /// هل يوصّل هذا الطلبَ جهازٌ آخر غير [deviceId] بحجز ما يزال حيّاً؟
+  bool lockedByOther(String deviceId) {
+    if (driverDeviceId.isEmpty || driverDeviceId == deviceId) return false;
+    final at = driverDeviceAt;
+    return at != null && DateTime.now().difference(at) <= kDeliveryLockTtl;
+  }
 
   bool get cancelledByStation => cancelledBy == 'station';
   bool get cancelledByCustomer => cancelledBy == 'customer';
@@ -336,6 +372,8 @@ class Order {
       deliveredBy: deliveredBy ?? this.deliveredBy,
       driverLocationAt: driverLocationAt ?? this.driverLocationAt,
       tripStopsBefore: tripStopsBefore ?? this.tripStopsBefore,
+      driverDeviceId: driverDeviceId,
+      driverDeviceAt: driverDeviceAt,
       isTest: isTest,
     );
   }
@@ -436,6 +474,8 @@ class Order {
       deliveredBy: map['deliveredBy'] as String?,
       driverLocationAt: _readTime(map['driverLocationAt']),
       tripStopsBefore: (map['tripStopsBefore'] as num?)?.toInt() ?? 0,
+      driverDeviceId: map['driverDeviceId'] as String? ?? '',
+      driverDeviceAt: _readTime(map['driverDeviceAt']),
     );
   }
 }

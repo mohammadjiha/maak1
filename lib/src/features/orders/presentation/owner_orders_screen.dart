@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/device/device_id.dart';
 import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -48,10 +49,14 @@ class _TripFab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final orders = ref.watch(stationOrdersProvider).value ?? const <Order>[];
-    // مؤهّلة للجولة: الجاهزة للإرسال أو التي في الطريق فعلاً.
+    final deviceId = ref.watch(deviceIdProvider);
+    // مؤهّلة للجولة: الجاهزة للإرسال أو التي في الطريق فعلاً — عدا ما يوصّله
+    // مندوب آخر الآن من جهازه، كي لا تدخل طلباته جولتنا.
     final eligible = orders
         .where((o) =>
-            o.status == OrderStatus.ready || o.status == OrderStatus.onTheWay)
+            (o.status == OrderStatus.ready ||
+                o.status == OrderStatus.onTheWay) &&
+            !o.lockedByOther(deviceId))
         .toList();
     if (eligible.isEmpty) return const SizedBox.shrink();
 
@@ -543,7 +548,8 @@ class _AcceptRejectRow extends ConsumerWidget {
     Future<void> run(Future<bool> Function() action, String done) async {
       final ok = await action();
       if (!context.mounted) return;
-      showAppSnack(context, ok ? done : 'تعذّر تنفيذ العملية',
+      showAppSnack(
+          context, ok ? done : friendlyError(ref.read(orderActionsProvider).error),
           type: ok ? SnackType.success : SnackType.error);
     }
 
