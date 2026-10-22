@@ -19,6 +19,7 @@ import '../../addresses/presentation/address_list_screen.dart';
 import '../application/account_deletion_controller.dart';
 import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../auth/domain/auth_failure.dart';
 import '../../legal/legal_screen.dart';
 import '../../payments/presentation/payment_methods_screen.dart';
 import '../../payments/presentation/payment_history_screen.dart';
@@ -355,8 +356,9 @@ class ProfileScreen extends ConsumerWidget {
       // ينتقل تلقائياً لشاشة الدخول عبر مراقبة حالة المصادقة.
     } else {
       final err = ref.read(accountDeletionProvider).error;
-      final needsRelogin = err.toString().contains('requires-recent-login') ||
-          err.toString().contains('سجّل الدخول');
+      final needsRelogin =
+          (err is AuthFailure && err.requiresRecentLogin) ||
+              err.toString().contains('سجّل الدخول');
       showAppSnack(
         context,
         needsRelogin

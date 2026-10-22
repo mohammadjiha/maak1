@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/ds.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../alerts/application/alerts_providers.dart';
@@ -36,13 +37,45 @@ class OwnerGate extends ConsumerWidget {
 
     return ref.watch(myStationProvider).when(
           loading: () => const SplashScreen(),
-          error: (_, _) => const OwnerShell(),
+          // تعذّر معرفة حالة التوثيق: لا نفتح اللوحة لمحطة قد لا تكون معتمدة.
+          error: (error, _) => _StationLoadError(error: error),
           data: (station) {
             if (station == null) return const _SubmitScreen();
             if (!station.isVerified) return _PendingScreen(station: station);
             return const OwnerShell();
           },
         );
+  }
+}
+
+/// تعذّر تحميل المحطة (انقطاع شبكة غالباً): إعادة محاولة أو خروج.
+class _StationLoadError extends ConsumerWidget {
+  const _StationLoadError({required this.error});
+
+  final Object error;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: AppErrorView(
+                error: error,
+                title: 'تعذّر تحميل بيانات محطتك',
+                onRetry: () => ref.invalidate(myStationProvider),
+              ),
+            ),
+            TextButton(
+              onPressed: () => ref.read(authRepositoryProvider).signOut(),
+              child: const Text('تسجيل الخروج'),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
   }
 }
 

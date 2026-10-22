@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/responsive/responsive.dart';
 import '../../../../core/theme/app_colors.dart';
+import 'digit_input.dart';
 
 /// ستة مربّعات لإدخال رمز التحقق، مع انتقال تلقائي بين الخانات
 /// ودعم لصق الرمز كاملاً.
@@ -57,7 +58,7 @@ class OtpInputState extends State<OtpInput> {
   }
 
   void _handleChanged(int index, String text) {
-    final digits = text.replaceAll(RegExp(r'\D'), '');
+    final digits = normalizeDigits(text).replaceAll(RegExp(r'\D'), '');
 
     if (digits.length > 1) {
       // وصل أكثر من رقم دفعة واحدة (لصق أو قراءة تلقائية للرمز): نوزّعها
@@ -151,7 +152,7 @@ class _OtpBox extends StatelessWidget {
           keyboardType: TextInputType.number,
           autofillHints: const [AutofillHints.oneTimeCode],
           onChanged: onChanged,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          inputFormatters: const [AsciiDigitsFormatter()],
           style: TextStyle(
             fontSize: context.scale(22),
             fontWeight: FontWeight.w700,

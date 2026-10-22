@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/notifications/push_service.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/domain/auth_failure.dart';
 
@@ -12,6 +14,8 @@ final accountDeletionProvider =
 /// يحذف حساب المستخدم وبياناته (مطلوب من App Store لأي تطبيق فيه تسجيل).
 /// يحذف مستند المستخدم وعناوينه من Firestore ثم حساب المصادقة.
 class AccountDeletionController extends AsyncNotifier<void> {
+  static const _recentLoginWindow = Duration(minutes: 4);
+
   @override
   void build() {}
 
@@ -26,7 +30,20 @@ class AccountDeletionController extends AsyncNotifier<void> {
         throw const AuthFailure('انتهت الجلسة، سجّل الدخول من جديد.');
       }
 
+      // Firebase يرفض حذف حساب دخل منذ أكثر من ~5 دقائق. نفحص قبل مسح
+      // أي بيانات، وإلا حُذف الملف وبقي الحساب فيعود المستخدم لـ«أكمل بياناتك».
+      final signedInAt = auth.lastSignInTime;
+      if (signedInAt == null ||
+          DateTime.now().difference(signedInAt) > _recentLoginWindow) {
+        throw const AuthFailure(
+          'لأمان حسابك، سجّل الخروج ثم ادخل من جديد وأعد المحاولة.',
+          'requires-recent-login',
+        );
+      }
+
       if (ref.read(firebaseReadyProvider)) {
+        // نفصل توكن الجهاز قبل حذف الملف، فلا يُعاد إنشاؤه عند تجديد التوكن.
+        if (!kIsWeb) await ref.read(pushServiceProvider).forgetDevice();
         final db = FirebaseFirestore.instance;
         // حذف العناوين (مجموعة فرعية) ثم مستند المستخدم.
         final addresses =
