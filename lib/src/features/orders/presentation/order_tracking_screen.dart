@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -8,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/ui/app_dialogs.dart';
 import '../../../core/map/app_map_layers.dart';
+import '../../../core/routing/route_path.dart';
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -38,25 +40,54 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
   bool _promptedForArrival = false;
   bool _fittedOnce = false;
 
-  // حركة ناعمة للمركبة بين تحديثين بدل القفز، وكاميرا تلحقها.
+  // المركبة تتحرّك على خط الطريق نفسه: نُسقط كل موقع يصل على مسار OSRM
+  // ونحرّكها على منحنياته بين التحديثات، والكاميرا تلحقها.
   late final AnimationController _anim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 1000),
   )..addListener(_onAnimTick);
-  LatLng? _from;
-  LatLng? _to;
   bool _follow = true;
   bool _mapReady = false;
 
   // يعيد البناء دورياً ليبقى «آخر تحديث منذ…» صحيحاً.
   Timer? _clock;
 
+  /// أبعد مسافة (م) بين GPS والطريق قبل اعتبار المندوب خارج المسار.
+  static const _offRouteM = 35.0;
+
+  /// اهتزاز GPS للخلف أقل من هذا (م) يُتجاهل فلا ترجع المركبة.
+  static const _jitterM = 15.0;
+
+  // مسار الطرق الحقيقي من OSRM.
+  RoutePath? _path;
+  double? _routeDurationMin;
+  bool _routing = false;
+  DateTime? _lastRouteAt;
+
+  // موضع المركبة على المسار (أمتار من بدايته) أثناء الحركة.
+  double _fromAlong = 0;
+  double _toAlong = 0;
+
+  // احتياط حين لا يتوفّر مسار بعد (فشل OSRM): حركة بين نقطتين.
+  LatLng? _fromPos;
+  LatLng? _toPos;
+
+  // آخر موقع خام وصل ووقت وصوله لضبط مدّة الحركة على إيقاع التحديثات.
+  LatLng? _lastFix;
+  DateTime? _lastFixAt;
+
+  bool get _onPath => _path != null && _toPos == null;
+
+  double get _shownAlong =>
+      _fromAlong + (_toAlong - _fromAlong) * _anim.value;
+
   LatLng? get _shownDriver {
-    if (_from == null || _to == null) return _to;
+    if (_onPath) return _path!.pointAt(_shownAlong);
+    if (_fromPos == null || _toPos == null) return _toPos;
     final t = Curves.easeInOut.transform(_anim.value);
     return LatLng(
-      _from!.latitude + (_to!.latitude - _from!.latitude) * t,
-      _from!.longitude + (_to!.longitude - _from!.longitude) * t,
+      _fromPos!.latitude + (_toPos!.latitude - _fromPos!.latitude) * t,
+      _fromPos!.longitude + (_toPos!.longitude - _fromPos!.longitude) * t,
     );
   }
 
@@ -69,17 +100,88 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     setState(() {});
   }
 
-  /// يبدأ تحريك المركبة نحو الموقع الجديد إن تغيّر فعلاً.
-  void _animateTo(LatLng target) {
-    if (_to == null) {
-      _from = target;
-      _to = target;
+  /// مدّة الحركة = الفاصل بين آخر تحديثين، فتصل المركبة مع وصول التالي
+  /// وتبدو حركتها متّصلة.
+  Duration _stepDuration() {
+    final now = DateTime.now();
+    final gap = _lastFixAt == null
+        ? 1000
+        : now.difference(_lastFixAt!).inMilliseconds.clamp(500, 4000);
+    _lastFixAt = now;
+    return Duration(milliseconds: gap);
+  }
+
+  /// يستقبل موقعاً جديداً للمندوب ويثبّته على الطريق.
+  void _onDriverFix(LatLng raw, LatLng customer) {
+    if (_lastFix != null &&
+        const Distance().as(LengthUnit.Meter, _lastFix!, raw) < 1) {
       return;
     }
-    const d = Distance();
-    if (d.as(LengthUnit.Meter, _to!, target) < 1) return;
-    _from = _shownDriver ?? _to;
-    _to = target;
+    final first = _lastFix == null;
+    _lastFix = raw;
+    final duration = _stepDuration();
+
+    final path = _path;
+    if (path != null) {
+      final current = _onPath ? _shownAlong : 0.0;
+      // نبحث أولاً من الموضع الحالي فصاعداً، ثم في كامل المسار.
+      var snap = path.snap(raw, fromAlong: math.max(0, current - 40));
+      if (snap == null || snap.offset > _offRouteM) snap = path.snap(raw);
+      if (snap != null && snap.offset <= _offRouteM) {
+        var target = snap.along;
+        if (target < current && current - target < _jitterM) target = current;
+        _fromAlong = first || !_onPath ? target : current;
+        _toAlong = target;
+        _fromPos = null;
+        _toPos = null;
+        _anim.duration = duration;
+        _anim.forward(from: 0);
+        return;
+      }
+    }
+
+    // لا مسار أو خرج المندوب عنه: نعيد التوجيه من موقعه الحالي.
+    _maybeReroute(raw, customer);
+    if (_path == null) {
+      _fromPos = _shownDriver ?? raw;
+      _toPos = raw;
+      _anim.duration = duration;
+      _anim.forward(from: 0);
+    }
+  }
+
+  /// يجلب مسار الطرق من [from] إلى العميل (بحدّ طلب كل 3 ثوانٍ لاحترام
+  /// خادم OSRM) ثم يضع المركبة على المسار الجديد.
+  Future<void> _maybeReroute(LatLng from, LatLng customer) async {
+    if (_routing) return;
+    if (const Distance().as(LengthUnit.Meter, from, customer) < 30) return;
+    final last = _lastRouteAt;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 3)) {
+      return;
+    }
+    _routing = true;
+    _lastRouteAt = DateTime.now();
+    final result = await ref.read(routeServiceProvider).route(from, customer);
+    _routing = false;
+    if (!mounted || result == null || result.points.length < 2) return;
+
+    final path = RoutePath(result.points);
+    // نُكمل الحركة من حيث تظهر المركبة الآن إن كانت على المسار الجديد.
+    final shown = _shownDriver;
+    final fix = _lastFix;
+    final startSnap = shown == null ? null : path.snap(shown);
+    final fixSnap = fix == null ? null : path.snap(fix);
+    setState(() {
+      _path = path;
+      _routeDurationMin = result.durationMin;
+      _toAlong = fixSnap?.along ?? 0;
+      _fromAlong = startSnap != null && startSnap.offset <= _offRouteM
+          ? startSnap.along
+          : _toAlong;
+      _fromPos = null;
+      _toPos = null;
+    });
     _anim.forward(from: 0);
   }
 
@@ -88,34 +190,6 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     super.initState();
     _clock = Timer.periodic(
         const Duration(seconds: 30), (_) => mounted ? setState(() {}) : null);
-  }
-
-  // مسار الطرق الحقيقي من OSRM.
-  List<LatLng> _route = const [];
-  LatLng? _routedFrom;
-  double? _routeDistKm;
-  int? _routeEtaMin;
-  bool _routing = false;
-
-  /// يعيد جلب المسار عندما يتحرّك السائق مسافة معتبرة، فيتبع الطرق فعلاً.
-  Future<void> _maybeUpdateRoute(LatLng driver, LatLng customer) async {
-    if (_routing) return;
-    const d = Distance();
-    // نقطتان متطابقتان تقريباً: لا مسار.
-    if (d.as(LengthUnit.Meter, driver, customer) < 50) return;
-    if (_route.isNotEmpty && _routedFrom != null) {
-      if (d.as(LengthUnit.Meter, _routedFrom!, driver) < 30) return;
-    }
-    _routing = true;
-    final result = await ref.read(routeServiceProvider).route(driver, customer);
-    _routing = false;
-    if (!mounted || result == null || result.points.isEmpty) return;
-    setState(() {
-      _route = result.points;
-      _routedFrom = driver;
-      _routeDistKm = result.distanceKm;
-      _routeEtaMin = result.durationMin.ceil().clamp(1, 999);
-    });
   }
 
   LatLng get _customer =>
@@ -175,9 +249,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     final stopsBefore =
         live.status == OrderStatus.onTheWay ? live.tripStopsBefore : 0;
 
-    if (driver != _to) {
+    // كل موقع جديد يصل من Firestore يُثبَّت على الطريق ويتحرّك عليه
+    // (قبل الانطلاق يُحسب المسار من المحطة).
+    if (live.status.isOpen && driver != _lastFix) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _animateTo(driver);
+        if (mounted) _onDriverFix(driver, customer);
       });
     }
     final shownDriver = _shownDriver ?? driver;
@@ -186,14 +262,28 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     final distKm = distance.as(LengthUnit.Kilometer, driver, customer);
     final etaMin = (distKm / 30 * 60).ceil().clamp(1, 999);
 
-    // نجلب مسار الطرق الحقيقي طالما الطلب جارٍ (قبل الطريق وأثناءه).
-    if (live.status.isOpen) {
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => _maybeUpdateRoute(driver, customer));
+    // المتبقّي على الطريق فعلاً (لا بالخط المستقيم) والوقت بنسبته من زمن OSRM.
+    final path = _path;
+    double? routeLeftKm;
+    int? routeEtaMin;
+    if (path != null && path.length > 0) {
+      final leftM = path.length - (_onPath ? _toAlong : 0);
+      routeLeftKm = leftM / 1000;
+      if (_routeDurationMin != null) {
+        routeEtaMin =
+            (_routeDurationMin! * leftM / path.length).ceil().clamp(1, 999);
+      }
     }
-    final showDistKm = _routeDistKm ?? distKm;
-    final showEtaMin = _routeEtaMin ?? etaMin;
-    final routePoints = _route.isNotEmpty ? _route : [driver, customer];
+    final showDistKm = routeLeftKm ?? distKm;
+    final showEtaMin = routeEtaMin ?? etaMin;
+    // نرسم ما تبقّى من الطريق أمام المركبة فقط، ولا خط مستقيم أبداً.
+    final routePoints = path == null
+        ? const <LatLng>[]
+        : driverVisible && _onPath
+            ? path.remainingFrom(_shownAlong)
+            : path.points;
+    // اتجاه الشاحنة مع اتجاه الطريق (الأيقونة تتّجه شرقاً).
+    final headingWest = _onPath && path!.bearingAt(_shownAlong) > 180;
 
     // ملاءمة الكاميرا مرة واحدة، ثم يترك التحكم للمستخدم.
     if (!_fittedOnce) {
@@ -244,7 +334,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
             children: [
               const AppTileLayer(),
               // لا مسار بعد انتهاء الطلب (تسليم/إلغاء).
-              if (live.status.isOpen)
+              if (live.status.isOpen && routePoints.length >= 2)
                 PolylineLayer(polylines: [
                   Polyline(
                       points: routePoints,
@@ -271,10 +361,13 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
                       point: shownDriver,
                       width: 48,
                       height: 48,
-                      child: const _MapIcon(
-                          icon: Icons.local_shipping,
-                          color: AppColors.primary,
-                          isLarge: true)),
+                      child: Transform.flip(
+                        flipX: headingWest,
+                        child: const _MapIcon(
+                            icon: Icons.local_shipping,
+                            color: AppColors.primary,
+                            isLarge: true),
+                      )),
               ]),
               AppMapAttribution(
                 alignment: Alignment.topLeft,

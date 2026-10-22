@@ -12,6 +12,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/map/app_map_layers.dart';
 import '../../../core/device/device_id.dart';
 import '../../../core/location/location_service.dart';
+import '../../../core/routing/route_path.dart';
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
@@ -50,27 +51,29 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
   /// المسافة التي نعتبر عندها المندوب «وصل تقريباً».
   static const _nearKm = 0.15;
 
-  List<LatLng> _route = const [];
-  LatLng? _routedFrom;
-  double? _routeDistKm;
+  // مسار الطرق من OSRM؛ موقع المندوب يُثبَّت عليه ويُعاد التوجيه إن خرج عنه.
+  RoutePath? _path;
   bool _routing = false;
+  DateTime? _lastRouteAt;
 
-  Future<void> _maybeUpdateRoute(LatLng from, LatLng to) async {
+  /// أبعد مسافة (م) بين GPS والطريق قبل إعادة حساب المسار.
+  static const _offRouteM = 35.0;
+
+  Future<void> _maybeReroute(LatLng from, LatLng to) async {
     if (_routing) return;
     const d = Distance();
-    if (d.as(LengthUnit.Meter, from, to) < 50) return;
-    if (_route.isNotEmpty && _routedFrom != null) {
-      if (d.as(LengthUnit.Meter, _routedFrom!, from) < 30) return;
+    if (d.as(LengthUnit.Meter, from, to) < 30) return;
+    final last = _lastRouteAt;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 3)) {
+      return;
     }
     _routing = true;
+    _lastRouteAt = DateTime.now();
     final result = await ref.read(routeServiceProvider).route(from, to);
     _routing = false;
-    if (!mounted || result == null || result.points.isEmpty) return;
-    setState(() {
-      _route = result.points;
-      _routedFrom = from;
-      _routeDistKm = result.distanceKm;
-    });
+    if (!mounted || result == null || result.points.length < 2) return;
+    setState(() => _path = RoutePath(result.points));
   }
 
   Order get order => widget.order;
@@ -177,7 +180,9 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 10,
+        distanceFilter: 5,
+        // تحديث كل ثانيتين تقريباً لتتبّع لحظي سلس عند العميل.
+        intervalDuration: const Duration(seconds: 2),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'غيث — مشاركة موقع التوصيل',
           notificationText: 'يتم بثّ موقعك للعميل أثناء توصيل الطلب',
@@ -190,14 +195,15 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
         defaultTargetPlatform == TargetPlatform.macOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 10,
+        distanceFilter: 5,
+        activityType: ActivityType.automotiveNavigation,
         allowBackgroundLocationUpdates: true,
         pauseLocationUpdatesAutomatically: false,
         showBackgroundLocationIndicator: true,
       );
     }
     return const LocationSettings(
-        accuracy: LocationAccuracy.high, distanceFilter: 10);
+        accuracy: LocationAccuracy.high, distanceFilter: 5);
   }
 
   void _stopSharing() {
@@ -236,9 +242,22 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
             ? LatLng(live.driverLat!, live.driverLng!)
             : _customer);
 
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _maybeUpdateRoute(driver, _customer));
-    final routePoints = _route.isNotEmpty ? _route : [driver, _customer];
+    // نثبّت المركبة على الطريق ونرسم ما تبقّى منه فقط؛ إن خرج المندوب عن
+    // المسار نعيد حسابه من موقعه بدل رسم خط مستقيم.
+    final path = _path;
+    final snap = path?.snap(driver);
+    final onRoute = snap != null && snap.offset <= _offRouteM;
+    if (!onRoute) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _maybeReroute(driver, _customer));
+    }
+    final shownDriver = onRoute ? snap.point : driver;
+    final routePoints = path == null
+        ? const <LatLng>[]
+        : onRoute
+            ? path.remainingFrom(snap.along)
+            : path.points;
+    final routeLeftKm = onRoute ? (path!.length - snap.along) / 1000 : null;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -277,12 +296,13 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
               options: MapOptions(initialCenter: driver, initialZoom: 14),
               children: [
                 const AppTileLayer(),
-                PolylineLayer(polylines: [
-                  Polyline(
-                      points: routePoints,
-                      color: AppColors.primary,
-                      strokeWidth: 5),
-                ]),
+                if (routePoints.length >= 2)
+                  PolylineLayer(polylines: [
+                    Polyline(
+                        points: routePoints,
+                        color: AppColors.primary,
+                        strokeWidth: 5),
+                  ]),
                 MarkerLayer(markers: [
                   Marker(
                     point: _customer,
@@ -292,7 +312,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
                         color: AppColors.navy, size: 34),
                   ),
                   Marker(
-                    point: driver,
+                    point: shownDriver,
                     width: 44,
                     height: 44,
                     child: const Icon(Icons.local_shipping,
@@ -303,14 +323,15 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
               ],
             ),
           ),
-          _panel(live, arrived, delivered),
+          _panel(live, arrived, delivered, routeLeftKm),
         ],
       ),
     );
   }
 
-  Widget _panel(Order live, bool arrived, bool delivered) {
-    final dist = _routeDistKm ?? _distanceKm;
+  Widget _panel(
+      Order live, bool arrived, bool delivered, double? routeLeftKm) {
+    final dist = routeLeftKm ?? _distanceKm;
     // القرب بالخط المباشر (أدق من مسافة الطرق القديمة عند الاقتراب).
     final near = (_distanceKm ?? double.infinity) <= _nearKm;
     return Container(
