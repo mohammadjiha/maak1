@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/ds.dart';
+import '../../../core/ui/paged_list.dart';
+import '../../../core/ui/skeletons.dart';
 import '../../announcements/announcements.dart';
 import '../application/alerts_providers.dart';
 import '../domain/app_alert.dart';
@@ -45,65 +48,66 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
     ]..sort((x, y) => y.createdAt.compareTo(x.createdAt));
 
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('التنبيهات',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        centerTitle: true,
-        backgroundColor: Colors.white,
-        elevation: 0,
+        title: const Text('التنبيهات'),
         actions: [
           if (orderAlerts.isNotEmpty)
             TextButton(
               onPressed: () => ref.read(alertsProvider.notifier).clear(),
-              child: const Text('مسح تنبيهات الطلبات'),
+              child: const Text('مسح الكل'),
             ),
+          const SizedBox(width: 6),
         ],
       ),
-      body: alerts.isEmpty
-          ? const _Empty()
-          : ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: alerts.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (_, i) {
-                final alert = alerts[i];
-                return Dismissible(
-                  key: ValueKey(alert.id),
-                  direction: DismissDirection.endToStart,
-                  onDismissed: (_) => _deleteAlert(alert),
-                  background: _DismissBg(),
-                  child: _AlertTile(alert: alert),
-                );
-              },
-            ),
-    );
-  }
-
-  /// حذف تنبيه واحد: إعلان المشرف يُخفى محلياً، وتنبيه الطلب يُحذف فعلياً.
-  void _deleteAlert(AppAlert alert) {
-    if (alert.id.startsWith('ann_')) {
-      final annId = alert.id.substring(4);
-      ref.read(hiddenItemsProvider('announcements').notifier).hide(annId);
-    } else {
-      ref.read(alertsProvider.notifier).remove(alert.id);
-    }
-  }
-}
-
-/// خلفية حمراء تظهر أثناء السحب للحذف.
-class _DismissBg extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      alignment: AlignmentDirectional.centerStart,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(
-        color: Colors.red.shade400,
-        borderRadius: BorderRadius.circular(14),
+      body: PagedList<AppAlert>(
+        items: alerts,
+        idOf: (a) => a.id,
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+        spacing: 10,
+        empty: const _Empty(),
+        itemBuilder: (_, alert) => _AlertTile(alert: alert),
+        action: ListBulkAction<AppAlert>(
+          run: _deleteAlerts,
+          undo: _restoreAlerts,
+          doneMessage: (n) => n == 1 ? 'انحذف التنبيه' : 'انحذفت $n تنبيهات',
+        ),
       ),
-      child: const Icon(Icons.delete_outline, color: Colors.white),
     );
+  }
+
+  /// حذف تنبيهات: إعلانات المشرف تُخفى محلياً، وتنبيهات الطلبات تُحذف فعلياً.
+  Future<void> _deleteAlerts(List<AppAlert> items) async {
+    final ann = [
+      for (final a in items)
+        if (a.id.startsWith('ann_')) a.id.substring(4),
+    ];
+    final own = [
+      for (final a in items)
+        if (!a.id.startsWith('ann_')) a.id,
+    ];
+    if (ann.isNotEmpty) {
+      await ref
+          .read(hiddenItemsControllerProvider.notifier)
+          .hideAll('announcements', ann);
+    }
+    if (own.isNotEmpty) await ref.read(alertsProvider.notifier).removeAll(own);
+  }
+
+  Future<void> _restoreAlerts(List<AppAlert> items) async {
+    final ann = [
+      for (final a in items)
+        if (a.id.startsWith('ann_')) a.id.substring(4),
+    ];
+    final own = [
+      for (final a in items)
+        if (!a.id.startsWith('ann_')) a,
+    ];
+    if (ann.isNotEmpty) {
+      await ref
+          .read(hiddenItemsControllerProvider.notifier)
+          .unhideAll('announcements', ann);
+    }
+    if (own.isNotEmpty) await ref.read(alertsProvider.notifier).restore(own);
   }
 }
 
@@ -114,25 +118,21 @@ class _AlertTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, color) = _visual(alert.kind);
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: alert.read ? Colors.grey.shade200 : color.withValues(alpha: 0.4),
-        ),
-      ),
+      // غير المقروء بخلفية سماوية خفيفة بدل الحدود الملوّنة.
+      color: alert.read ? AppColors.surface : AppColors.water50,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: color, size: 20),
+            child: Icon(icon, color: color, size: 21),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -141,29 +141,34 @@ class _AlertTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    if (!alert.read)
-                      Container(
-                        width: 8,
-                        height: 8,
-                        margin: const EdgeInsets.only(left: 6),
-                        decoration: BoxDecoration(
-                            color: color, shape: BoxShape.circle),
-                      ),
                     Expanded(
                       child: Text(alert.title,
                           style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              color: AppColors.navy)),
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                              color: AppColors.textPrimary)),
                     ),
+                    const SizedBox(width: 8),
                     Text(_relative(alert.createdAt),
                         style: const TextStyle(
-                            color: Colors.grey, fontSize: 10)),
+                            color: AppColors.textSecondary, fontSize: 11.5)),
+                    if (!alert.read) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: const BoxDecoration(
+                            color: AppColors.primary, shape: BoxShape.circle),
+                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(alert.body,
-                    style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                    style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                        height: 1.5)),
               ],
             ),
           ),
@@ -174,12 +179,14 @@ class _AlertTile extends StatelessWidget {
 
   (IconData, Color) _visual(AlertKind kind) => switch (kind) {
         AlertKind.newOrder => (Icons.receipt_long, AppColors.primary),
-        AlertKind.onTheWay => (Icons.local_shipping_outlined, Colors.blue),
-        AlertKind.arrived => (Icons.pin_drop_outlined, Colors.indigo),
-        AlertKind.delivered => (Icons.check_circle_outline, Colors.green),
-        AlertKind.cancelled => (Icons.cancel_outlined, Colors.red),
-        AlertKind.announcement => (Icons.campaign, AppColors.primary),
-        AlertKind.general => (Icons.notifications_none, Colors.grey),
+        AlertKind.accepted => (Icons.thumb_up_alt_outlined, AppColors.primary),
+        AlertKind.onTheWay => (Icons.local_shipping_outlined, AppColors.navy),
+        AlertKind.arrived => (Icons.pin_drop_outlined, AppColors.navy),
+        AlertKind.delivered => (Icons.check_circle_outline_rounded, AppColors.success),
+        AlertKind.cancelled => (Icons.cancel_outlined, AppColors.danger),
+        AlertKind.announcement => (Icons.campaign_outlined, AppColors.warning),
+        AlertKind.support => (Icons.support_agent_rounded, AppColors.primary),
+        AlertKind.general => (Icons.notifications_none_rounded, AppColors.textSecondary),
       };
 
   String _relative(DateTime t) {
@@ -196,19 +203,10 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.notifications_none, size: 56, color: Colors.grey),
-          SizedBox(height: 12),
-          Text('لا توجد تنبيهات',
-              style: TextStyle(fontWeight: FontWeight.w700)),
-          SizedBox(height: 6),
-          Text('ستظهر هنا إشعارات طلباتك',
-              style: TextStyle(fontSize: 12, color: Colors.grey)),
-        ],
-      ),
+    return const EmptyState(
+      icon: Icons.notifications_none_rounded,
+      title: 'لا توجد تنبيهات',
+      message: 'هنا يوصلك كل جديد عن طلباتك والعروض.',
     );
   }
 }

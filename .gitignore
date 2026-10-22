@@ -53,5 +53,10 @@ ios/Runner/GoogleService-Info.plist
 service-account.json
 *-firebase-adminsdk-*.json
 
+# مفتاح توقيع نسخة الإصدار — سرّي
+android/key.properties
+*.jks
+*.keystore
+
 # اعتماديات Cloud Functions — تُثبَّت بـ npm install
 functions/node_modules/

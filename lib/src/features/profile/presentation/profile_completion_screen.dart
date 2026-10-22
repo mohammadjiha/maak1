@@ -1,14 +1,18 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/location/location_service.dart';
-import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/ui/app_snack.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/ui/app_dialogs.dart';
+import '../../../core/ui/ds.dart';
 import '../../account_type/application/account_type_providers.dart';
 import '../../account_type/domain/account_type.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../auth/presentation/widgets/auth_scaffold.dart';
 import '../../auth/presentation/widgets/auth_text_field.dart';
+import '../../legal/legal_screen.dart';
 import '../application/profile_form_controller.dart';
 import '../domain/jordan_places.dart';
 import 'location_card.dart';
@@ -68,10 +72,6 @@ class _ProfileCompletionScreenState
     });
   }
 
-  void _selectManually() {
-    showAppSnack(context, 'اختر المدينة والمنطقة من القائمتين أعلاه.');
-  }
-
   bool _validate() {
     final name = _nameController.text.trim();
 
@@ -112,66 +112,55 @@ class _ProfileCompletionScreenState
   /// الرجوع من هنا يعني التراجع عن إنشاء الحساب، فنؤكّد ثم نسجّل الخروج
   /// بدل الخروج من التطبيق.
   Future<void> _confirmCancel() async {
-    final shouldCancel = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('إلغاء إنشاء الحساب؟'),
-        content: const Text(
+    final shouldCancel = await confirmAction(
+      context,
+      title: 'إلغاء إنشاء الحساب؟',
+      message:
           'لم تُحفظ بياناتك بعد. بالرجوع سيتم تسجيل خروجك وتحتاج لتسجيل الدخول من جديد.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('متابعة الإدخال'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('رجوع وتسجيل الخروج'),
-          ),
-        ],
-      ),
+      confirmLabel: 'رجوع وخروج',
+      cancelLabel: 'متابعة الإدخال',
+      icon: Icons.logout_rounded,
     );
 
-    if (shouldCancel ?? false) {
+    if (shouldCancel) {
       await ref.read(authRepositoryProvider).signOut();
     }
   }
 
   /// تغيير نوع الحساب دون مغادرة الشاشة أو فقدان ما أُدخل.
   Future<void> _changeAccountType() async {
+    final current = ref.read(accountTypeProvider) ?? AccountType.customer;
     final selected = await showModalBottomSheet<AccountType>(
       context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      showDragHandle: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'اختر نوع الحساب',
-                style: TextStyle(
-                  fontSize: context.scale(16),
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'اختر نوع الحساب',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
-            ),
-            for (final type in AccountType.values)
-              ListTile(
-                leading: Icon(type.icon, color: AppColors.primary),
-                title: Text(type.title),
-                subtitle: Text(
-                  type.description,
-                  style: const TextStyle(fontSize: 12),
+              for (final type in AccountType.values) ...[
+                _TypeOption(
+                  type: type,
+                  selected: type == current,
+                  onTap: () => Navigator.of(context).pop(type),
                 ),
-                onTap: () => Navigator.of(context).pop(type),
-              ),
-            const SizedBox(height: 8),
-          ],
+                const SizedBox(height: 10),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -192,189 +181,119 @@ class _ProfileCompletionScreenState
         ? const <String>[]
         : jordanPlaces[_city]![_district]!;
 
+    final isOwner = accountType == AccountType.stationOwner;
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _confirmCancel();
       },
-      child: Scaffold(
-      body: SafeArea(
-        child: ResponsiveCenter(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: context.pagePadding),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Header(onBack: _confirmCancel),
-                  SizedBox(height: context.scale(20)),
-                  Text(
-                    'خطوة واحدة متبقية',
-                    style: TextStyle(
-                      fontSize: context.scale(26),
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: context.scale(8)),
-                  Text(
-                    accountType == AccountType.stationOwner
-                        ? 'لنُعِدّ حساب محطتك ونبدأ استقبال الطلبات.'
-                        : 'لنُعِدّ حسابك لتجربة توصيل مياه سلسة.',
-                    style: TextStyle(
-                      fontSize: context.scale(14),
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  SizedBox(height: context.scale(20)),
-                  _AccountTypeChip(
-                    type: accountType,
-                    onChange: _changeAccountType,
-                  ),
-                  SizedBox(height: context.scale(20)),
-                  AuthTextField(
-                    label: accountType == AccountType.stationOwner
-                        ? 'اسم صاحب المحطة'
-                        : 'الاسم الكامل',
-                    hint: 'أدخل اسمك الثلاثي',
-                    controller: _nameController,
-                    autofillHints: const [AutofillHints.name],
-                    errorText: _errors['name'],
-                  ),
-                  SizedBox(height: context.scale(16)),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _Dropdown(
-                          label: 'المحافظة',
-                          hint: 'اختر المحافظة',
-                          value: _city,
-                          items: jordanGovernorates,
-                          errorText: _errors['city'],
-                          onChanged: (value) => setState(() {
-                            _city = value;
-                            _district = null;
-                            _region = null;
-                          }),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _Dropdown(
-                          label: 'اللواء',
-                          hint: 'اختر اللواء',
-                          value: _district,
-                          items: districts,
-                          errorText: _errors['district'],
-                          onChanged: (value) => setState(() {
-                            _district = value;
-                            _region = null;
-                          }),
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: context.scale(16)),
-                  _Dropdown(
-                    label: 'المنطقة',
-                    hint: 'اختر المنطقة',
-                    value: _region,
-                    items: regions,
-                    errorText: _errors['region'],
-                    onChanged: (value) => setState(() => _region = value),
-                  ),
-                  SizedBox(height: context.scale(20)),
-                  LocationCard(
-                    isLoading: _locationLoading,
-                    latitude: _latitude,
-                    longitude: _longitude,
-                    errorText: _locationError,
-                    onRequest: _requestLocation,
-                    onManual: _selectManually,
-                  ),
-                  SizedBox(height: context.scale(12)),
-                  _TermsCheckbox(
-                    value: _agreedToTerms,
-                    showError: _showTermsError,
-                    onChanged: (value) => setState(() {
-                      _agreedToTerms = value;
-                      if (value) _showTermsError = false;
-                    }),
-                  ),
-                  if (state.hasError) ...[
-                    SizedBox(height: context.scale(12)),
-                    Text(
-                      '${state.error}',
-                      style: TextStyle(
-                        color: Colors.red.shade600,
-                        fontSize: context.scale(13),
-                      ),
-                    ),
-                  ],
-                  SizedBox(height: context.scale(16)),
-                  ElevatedButton(
-                    onPressed: state.isLoading ? null : _submit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.navy,
-                      foregroundColor: Colors.white,
-                    ),
-                    child: state.isLoading
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.4,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text('إنشاء الحساب'),
-                  ),
-                  SizedBox(height: context.scale(24)),
-                ],
-              ),
-            ),
-          ),
+      child: AuthScaffold(
+        onBack: _confirmCancel,
+        trailing: const StatusBadge(
+          label: 'الخطوة الأخيرة',
+          icon: Icons.flag_rounded,
         ),
-      ),
-      ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({required this.onBack});
-
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 56,
-      child: Row(
+        hero: const AuthBadge(icon: Icons.badge_outlined),
+        title: 'أكمل بياناتك',
+        subtitle: isOwner
+            ? 'لنُعِدّ حساب محطتك ونبدأ استقبال الطلبات.'
+            : 'لنُعِدّ حسابك لتجربة توصيل مياه سلسة.',
         children: [
-          IconButton(
-            onPressed: onBack,
-            tooltip: 'رجوع',
-            // في RTL زر الرجوع يشير لليمين.
-            icon: const Icon(Icons.arrow_forward, color: AppColors.textPrimary),
+          _AccountTypeChip(type: accountType, onChange: _changeAccountType),
+          const SizedBox(height: 20),
+          AuthTextField(
+            label: isOwner ? 'اسم صاحب المحطة' : 'الاسم الكامل',
+            hint: 'الاسم الأول واسم العائلة، مثال: محمد أحمد',
+            controller: _nameController,
+            autofillHints: const [AutofillHints.name],
+            prefixIcon: Icons.person_outline_rounded,
+            textInputAction: TextInputAction.done,
+            errorText: _errors['name'],
           ),
-          Text(
-            'أكمل بياناتك',
+          const SizedBox(height: 22),
+          const Text(
+            'وين ساكن؟',
             style: TextStyle(
-              fontSize: context.scale(16),
+              fontSize: 15,
               fontWeight: FontWeight.w700,
               color: AppColors.textPrimary,
             ),
           ),
-          const Spacer(),
-          Text(
-            'غيث',
-            style: TextStyle(
-              fontSize: context.scale(16),
-              fontWeight: FontWeight.w800,
-              color: AppColors.primary,
-            ),
+          const SizedBox(height: 2),
+          const Text(
+            'نستخدمها لعرض المحطات اللي بتوصّل لمنطقتك.',
+            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _Dropdown(
+                  label: 'المحافظة',
+                  hint: 'اختر',
+                  value: _city,
+                  items: jordanGovernorates,
+                  errorText: _errors['city'],
+                  onChanged: (value) => setState(() {
+                    _city = value;
+                    _district = null;
+                    _region = null;
+                  }),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _Dropdown(
+                  label: 'اللواء',
+                  hint: _city == null ? 'اختر المحافظة أولاً' : 'اختر',
+                  value: _district,
+                  items: districts,
+                  errorText: _errors['district'],
+                  onChanged: (value) => setState(() {
+                    _district = value;
+                    _region = null;
+                  }),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _Dropdown(
+            label: 'المنطقة',
+            hint: _district == null ? 'اختر اللواء أولاً' : 'اختر المنطقة',
+            value: _region,
+            items: regions,
+            errorText: _errors['region'],
+            onChanged: (value) => setState(() => _region = value),
+          ),
+          const SizedBox(height: 18),
+          LocationCard(
+            isLoading: _locationLoading,
+            latitude: _latitude,
+            longitude: _longitude,
+            errorText: _locationError,
+            onRequest: _requestLocation,
+          ),
+          const SizedBox(height: 12),
+          _TermsCheckbox(
+            value: _agreedToTerms,
+            showError: _showTermsError,
+            onChanged: (value) => setState(() {
+              _agreedToTerms = value;
+              if (value) _showTermsError = false;
+            }),
+          ),
+          if (state.hasError) ...[
+            const SizedBox(height: 12),
+            AuthErrorBanner(message: '${state.error}'),
+          ],
+          const SizedBox(height: 18),
+          LoadingButton(
+            label: 'إنشاء الحساب',
+            loading: state.isLoading,
+            onPressed: _submit,
           ),
         ],
       ),
@@ -391,35 +310,100 @@ class _AccountTypeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.cardSurface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
       child: Row(
         children: [
-          Icon(type.icon, size: 20, color: AppColors.primary),
-          const SizedBox(width: 10),
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AppColors.water50,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              type == AccountType.stationOwner
+                  ? Icons.storefront_rounded
+                  : Icons.person_rounded,
+              size: 21,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              'نوع الحساب: ${type.title}',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'نوع الحساب',
+                  style:
+                      TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                Text(
+                  type.title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
             ),
           ),
-          TextButton(
-            onPressed: onChange,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.primary,
-              padding: EdgeInsets.zero,
-            ),
-            child: const Text('تغيير'),
+          TextButton(onPressed: onChange, child: const Text('تغيير')),
+        ],
+      ),
+    );
+  }
+}
+
+/// خيار في ورقة تغيير نوع الحساب.
+class _TypeOption extends StatelessWidget {
+  const _TypeOption({
+    required this.type,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AccountType type;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      onTap: onTap,
+      color: selected ? AppColors.water50 : AppColors.surface,
+      borderColor: selected ? AppColors.primary : null,
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Icon(
+            type == AccountType.stationOwner
+                ? Icons.storefront_rounded
+                : Icons.person_rounded,
+            color: AppColors.primary,
           ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  type.title,
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  type.description,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          if (selected)
+            const Icon(Icons.check_circle_rounded, color: AppColors.primary),
         ],
       ),
     );
@@ -463,34 +447,25 @@ class _Dropdown extends StatelessWidget {
           dropdownColor: AppColors.surface,
           hint: Text(
             hint,
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: AppColors.textTertiary, fontSize: 14),
           ),
           items: [
             for (final item in items)
               DropdownMenuItem(value: item, child: Text(item)),
           ],
           onChanged: items.isEmpty ? null : onChanged,
+          icon: const Icon(Icons.keyboard_arrow_down_rounded),
+          borderRadius: AppRadius.control,
           decoration: InputDecoration(
             errorText: errorText,
-            filled: true,
-            fillColor: AppColors.surface,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 12,
               vertical: 14,
             ),
-            enabledBorder: _border(AppColors.border),
-            focusedBorder: _border(AppColors.primary, width: 1.6),
-            border: _border(AppColors.border),
           ),
         ),
       ],
-    );
-  }
-
-  OutlineInputBorder _border(Color color, {double width = 1.2}) {
-    return OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: color, width: width),
     );
   }
 }
@@ -508,37 +483,65 @@ class _TermsCheckbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    void open(Widget screen) =>
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+    const link = TextStyle(
+      color: AppColors.primary,
+      fontWeight: FontWeight.w600,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
           onTap: () => onChanged(!value),
-          borderRadius: BorderRadius.circular(8),
-          child: Row(
-            children: [
-              Checkbox(
-                value: value,
-                onChanged: (checked) => onChanged(checked ?? false),
-                activeColor: AppColors.primary,
-              ),
-              Expanded(
-                child: Text(
-                  'أوافق على الشروط وسياسة الخصوصية',
-                  style: TextStyle(
-                    fontSize: context.scale(13),
-                    color: AppColors.textPrimary,
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Checkbox(
+                  value: value,
+                  onChanged: (checked) => onChanged(checked ?? false),
+                  isError: showError,
+                ),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        height: 1.5,
+                        color: AppColors.textPrimary,
+                      ),
+                      children: [
+                        const TextSpan(text: 'أوافق على '),
+                        TextSpan(
+                          text: 'شروط الاستخدام',
+                          style: link,
+                          recognizer: TapGestureRecognizer()
+                            ..onTap = () => open(LegalScreen.terms()),
+                        ),
+                        const TextSpan(text: ' و'),
+                        TextSpan(
+                          text: 'سياسة الخصوصية',
+                          style: link,
+                          recognizer: TapGestureRecognizer()
+                            ..onTap = () => open(LegalScreen.privacy()),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         if (showError)
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
+          const Padding(
+            padding: EdgeInsetsDirectional.only(start: 12),
             child: Text(
               'يجب الموافقة على الشروط للمتابعة.',
-              style: TextStyle(color: Colors.red.shade600, fontSize: 12),
+              style: TextStyle(color: AppColors.dangerInk, fontSize: 12.5),
             ),
           ),
       ],

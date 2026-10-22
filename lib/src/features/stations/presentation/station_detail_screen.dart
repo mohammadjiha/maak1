@@ -3,11 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/paging/fetch_limit.dart';
 import '../../../core/prefs/hidden_items.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/ui/app_dialogs.dart';
+import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/ds.dart';
+import '../../../core/ui/skeletons.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../moderation/report_service.dart';
 import '../../chat/application/chat_providers.dart';
@@ -47,93 +52,117 @@ class StationDetailScreen extends ConsumerWidget {
     final selected = ref.watch(productCategoryProvider(station.id));
     final cartCount = ref.watch(cartCountProvider(station.id));
 
+    final isFav = ref.watch(favoritesProvider).contains(station.id);
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('تفاصيل المحطة'),
-        actions: [
-          Consumer(
-            builder: (context, ref, child) {
-              final isFav = ref.watch(favoritesProvider).contains(station.id);
-              return IconButton(
-                onPressed: () {
+      // الرأس المائي يصل إلى أعلى الشاشة؛ الأيقونات فوقه داكنة على زجاج أبيض.
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark,
+        // آراء العملاء تُجلب 5 بـ5: عند الاقتراب من آخر الصفحة نطلب الدفعة
+        // التالية إن وُجدت.
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n.metrics.extentAfter < 300) _loadMoreReviews(ref, station.id);
+            return false;
+          },
+          child: ListView(
+            padding: EdgeInsets.only(bottom: context.scale(24)),
+            children: [
+              StationHero(
+                station: station,
+                distanceKm: distanceKm,
+                isFavorite: isFav,
+                onBack: () => Navigator.of(context).maybePop(),
+                onShare: () => _shareStation(context, station),
+                onToggleFavorite: () {
+                  HapticFeedback.selectionClick();
                   ref.read(favoritesProvider.notifier).toggleFavorite(station.id);
                 },
-                tooltip: 'المفضلة',
-                icon: Icon(
-                  isFav ? Icons.favorite : Icons.favorite_border,
-                  color: isFav ? Colors.red : null,
+              ),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: context.pagePadding),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(height: context.scale(12)),
+                    // نخبر العميل مبكراً أن المحطة مغلقة، قبل أن يعبّئ السلة.
+                    if (!station.isOpen) ...[
+                      _ClosedBanner(station: station),
+                      SizedBox(height: context.scale(12)),
+                    ],
+                    _ActionButtons(station: station),
+                    SizedBox(height: context.scale(20)),
+                    SectionHeader(
+                      title: 'المنتجات',
+                      padding: EdgeInsets.zero,
+                      actionLabel: productsAsync.value == null
+                          ? null
+                          : '${productsAsync.value!.length} منتج',
+                    ),
+                    SizedBox(height: context.scale(12)),
+                    // التصنيفات المعروضة هي الموجودة فعلاً في منتجات المحطة فقط.
+                    if (_categoriesOf(productsAsync.value).length > 1) ...[
+                      _CategoryChips(
+                        stationId: station.id,
+                        selected: selected,
+                        categories: _categoriesOf(productsAsync.value),
+                      ),
+                      SizedBox(height: context.scale(12)),
+                    ],
+                    productsAsync.when(
+                      loading: () => const Column(
+                        children: [SkeletonCard(), SkeletonCard(), SkeletonCard()],
+                      ),
+                      error: (error, _) => _InlineError(
+                        message: friendlyError(error),
+                        onRetry: () =>
+                            ref.invalidate(stationProductsProvider(station.id)),
+                      ),
+                      data: (products) => _Products(
+                        stationId: station.id,
+                        filtered: selected != null,
+                        products: selected == null
+                            ? products
+                            : products
+                                .where((p) => p.category == selected)
+                                .toList(),
+                      ),
+                    ),
+                    SizedBox(height: context.scale(12)),
+                    const SectionHeader(title: 'آراء العملاء'),
+                    _Reviews(stationId: station.id, stationName: station.name),
+                  ],
                 ),
-              );
-            },
+              ),
+            ],
           ),
-          IconButton(
-            onPressed: () => _shareStation(context, station),
-            tooltip: 'مشاركة',
-            icon: const Icon(Icons.share_outlined),
-          ),
-        ],
+        ),
       ),
-      body: ListView(
-        padding: EdgeInsets.only(bottom: context.scale(24)),
-        children: [
-          StationHero(station: station),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: context.pagePadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(height: context.scale(16)),
-                _StatsRow(station: station, distanceKm: distanceKm),
-                SizedBox(height: context.scale(12)),
-                _DeliveryAndHours(station: station),
-                SizedBox(height: context.scale(16)),
-                _ActionButtons(station: station),
-                SizedBox(height: context.scale(24)),
-                _SectionTitle(
-                  title: 'المنتجات',
-                  trailing: productsAsync.value == null
-                      ? null
-                      : '${productsAsync.value!.length} منتج',
-                ),
-                SizedBox(height: context.scale(12)),
-                _CategoryChips(stationId: station.id, selected: selected),
-                SizedBox(height: context.scale(12)),
-                productsAsync.when(
-                  loading: () => const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                  error: (error, _) => _InlineError(message: '$error'),
-                  data: (products) => _Products(
-                    stationId: station.id,
-                    products: selected == null
-                        ? products
-                        : products
-                            .where((p) => p.category == selected)
-                            .toList(),
-                  ),
-                ),
-                SizedBox(height: context.scale(24)),
-                const _SectionTitle(title: 'آراء العملاء'),
-                SizedBox(height: context.scale(12)),
-                _Reviews(stationId: station.id, stationName: station.name),
-              ],
-            ),
-          ),
-        ],
+      // شريط السلة يظهر بحركة انزلاق عند إضافة أول منتج.
+      bottomNavigationBar: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        transitionBuilder: (child, anim) => SizeTransition(
+          sizeFactor: anim,
+          child: child,
+        ),
+        child: cartCount == 0
+            ? const SizedBox.shrink()
+            : _CartBar(station: station),
       ),
-      bottomNavigationBar: cartCount == 0
-          ? null
-          : _CartBar(station: station),
     );
+  }
+
+  /// يطلب 5 آراء إضافية إن كانت الدفعة الحالية مكتملة ولا تحميل جارٍ.
+  static void _loadMoreReviews(WidgetRef ref, String stationId) {
+    final page = ref.read(stationReviewsPageProvider(stationId));
+    if (page.isLoading || !(page.value?.hasMore ?? false)) return;
+    ref.read(fetchLimitProvider(reviewsLimitKey(stationId)).notifier).more();
   }
 
   /// يشارك بطاقة المحطة: يعرض خيارات المشاركة (واتساب/نسخ) عبر أدوات النظام
   /// المتاحة بلا حِزم إضافية.
   Future<void> _shareStation(BuildContext context, Station station) async {
-    final where = [station.region, station.city]
-        .where((s) => s.trim().isNotEmpty)
-        .join(' - ');
+    final where = station.fullAddress;
     final mapLink = station.hasLocation
         ? 'https://www.openstreetmap.org/?mlat=${station.latitude}'
             '&mlon=${station.longitude}'
@@ -183,129 +212,6 @@ class StationDetailScreen extends ConsumerWidget {
   }
 }
 
-class _StatsRow extends StatelessWidget {
-  const _StatsRow({required this.station, required this.distanceKm});
-
-  final Station station;
-  final double distanceKm;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _StatCard(
-            icon: Icons.schedule,
-            value: '${station.etaMinFrom}-${station.etaMinTo}',
-            label: 'دقيقة',
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _StatCard(
-            icon: Icons.route_outlined,
-            value: distanceKm.toStringAsFixed(1),
-            label: 'كم المسافة',
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _StatCard(
-            icon: Icons.star_rounded,
-            iconColor: Colors.amber.shade600,
-            value: station.rating.toStringAsFixed(1),
-            label: '${station.ratingCount} تقييم',
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.icon,
-    required this.value,
-    required this.label,
-    this.iconColor,
-  });
-
-  final IconData icon;
-  final String value;
-  final String label;
-  final Color? iconColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(vertical: context.scale(12)),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, size: 18, color: iconColor ?? AppColors.primary),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: context.scale(15),
-              fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 11,
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DeliveryAndHours extends StatelessWidget {
-  const _DeliveryAndHours({required this.station});
-
-  final Station station;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _StatCard(
-            icon: Icons.local_shipping_outlined,
-            value: station.isFreeDelivery
-                ? 'مجاني'
-                : '${station.deliveryFee.toStringAsFixed(2)} د.أ',
-            label: 'رسوم التوصيل',
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _StatCard(
-            icon: Icons.access_time,
-            // النطاق يُقرأ من اليسار لليمين، وإلا قلبه RTL فبدا وكأن
-            // المحطة تفتح في المساء وتغلق في الصباح.
-            value: station.hasWorkingHours
-                ? '\u200E${station.opensAt} - ${station.closesAt}'
-                : 'غير محدّد',
-            label: 'ساعات العمل',
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _ActionButtons extends ConsumerWidget {
   const _ActionButtons({required this.station});
 
@@ -313,11 +219,14 @@ class _ActionButtons extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    void soon(String what) => showAppSnack(context, '$what لم تُضَف بعد.');
-
     void openStationChat() {
       final uid = ref.read(authStateProvider).value;
       if (uid == null) return;
+      // نتذكّر المحادثة لتظهر في تبويب «الرسائل» حتى قبل أي طلب، ونعيد
+      // إظهارها إن كان العميل قد أخفاها سابقاً.
+      final threads = ref.read(hiddenItemsControllerProvider.notifier);
+      threads.hide('opened_station_chats', station.id);
+      threads.unhide('messages', station.id);
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => ChatScreen(
@@ -330,34 +239,38 @@ class _ActionButtons extends ConsumerWidget {
       );
     }
 
+    // أزرار «لونية» هادئة كي لا تنافس زر الطلب الرئيسي.
+    final style = FilledButton.styleFrom(
+      backgroundColor: AppColors.water50,
+      foregroundColor: AppColors.primaryDark,
+      minimumSize: const Size.fromHeight(46),
+      textStyle: const TextStyle(
+        fontFamily: 'IBMPlexSansArabic',
+        fontSize: 13.5,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+
     return Row(
       children: [
         Expanded(
-          child: OutlinedButton.icon(
+          child: FilledButton.icon(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
                   builder: (_) => StationMapScreen(station: station)),
             ),
             icon: const Icon(Icons.map_outlined, size: 18),
-            label: const Text('عرض على الخريطة'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(46),
-              side: const BorderSide(color: AppColors.border),
-              foregroundColor: AppColors.textPrimary,
-            ),
+            label: const Text('على الخريطة'),
+            style: style,
           ),
         ),
         const SizedBox(width: 10),
         Expanded(
-          child: OutlinedButton.icon(
+          child: FilledButton.icon(
             onPressed: openStationChat,
-            icon: const Icon(Icons.chat_bubble_outline, size: 18),
-            label: const Text('تحدث مع المحطة'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(46),
-              side: const BorderSide(color: AppColors.border),
-              foregroundColor: AppColors.textPrimary,
-            ),
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+            label: const Text('راسل المحطة'),
+            style: style,
           ),
         ),
       ],
@@ -365,43 +278,64 @@ class _ActionButtons extends ConsumerWidget {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title, this.trailing});
+/// التصنيفات الموجودة فعلاً في منتجات المحطة (بترتيب التعريف).
+List<ProductCategory> _categoriesOf(List<Product>? products) {
+  if (products == null) return const [];
+  final present = {for (final p in products) p.category};
+  return [
+    for (final c in ProductCategory.values)
+      if (present.contains(c)) c,
+  ];
+}
 
-  final String title;
-  final String? trailing;
+/// شريط يوضّح أن المحطة مغلقة ومتى تفتح.
+class _ClosedBanner extends StatelessWidget {
+  const _ClosedBanner({required this.station});
+
+  final Station station;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: context.scale(18),
-            fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        const Spacer(),
-        if (trailing != null)
-          Text(
-            trailing!,
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary,
+    final hours = station.hasWorkingHours
+        ? ' — ساعات العمل ‎${station.opensAt} - ${station.closesAt}'
+        : '';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.warningSoft,
+        borderRadius: AppRadius.control,
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.schedule_rounded,
+              color: AppColors.warning, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'المحطة مغلقة الآن$hours. تقدر تتصفّح المنتجات، والطلب متاح لما تفتح.',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.warningInk,
+                height: 1.5,
+              ),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }
 
 class _CategoryChips extends ConsumerWidget {
-  const _CategoryChips({required this.stationId, required this.selected});
+  const _CategoryChips({
+    required this.stationId,
+    required this.selected,
+    required this.categories,
+  });
 
   final String stationId;
   final ProductCategory? selected;
+  final List<ProductCategory> categories;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -417,7 +351,7 @@ class _CategoryChips extends ConsumerWidget {
             isSelected: selected == null,
             onTap: () => notifier.select(null),
           ),
-          for (final category in ProductCategory.values)
+          for (final category in categories)
             _Chip(
               label: category.label,
               isSelected: selected == category,
@@ -444,44 +378,45 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(left: 8),
+      // الشكل من chipTheme (كحبة: أبيض ← كحلي عند الاختيار).
       child: ChoiceChip(
         label: Text(label),
         selected: isSelected,
-        showCheckmark: false,
         onSelected: (_) => onTap(),
-        backgroundColor: AppColors.surface,
-        selectedColor: AppColors.navy,
-        side: BorderSide(
-          color: isSelected ? AppColors.navy : AppColors.border,
-        ),
-        labelStyle: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: isSelected ? Colors.white : AppColors.textPrimary,
-        ),
       ),
     );
   }
 }
 
 class _Products extends StatelessWidget {
-  const _Products({required this.stationId, required this.products});
+  const _Products({
+    required this.stationId,
+    required this.products,
+    this.filtered = false,
+  });
 
   final String stationId;
   final List<Product> products;
+
+  /// هل القائمة مصفّاة بتصنيف؟ (لرسالة فراغ صحيحة).
+  final bool filtered;
 
   @override
   Widget build(BuildContext context) {
     if (products.isEmpty) {
       return Padding(
         padding: EdgeInsets.symmetric(vertical: context.scale(32)),
-        child: const Column(
+        child: Column(
           children: [
-            Icon(Icons.inventory_2_outlined, size: 40, color: AppColors.dotInactive),
-            SizedBox(height: 10),
+            const Icon(Icons.inventory_2_outlined,
+                size: 40, color: AppColors.dotInactive),
+            const SizedBox(height: 10),
             Text(
-              'لم يضف صاحب المحطة منتجات بعد',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              filtered
+                  ? 'لا توجد منتجات في هذا التصنيف'
+                  : 'لم يضف صاحب المحطة منتجات بعد',
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 13),
             ),
           ],
         ),
@@ -507,7 +442,7 @@ class _Reviews extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final reviewsAsync = ref.watch(stationReviewsProvider(stationId));
+    final reviewsAsync = ref.watch(stationReviewsPageProvider(stationId));
     final canReview = ref.watch(canReviewStationProvider(stationId));
 
     final addButton = Align(
@@ -518,10 +453,13 @@ class _Reviews extends ConsumerWidget {
                 stationId: stationId, stationName: stationName)
             : () => showAppSnack(
                 context, 'لا يمكنك تقييم المحطة إلا بعد استلام طلب منها.'),
-        icon: Icon(canReview ? Icons.star_border : Icons.lock_outline,
-            size: 18, color: canReview ? Colors.amber : Colors.grey),
+        icon: Icon(
+            canReview ? Icons.star_border_rounded : Icons.lock_outline_rounded,
+            size: 18,
+            color: canReview ? AppColors.star : AppColors.textTertiary),
         label: Text(canReview ? 'أضف تقييمك' : 'التقييم بعد استلام طلب'),
         style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 42),
           foregroundColor:
               canReview ? AppColors.textPrimary : AppColors.textSecondary,
           side: const BorderSide(color: AppColors.border),
@@ -529,41 +467,67 @@ class _Reviews extends ConsumerWidget {
       ),
     );
 
-    return reviewsAsync.when(
-      loading: () => const Padding(
-        padding: EdgeInsets.all(16),
-        child: Center(child: CircularProgressIndicator()),
-      ),
-      error: (error, _) => _InlineError(message: '$error'),
-      data: (allReviews) {
-        // إخفاء تقييمات الكتّاب المحظورين محلياً.
-        final blocked = ref.watch(hiddenItemsProvider('blocked_users'));
-        final reviews = allReviews
-            .where((r) => r.authorId.isEmpty || !blocked.contains(r.authorId))
-            .toList();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            addButton,
-            const SizedBox(height: 12),
-            if (reviews.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: Text(
-                  'لا توجد تقييمات بعد — كن أول من يقيّم',
-                  textAlign: TextAlign.center,
-                  style:
-                      TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                ),
-              )
-            else
-              for (final review in reviews) ...[
-                _ReviewCard(review: review),
-                const SizedBox(height: 10),
-              ],
+    final page = reviewsAsync.value;
+    if (page == null) {
+      return reviewsAsync.hasError
+          ? _InlineError(
+              message: friendlyError(reviewsAsync.error!),
+              onRetry: () =>
+                  ref.invalidate(stationReviewsPageProvider(stationId)),
+            )
+          : const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            );
+    }
+    // إخفاء تقييمات الكتّاب المحظورين محلياً.
+    final blocked = ref.watch(hiddenItemsProvider('blocked_users'));
+    final reviews = page.items
+        .where((r) => r.authorId.isEmpty || !blocked.contains(r.authorId))
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        addButton,
+        const SizedBox(height: 12),
+        if (reviews.isEmpty && !page.hasMore)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Text(
+              'لا توجد تقييمات بعد — كن أول من يقيّم',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+            ),
+          )
+        else
+          for (final review in reviews) ...[
+            _ReviewCard(review: review),
+            const SizedBox(height: 10),
           ],
-        );
-      },
+        // الدفعة التالية تُجلب تلقائياً عند النزول؛ الزر احتياط للصفحات
+        // القصيرة التي لا تحتاج تمريراً.
+        if (reviewsAsync.isLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          )
+        else if (page.hasMore)
+          Center(
+            child: TextButton.icon(
+              onPressed: () => ref
+                  .read(fetchLimitProvider(reviewsLimitKey(stationId)).notifier)
+                  .more(),
+              icon: const Icon(Icons.expand_more_rounded),
+              label: const Text('عرض المزيد من الآراء'),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -585,8 +549,8 @@ class _ReviewCard extends ConsumerWidget {
     );
     if (!ok || review.authorId.isEmpty) return;
     await ref
-        .read(hiddenItemsProvider('blocked_users').notifier)
-        .hide(review.authorId);
+        .read(hiddenItemsControllerProvider.notifier)
+        .hide('blocked_users', review.authorId);
     if (context.mounted) {
       showAppSnack(context, 'تم حظر المستخدم', type: SnackType.success);
     }
@@ -596,51 +560,64 @@ class _ReviewCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final initial = review.authorName.isEmpty ? '؟' : review.authorName[0];
 
-    return Container(
-      padding: EdgeInsets.all(context.scale(14)),
-      decoration: BoxDecoration(
-        color: AppColors.cardSurface,
-        borderRadius: BorderRadius.circular(14),
-      ),
+    return AppCard(
+      padding: EdgeInsets.fromLTRB(14, 10, 6, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: AppColors.primary,
-                backgroundImage: review.authorPhotoUrl.isNotEmpty
-                    ? NetworkImage(review.authorPhotoUrl)
-                    : null,
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: AppGradients.avatar,
+                  image: review.authorPhotoUrl.isNotEmpty
+                      ? DecorationImage(
+                          image: ResizeImage(NetworkImage(review.authorPhotoUrl),
+                              width: 120),
+                          fit: BoxFit.cover,
+                        )
+                      : null,
+                ),
+                alignment: Alignment.center,
                 child: review.authorPhotoUrl.isEmpty
                     ? Text(
                         initial,
-                        style:
-                            const TextStyle(color: Colors.white, fontSize: 13),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
                       )
                     : null,
               ),
               const SizedBox(width: 10),
-              Text(
-                review.authorName,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      review.authorName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    _Stars(value: review.rating),
+                  ],
                 ),
               ),
-              const Spacer(),
-              Text(
-                review.rating.toStringAsFixed(1),
-                style: const TextStyle(fontSize: 12),
-              ),
-              const SizedBox(width: 2),
-              Icon(Icons.star_rounded, size: 14, color: Colors.amber.shade600),
               // إبلاغ/حظر — متطلّب App Store لمحتوى المستخدمين.
               PopupMenuButton<String>(
-                icon: const Icon(Icons.more_horiz,
-                    size: 18, color: AppColors.textSecondary),
-                padding: EdgeInsets.zero,
+                tooltip: 'خيارات',
+                icon: const Icon(Icons.more_horiz_rounded,
+                    size: 20, color: AppColors.textTertiary),
                 onSelected: (v) {
                   if (v == 'report') {
                     showReportSheet(context, ref,
@@ -664,21 +641,52 @@ class _ReviewCard extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            review.comment,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.7,
-              color: AppColors.textSecondary,
+          if (review.comment.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: Text(
+                review.comment,
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.7,
+                  color: AppColors.textSecondary,
+                ),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
 }
 
+/// خمس نجوم صغيرة تعكس التقييم (مع نصف نجمة).
+class _Stars extends StatelessWidget {
+  const _Stars({required this.value});
+  final double value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 1; i <= 5; i++)
+          Icon(
+            value >= i
+                ? Icons.star_rounded
+                : (value >= i - 0.5
+                    ? Icons.star_half_rounded
+                    : Icons.star_outline_rounded),
+            size: 14,
+            color: AppColors.star,
+          ),
+      ],
+    );
+  }
+}
+
+/// شريط السلة العائم: كحلي عميق، شارة العدد، المجموع، ثم «عرض السلة».
 class _CartBar extends ConsumerWidget {
   const _CartBar({required this.station});
 
@@ -690,52 +698,71 @@ class _CartBar extends ConsumerWidget {
     final count = ref.watch(cartCountProvider(station.id));
 
     return SafeArea(
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: context.pagePadding,
-          vertical: 10,
-        ),
-        decoration: const BoxDecoration(
-          color: AppColors.surface,
-          border: Border(top: BorderSide(color: AppColors.border)),
-        ),
-        child: Row(
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+      top: false,
+      minimum: EdgeInsets.fromLTRB(
+          context.pagePadding, 0, context.pagePadding, 12),
+      child: Material(
+        color: AppColors.navy,
+        borderRadius: BorderRadius.circular(18),
+        elevation: 0,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => CartScreen(station: station)),
+          ),
+          child: Container(
+            height: 60,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: AppShadows.primaryGlow,
+            ),
+            child: Row(
               children: [
-                const Text(
-                  'المجموع',
-                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                Container(
+                  constraints: const BoxConstraints(minWidth: 32),
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '$count',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'عرض السلة',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
                 Text(
                   '${total.toStringAsFixed(2)} د.أ',
-                  style: TextStyle(
-                    fontSize: context.scale(17),
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
+                const SizedBox(width: 6),
+                // يُعكس تلقائياً في RTL فيشير يساراً (للأمام).
+                const Icon(Icons.arrow_forward_ios_rounded,
+                    color: Colors.white70, size: 14),
               ],
             ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => CartScreen(station: station),
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navy,
-                  minimumSize: const Size.fromHeight(50),
-                ),
-                icon: const Icon(Icons.shopping_cart_outlined, size: 18),
-                label: Text('عرض السلة ($count)'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -743,9 +770,10 @@ class _CartBar extends ConsumerWidget {
 }
 
 class _InlineError extends StatelessWidget {
-  const _InlineError({required this.message});
+  const _InlineError({required this.message, this.onRetry});
 
   final String message;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -753,13 +781,19 @@ class _InlineError extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 20),
       child: Column(
         children: [
-          const Icon(Icons.cloud_off, color: Colors.grey),
+          const Icon(Icons.cloud_off_rounded, color: AppColors.textTertiary),
           const SizedBox(height: 8),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 11, color: Colors.grey),
+            style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
           ),
+          if (onRetry != null)
+            TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('إعادة المحاولة'),
+            ),
         ],
       ),
     );

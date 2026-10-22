@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/paging/fetch_limit.dart';
+
 import '../../auth/application/auth_providers.dart';
 import '../../onboarding/application/onboarding_providers.dart';
 import '../data/wallet_local_cache.dart';
@@ -50,12 +52,19 @@ class CreateWalletController extends AsyncNotifier<void> {
   }
 }
 
-/// سجل عمليات محفظة المستخدم الحالي، متابَع لحظياً.
+/// مفتاح حدّ الجلب لسجل عمليات المحفظة.
+const kWalletTxLimitKey = 'wallet_tx';
+
+/// سجل عمليات محفظة المستخدم الحالي، متابَع لحظياً ومجلوب 5 بـ5 من الخادم.
 final walletTransactionsProvider =
-    StreamProvider<List<WalletTransaction>>((ref) {
+    StreamProvider.autoDispose<FetchedPage<WalletTransaction>>((ref) {
   final uid = ref.watch(authStateProvider).value;
-  if (uid == null) return Stream.value(const []);
-  return ref.watch(walletRepositoryProvider).watchTransactions(uid);
+  final limit = ref.watch(fetchLimitProvider(kWalletTxLimitKey));
+  if (uid == null) return Stream.value(FetchedPage(const [], limit));
+  return ref
+      .watch(walletRepositoryProvider)
+      .watchTransactions(uid, limit: limit + 1)
+      .map((all) => FetchedPage(all, limit));
 });
 
 /// عمليات المحفظة: إيداع وسحب.
@@ -74,7 +83,8 @@ class WalletActionsController extends AsyncNotifier<void> {
     final result = await AsyncValue.guard(() async {
       final uid = ref.read(authStateProvider).value;
       if (uid == null) throw Exception('انتهت الجلسة، سجّل الدخول من جديد.');
-      await ref.read(walletRepositoryProvider).applyTransaction(
+      // لا يعدّل التطبيق الرصيد مباشرة: يرسل طلباً تراجعه الإدارة.
+      await ref.read(walletRepositoryProvider).requestTransaction(
             uid,
             WalletTransaction(id: '', type: type, amount: amount, note: note),
           );
@@ -83,12 +93,23 @@ class WalletActionsController extends AsyncNotifier<void> {
     return !result.hasError;
   }
 
+  /// هل تنتظر العمليات موافقة الإدارة (لصياغة رسالة النجاح)؟
+  bool get needsApproval => ref.read(walletRepositoryProvider).requiresApproval;
+
   Future<bool> deposit(double amount, {String note = ''}) =>
       _apply(TxType.deposit, amount, note);
 
   Future<bool> withdraw(double amount, {String note = ''}) =>
       _apply(TxType.withdraw, amount, note);
 }
+
+/// طلبات الإيداع/السحب المعلّقة للمستخدم الحالي.
+final pendingWalletRequestsProvider =
+    StreamProvider<List<WalletRequest>>((ref) {
+  final uid = ref.watch(authStateProvider).value;
+  if (uid == null) return Stream.value(const []);
+  return ref.watch(walletRepositoryProvider).watchPendingRequests(uid);
+});
 
 final walletRepositoryProvider = Provider<WalletRepository>((ref) {
   if (ref.watch(firebaseReadyProvider)) {

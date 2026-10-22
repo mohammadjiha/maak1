@@ -1,21 +1,37 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/prefs/hidden_items.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/ui/app_snack.dart';
 import '../../../core/ui/app_dialogs.dart';
+import '../../../core/ui/app_errors.dart';
+import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/ds.dart';
+import '../../../core/ui/paged_list.dart';
 import '../../../core/ui/skeletons.dart';
 import '../../alerts/presentation/alerts_bell_button.dart';
+import '../../auth/application/auth_providers.dart';
+import '../../chat/application/chat_providers.dart';
+import '../../chat/domain/chat_message.dart';
+import '../../home/presentation/customer_shell.dart';
+import '../../stations/application/cart_providers.dart';
+import '../../stations/application/review_providers.dart';
 import '../../stations/application/station_providers.dart';
 import '../../stations/presentation/rate_station_sheet.dart';
+import '../../stations/presentation/station_detail_screen.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
+import 'chat_screen.dart';
 import 'order_details_screen.dart';
 import 'order_tracking_screen.dart';
+import 'widgets/order_ui.dart';
 
-/// طلبات العميل: الجارية أولاً ثم المنتهية.
+/// طلبات العميل بتبويبين: الجارية والسابقة — تُعرض 5 وتُحمَّل 5 مع التمرير،
+/// ويمكن حذف المنتهية من القائمة (فردياً بالسحب أو بالتحديد المتعدد).
 class MyOrdersScreen extends ConsumerStatefulWidget {
   const MyOrdersScreen({super.key});
 
@@ -24,34 +40,8 @@ class MyOrdersScreen extends ConsumerStatefulWidget {
 }
 
 class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
-  static const _pageStep = 5;
-  int _pastLimit = _pageStep;
-  final _scroll = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    // تحميل تلقائي لخمسة طلبات إضافية عند الاقتراب من نهاية القائمة.
-    _scroll.addListener(() {
-      if (_scroll.position.pixels >=
-          _scroll.position.maxScrollExtent - 240) {
-        _loadMoreIfPossible();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  int _lastClosedCount = 0;
-  void _loadMoreIfPossible() {
-    if (_pastLimit < _lastClosedCount) {
-      setState(() => _pastLimit += _pageStep);
-    }
-  }
+  /// التبويب الذي اختاره العميل؛ null = تلقائي (الجارية إن وُجدت).
+  int? _tab;
 
   @override
   Widget build(BuildContext context) {
@@ -69,59 +59,78 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
               onPressed: () => _createTestOrder(context, ref),
             ),
           const AlertsBellButton(),
+          const SizedBox(width: 8),
         ],
       ),
       body: ordersAsync.when(
         loading: () => const SkeletonList(),
-        error: (error, _) => _Error(message: '$error'),
+        error: (error, _) => AppErrorView(
+          error: error,
+          title: 'تعذّر تحميل الطلبات',
+          onRetry: () => ref.invalidate(myOrdersProvider),
+        ),
         data: (orders) {
-          if (orders.isEmpty) return const _Empty();
+          if (orders.isEmpty) {
+            return const _Empty(
+              title: 'لا توجد طلبات بعد',
+              subtitle: 'اطلب من أقرب محطة وستظهر طلباتك هنا',
+              showCta: true,
+            );
+          }
 
+          // الطلبات المنتهية التي حذفها العميل من قائمته تبقى محفوظة للمحطة
+          // والإدارة، وتختفي من عنده فقط.
+          final hidden = ref.watch(hiddenItemsProvider(kHiddenCustomerOrders));
           final open = orders.where((o) => o.status.isOpen).toList();
-          final closedAll = orders.where((o) => !o.status.isOpen).toList();
-          _lastClosedCount = closedAll.length;
-          final closed = closedAll.take(_pastLimit).toList();
-          final hasMore = closedAll.length > _pastLimit;
+          final closed = orders
+              .where((o) => !o.status.isOpen && !hidden.contains(o.id))
+              .toList();
+          final tab = _tab ?? (open.isNotEmpty ? 0 : 1);
+          final hiddenCtrl = ref.read(hiddenItemsControllerProvider.notifier);
 
-          return ListView(
-            controller: _scroll,
+          return PagedList<Order>(
+            resetKey: tab,
+            items: tab == 0 ? open : closed,
+            idOf: (o) => o.id,
             padding: EdgeInsets.fromLTRB(
-              context.pagePadding,
-              16,
-              context.pagePadding,
-              24,
-            ),
-            children: [
-              if (open.isNotEmpty) ...[
-                const _SectionTitle('طلبات جارية'),
-                SizedBox(height: context.scale(10)),
-                for (final order in open) ...[
-                  _OrderCard(order: order),
-                  SizedBox(height: context.scale(12)),
-                ],
-              ],
-              if (closedAll.isNotEmpty) ...[
-                SizedBox(height: context.scale(8)),
-                const _SectionTitle('طلبات سابقة'),
-                SizedBox(height: context.scale(10)),
-                for (final order in closed) ...[
-                  _OrderCard(order: order),
-                  SizedBox(height: context.scale(12)),
-                ],
-                // مؤشّر تحميل يظهر أثناء الاقتراب من النهاية (تحميل تلقائي 5).
-                if (hasMore)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Center(
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  ),
-              ],
+                context.pagePadding, 4, context.pagePadding, 0),
+            onRefresh: () async => ref.invalidate(myOrdersProvider),
+            header: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SegmentedTabs(
+                  labels: [
+                    open.isEmpty ? 'الجارية' : 'الجارية (${open.length})',
+                    closed.isEmpty ? 'السابقة' : 'السابقة (${closed.length})',
+                  ],
+                  index: tab,
+                  onChanged: (i) => setState(() => _tab = i),
+                ),
+              ),
             ],
+            empty: tab == 0
+                ? const _Empty(
+                    title: 'لا طلبات جارية',
+                    subtitle: 'كل طلباتك وصلت. عطشان؟ اطلب من جديد.',
+                    showCta: true,
+                  )
+                : const _Empty(
+                    title: 'لا طلبات سابقة',
+                    subtitle: 'الطلبات المكتملة والملغاة تظهر هنا.',
+                  ),
+            itemBuilder: (_, order) => _OrderCard(order: order),
+            // الحذف للطلبات المنتهية فقط: الجارية تبقى ظاهرة لمتابعتها.
+            action: tab == 1
+                ? ListBulkAction<Order>(
+                    run: (items) => hiddenCtrl.hideAll(
+                        kHiddenCustomerOrders, items.map((o) => o.id)),
+                    undo: (items) => hiddenCtrl.unhideAll(
+                        kHiddenCustomerOrders, items.map((o) => o.id)),
+                    doneMessage: (n) => n == 1
+                        ? 'انحذف الطلب من قائمتك'
+                        : 'انحذف $n طلبات من قائمتك',
+                  )
+                : null,
           );
         },
       ),
@@ -131,9 +140,8 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
   Future<void> _createTestOrder(BuildContext context, WidgetRef ref) async {
     final ok = await ref.read(createTestOrderProvider.notifier).create();
     if (!context.mounted) return;
-    showAppSnack(context, ok
-              ? 'تم إنشاء طلب تجريبي ✓'
-              : 'تعذّر إنشاء الطلب التجريبي');
+    showAppSnack(
+        context, ok ? 'تم إنشاء طلب تجريبي ✓' : 'تعذّر إنشاء الطلب التجريبي');
   }
 }
 
@@ -142,190 +150,279 @@ class _OrderCard extends ConsumerWidget {
 
   final Order order;
 
+  void _openDetails(BuildContext context) => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => OrderDetailsScreen(order: order)),
+      );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return GestureDetector(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => OrderDetailsScreen(order: order),
-        ),
-      ),
-      child: Container(
-        padding: EdgeInsets.all(context.scale(14)),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    order.stationName,
-                    style: TextStyle(
-                      fontSize: context.scale(15),
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
+    final status = order.status;
+    final reviewed = status == OrderStatus.delivered &&
+        ref.watch(reviewedOrderIdsProvider(order.stationId)).contains(order.id);
+    final date = shortOrderDate(order.createdAt);
+
+    return AppCard(
+      onTap: () => _openDetails(context),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const WaterThumb(size: 46, radius: 13),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      order.stationName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Text(
+                      [order.displayNumber, if (date.isNotEmpty) date]
+                          .join(' · '),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                  ],
                 ),
-                _StatusChip(status: order.status),
-              ],
-            ),
-            SizedBox(height: context.scale(8)),
-            _Timeline(status: order.status),
-            SizedBox(height: context.scale(10)),
-            Text(
-              order.items.map((i) => '${i.name} ×${i.quantity}').join('، '),
-              style: const TextStyle(
-                fontSize: 12,
-                height: 1.6,
-                color: AppColors.textSecondary,
               ),
-            ),
+              const SizedBox(width: 8),
+              OrderStatusBadge(status: status),
+            ],
+          ),
+          if (status.isOpen) ...[
             const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (context) => OrderDetailsScreen(order: order),
-                        ),
-                      );
-                    },
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.textPrimary,
-                      side: const BorderSide(color: AppColors.border),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text('التفاصيل'),
-                  ),
-                ),
-                if (order.status.isOpen) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (context) => OrderTrackingScreen(order: order),
-                          ),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      icon: const Icon(Icons.location_on, size: 16, color: Colors.white),
-                      label: const Text('تتبع الطلب', style: TextStyle(color: Colors.white)),
-                    ),
-                  ),
-                ],
-              ],
+            OrderProgressBar(status: status),
+          ],
+          // سبب الإلغاء (من ألغى ولماذا) — بدل «ملغى» بلا تفسير.
+          if (status == OrderStatus.cancelled) _CancelNote(order: order),
+          // طلب ما زال بانتظار رد المحطة منذ مدة: نقترح خطوة تالية.
+          if (status == OrderStatus.pending) _PendingTooLong(order: order),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.circular(12),
             ),
-            // عند وصول المركبة: زر تأكيد الاستلام يحوّل الطلب إلى "تم التوصيل".
-            if (order.status == OrderStatus.arrived) ...[
-              SizedBox(height: context.scale(10)),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () => _confirmDelivery(context, ref),
-                  icon: const Icon(Icons.check_circle,
-                      size: 18, color: Colors.white),
-                  label: const Text('تأكيد استلام الطلب',
-                      style: TextStyle(color: Colors.white)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green.shade600,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-            ],
-            // بعد التوصيل: يقدر العميل يقيّم المحطة.
-            if (order.status == OrderStatus.delivered) ...[
-              SizedBox(height: context.scale(10)),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () => showRateStationSheet(
-                    context,
-                    stationId: order.stationId,
-                    stationName: order.stationName,
-                  ),
-                  icon: const Icon(Icons.star_border,
-                      size: 18, color: Colors.amber),
-                  label: const Text('قيّم المحطة',
-                      style: TextStyle(color: AppColors.textPrimary)),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: Colors.amber.shade400),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-            ],
-            SizedBox(height: context.scale(8)),
-            Row(
+            child: Row(
               children: [
-                const Icon(
-                  Icons.location_on_outlined,
-                  size: 14,
-                  color: AppColors.textSecondary,
-                ),
-                const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    order.addressLabel,
+                    order.items
+                        .map((i) => '${i.name} ×${i.quantity}')
+                        .join('، '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 11,
+                      fontSize: 12.5,
+                      height: 1.5,
                       color: AppColors.textSecondary,
                     ),
                   ),
                 ),
+                const SizedBox(width: 10),
                 Text(
                   '${order.total.toStringAsFixed(2)} د.أ',
-                  style: TextStyle(
-                    fontSize: context.scale(14),
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.primaryDark,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy,
                   ),
                 ),
               ],
             ),
-            // الإلغاء متاح قبل بدء التحضير فقط.
-            if (order.status == OrderStatus.pending) ...[
-              SizedBox(height: context.scale(4)),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: () => _confirmCancel(context, ref),
-                  icon: const Icon(Icons.close, size: 16),
-                  label: const Text('إلغاء الطلب'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.red.shade600,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
+          ),
+          const SizedBox(height: 12),
+          ..._actions(context, ref, reviewed: reviewed),
+        ],
       ),
     );
+  }
+
+  List<Widget> _actions(BuildContext context, WidgetRef ref,
+      {required bool reviewed}) {
+    final status = order.status;
+    const h = Size.fromHeight(44);
+
+    // عند وصول المركبة: تأكيد الاستلام هو الفعل الأهم.
+    if (status == OrderStatus.arrived) {
+      return [
+        ElevatedButton.icon(
+          onPressed: () => _confirmDelivery(context, ref),
+          icon: const Icon(Icons.check_circle_rounded, size: 19),
+          label: const Text('تأكيد استلام الطلب'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.successInk,
+            minimumSize: h,
+          ),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => OrderTrackingScreen(order: order))),
+          icon: const Icon(Icons.near_me_outlined, size: 18),
+          label: const Text('عرض على الخريطة'),
+          style: OutlinedButton.styleFrom(minimumSize: h),
+        ),
+      ];
+    }
+
+    if (status.isOpen) {
+      return [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => _openDetails(context),
+                style: OutlinedButton.styleFrom(minimumSize: h),
+                child: const Text('التفاصيل'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => OrderTrackingScreen(order: order))),
+                icon: const Icon(Icons.near_me_rounded, size: 18),
+                label: const Text('تتبّع الطلب'),
+                style: ElevatedButton.styleFrom(minimumSize: h),
+              ),
+            ),
+          ],
+        ),
+        // الإلغاء متاح قبل بدء التحضير فقط.
+        if (status == OrderStatus.pending)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => _confirmCancel(context, ref),
+              icon: const Icon(Icons.close_rounded, size: 17),
+              label: const Text('إلغاء الطلب'),
+              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            ),
+          ),
+      ];
+    }
+
+    // طلبات منتهية: إعادة الطلب + التقييم (مرة واحدة لكل طلب).
+    final reorder = FilledButton.icon(
+      onPressed: () => _reorder(context, ref),
+      icon: const Icon(Icons.replay_rounded, size: 18),
+      label: const Text('اطلب مجدداً'),
+      style: FilledButton.styleFrom(
+        backgroundColor: AppColors.water50,
+        foregroundColor: AppColors.primaryDark,
+        minimumSize: h,
+      ),
+    );
+
+    if (status == OrderStatus.delivered && !reviewed) {
+      return [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => showRateStationSheet(
+                  context,
+                  stationId: order.stationId,
+                  stationName: order.stationName,
+                  orderId: order.id,
+                ),
+                icon: const Icon(Icons.star_border_rounded,
+                    size: 19, color: AppColors.star),
+                label: const Text('قيّم المحطة'),
+                style: OutlinedButton.styleFrom(minimumSize: h),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: reorder),
+          ],
+        ),
+      ];
+    }
+
+    return [
+      if (reviewed)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: Row(
+            children: [
+              Icon(Icons.check_circle_rounded,
+                  size: 16, color: AppColors.success),
+              SizedBox(width: 6),
+              Text('قيّمت هذا الطلب، شكراً لك',
+                  style:
+                      TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            ],
+          ),
+        ),
+      reorder,
+    ];
+  }
+
+  /// يفتح المحطة ويملأ السلة بنفس المنتجات المتوفرة حالياً وبأسعارها الحالية.
+  Future<void> _reorder(BuildContext context, WidgetRef ref) async {
+    final repo = ref.read(stationRepositoryProvider);
+    try {
+      final station = await repo
+          .watchOne(order.stationId)
+          .first
+          .timeout(const Duration(seconds: 10));
+      if (station == null || station.blocked) {
+        if (context.mounted) {
+          showAppSnack(context, 'هذه المحطة لم تعد متاحة على غيث.',
+              type: SnackType.error);
+        }
+        return;
+      }
+      final products = (await repo
+              .watchProducts(order.stationId)
+              .first
+              .timeout(const Duration(seconds: 10)))
+          .where((p) => p.published && p.isAvailable)
+          .toList();
+
+      final cart = ref.read(cartProvider(order.stationId).notifier);
+      var missing = 0;
+      for (final item in order.items) {
+        final matches = products.where((p) => p.id == item.productId);
+        if (matches.isEmpty) {
+          missing++;
+          continue;
+        }
+        cart.setQuantity(matches.first, item.quantity);
+      }
+
+      if (!context.mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => StationDetailScreen(initialStation: station)));
+      showAppSnack(
+        context,
+        missing == 0
+            ? 'أضفنا طلبك السابق للسلة — راجعه وأكّد.'
+            : 'أضفنا المتوفر للسلة؛ $missing منتج لم يعد متوفراً.',
+        type: missing == 0 ? SnackType.success : SnackType.info,
+      );
+    } on TimeoutException {
+      if (context.mounted) {
+        showAppSnack(context, 'الاتصال بطيء، حاول مرة ثانية.',
+            type: SnackType.error);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showAppSnack(context, friendlyError(e), type: SnackType.error);
+      }
+    }
   }
 
   Future<void> _confirmCancel(BuildContext context, WidgetRef ref) async {
@@ -338,182 +435,178 @@ class _OrderCard extends ConsumerWidget {
       icon: Icons.cancel_outlined,
     );
     if (!confirmed) return;
-    await ref.read(orderRepositoryProvider).cancel(order.id);
-    if (context.mounted) {
+    final ok = await ref
+        .read(orderActionsProvider.notifier)
+        .cancelByCustomer(order.id);
+    if (!context.mounted) return;
+    if (ok) {
       showAppSnack(context, 'تم إلغاء الطلب', type: SnackType.success);
+      return;
     }
+    // الحالة الأشيع: المحطة قبلت الطلب في نفس اللحظة فرفضت القواعد الإلغاء.
+    final err = '${ref.read(orderActionsProvider).error}';
+    showAppSnack(
+      context,
+      err.contains('permission-denied')
+          ? 'المحطة قبلت طلبك للتو، فما عاد ممكناً إلغاؤه من التطبيق. تواصل مع المحطة إن احتجت.'
+          : 'تعذّر إلغاء الطلب. ${friendlyError(ref.read(orderActionsProvider).error)}',
+      type: SnackType.error,
+    );
   }
 
   Future<void> _confirmDelivery(BuildContext context, WidgetRef ref) async {
     final ok =
         await ref.read(orderActionsProvider.notifier).confirmDelivery(order.id);
     if (!context.mounted) return;
-    showAppSnack(context, ok ? 'تم تأكيد استلام طلبك، شكراً لك' : 'تعذّر تأكيد الاستلام');
+    showAppSnack(
+      context,
+      ok ? 'تم تأكيد استلام طلبك، شكراً لك' : 'تعذّر تأكيد الاستلام',
+      type: ok ? SnackType.success : SnackType.error,
+    );
   }
 }
 
-/// شريط المراحل الخمس: تم الطلب ← التجهيز ← جاهز ← الطريق ← تم التوصيل.
-class _Timeline extends StatelessWidget {
-  const _Timeline({required this.status});
-
-  final OrderStatus status;
+/// سطر يوضّح من ألغى الطلب ولماذا.
+class _CancelNote extends StatelessWidget {
+  const _CancelNote({required this.order});
+  final Order order;
 
   @override
   Widget build(BuildContext context) {
-    if (status == OrderStatus.cancelled) return const SizedBox.shrink();
+    final text = order.cancelledByCustomer
+        ? 'ألغيت هذا الطلب'
+        : order.cancelledByAdmin
+            ? 'ألغته إدارة غيث${(order.cancelReason ?? '').isEmpty ? '' : ': ${order.cancelReason}'}'
+        : order.cancelledBySystem
+            ? 'أُلغي تلقائياً: ${order.cancelReason ?? 'لم تردّ المحطة في الوقت المحدد'}'
+            : 'ألغته المحطة${(order.cancelReason ?? '').isEmpty ? '' : ': ${order.cancelReason}'}';
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: AppColors.dangerSoft,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline_rounded,
+              size: 16, color: AppColors.danger),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                  fontSize: 12.5, height: 1.5, color: AppColors.dangerInk),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-    final currentIndex = status.stepIndex;
-    const stepCount = 5;
+/// بعد ١٠ دقائق بلا رد من المحطة: نوضّح الوضع ونعرض مراسلتها.
+class _PendingTooLong extends ConsumerWidget {
+  const _PendingTooLong({required this.order});
+  final Order order;
 
-    return Row(
-      children: [
-        for (var i = 0; i < stepCount; i++) ...[
-          _Dot(done: i <= currentIndex),
-          if (i != stepCount - 1)
-            Expanded(
-              child: Container(
-                height: 2,
-                color: i < currentIndex
-                    ? AppColors.primary
-                    : AppColors.dotInactive,
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final created = order.createdAt;
+    if (created == null) return const SizedBox.shrink();
+    final mins = DateTime.now().difference(created).inMinutes;
+    if (mins < 10) return const SizedBox.shrink();
+    final uid = ref.watch(authStateProvider).value;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 4),
+      decoration: BoxDecoration(
+        color: AppColors.warningSoft,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'المحطة لم تردّ على طلبك منذ $mins دقيقة. تقدر تراسلها، أو تلغي '
+            'الطلب وتطلب من محطة ثانية.',
+            style: const TextStyle(
+                fontSize: 12.5, height: 1.5, color: AppColors.warningInk),
+          ),
+          if (uid != null)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ChatScreen(
+                      threadPath: stationThreadPath(order.stationId, uid),
+                      title: 'محطة ${order.stationName}',
+                      role: ChatRole.customer,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
+                label: const Text('مراسلة المحطة'),
               ),
             ),
         ],
-      ],
-    );
-  }
-}
-
-class _Dot extends StatelessWidget {
-  const _Dot({required this.done});
-
-  final bool done;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 12,
-      height: 12,
-      decoration: BoxDecoration(
-        color: done ? AppColors.primary : AppColors.surface,
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: done ? AppColors.primary : AppColors.dotInactive,
-          width: 2,
-        ),
       ),
     );
   }
 }
 
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status});
-
-  final OrderStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (status) {
-      OrderStatus.pending => Colors.orange.shade700,
-      OrderStatus.preparing => AppColors.primaryDark,
-      OrderStatus.ready => Colors.teal.shade600,
-      OrderStatus.onTheWay => Colors.blue.shade700,
-      OrderStatus.arrived => Colors.indigo.shade600,
-      OrderStatus.delivered => Colors.green.shade700,
-      OrderStatus.cancelled => Colors.red.shade600,
-    };
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        status.label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title);
+class _Empty extends ConsumerWidget {
+  const _Empty({
+    required this.title,
+    required this.subtitle,
+    this.showCta = false,
+  });
 
   final String title;
+  final String subtitle;
+  final bool showCta;
 
   @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: context.scale(16),
-          fontWeight: FontWeight.w800,
-          color: AppColors.textPrimary,
-        ),
-      ),
-    );
-  }
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.receipt_long_outlined,
-            size: 56,
-            color: AppColors.dotInactive,
-          ),
-          SizedBox(height: 14),
-          Text(
-            'لا توجد طلبات بعد',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          SizedBox(height: 6),
-          Text(
-            'اطلب من أقرب محطة وستظهر طلباتك هنا',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Error extends StatelessWidget {
-  const _Error({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.cloud_off, size: 48, color: Colors.grey),
-            const SizedBox(height: 12),
-            const Text('تعذّر تحميل الطلبات'),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, color: Colors.grey),
+            Container(
+              width: 96,
+              height: 96,
+              decoration: const BoxDecoration(
+                color: AppColors.water50,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.receipt_long_rounded,
+                  size: 42, color: AppColors.primary),
             ),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+            if (showCta) ...[
+              const SizedBox(height: 18),
+              ElevatedButton.icon(
+                onPressed: () =>
+                    ref.read(customerTabIndexProvider.notifier).select(0),
+                icon: const Icon(Icons.water_drop_rounded, size: 18),
+                label: const Text('تصفّح المحطات'),
+                style: ElevatedButton.styleFrom(minimumSize: const Size(0, 48)),
+              ),
+            ],
           ],
         ),
       ),

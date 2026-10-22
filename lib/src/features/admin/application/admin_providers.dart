@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,50 +5,130 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../orders/domain/order.dart';
 import '../../stations/domain/station.dart';
+import '../../support/domain/ticket.dart';
 import '../data/admin_repository.dart';
+import '../domain/admin_doc.dart';
 
 final adminRepositoryProvider = Provider<AdminRepository?>((ref) {
   if (!ref.watch(firebaseReadyProvider)) return null;
   return AdminRepository(FirebaseFirestore.instance);
 });
 
-/// هل المستخدم الحالي مشرف؟
+/// هل المستخدم الحالي مشرف؟ (يُعاد حسابه عند تغيّر الحساب).
 final isAdminProvider = FutureProvider<bool>((ref) async {
   final repo = ref.watch(adminRepositoryProvider);
   final uid = ref.watch(authStateProvider).value;
   if (repo == null || uid == null) return false;
-  return repo.isAdmin(uid);
+  try {
+    return await repo.isAdmin(uid);
+  } catch (_) {
+    // تعذّر القراءة (شبكة/صلاحية) = ليس مشرفاً؛ يكمل كمستخدم عادي.
+    return false;
+  }
 });
 
-/// كل المحطات (للأدمن).
-final adminStationsProvider = StreamProvider<List<Station>>((ref) {
+// كل مزوّدات المشرف autoDispose: تُغلق اشتراكاتها عند الخروج من اللوحة
+// فلا تبقى تستمع بعد تسجيل الخروج.
+
+Stream<T> _empty<T>(T v) => Stream.value(v);
+
+final adminStationsProvider =
+    StreamProvider.autoDispose<List<Station>>((ref) {
   final repo = ref.watch(adminRepositoryProvider);
-  if (repo == null) return Stream.value(const []);
-  return repo.watchStations();
+  return repo == null ? _empty(const []) : repo.watchStations();
 });
 
-/// أحدث الطلبات على مستوى المنصّة.
-final adminRecentOrdersProvider = StreamProvider<List<Order>>((ref) {
+/// وثائق المحطات الخام (لحقول التوثيق الإضافية).
+final adminStationDocsProvider =
+    StreamProvider.autoDispose<Map<String, AdminDoc>>((ref) {
   final repo = ref.watch(adminRepositoryProvider);
-  if (repo == null) return Stream.value(const []);
-  return repo.watchRecentOrders();
+  return repo == null ? _empty(const {}) : repo.watchStationDocs();
 });
 
-/// عدد المستخدمين.
-final adminUsersCountProvider = FutureProvider<int>((ref) async {
+final adminRecentOrdersProvider =
+    StreamProvider.autoDispose<List<Order>>((ref) {
   final repo = ref.watch(adminRepositoryProvider);
-  if (repo == null) return 0;
-  return repo.usersCount();
+  return repo == null ? _empty(const []) : repo.watchRecentOrders();
 });
 
-/// إحصاءات لوحة الأدمن المحسوبة من المحطات والطلبات لحظياً.
+final adminOrderProvider =
+    StreamProvider.autoDispose.family<Order?, String>((ref, id) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(null) : repo.watchOrder(id);
+});
+
+final adminCustomerOrdersProvider =
+    StreamProvider.autoDispose.family<List<Order>, String>((ref, uid) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(const []) : repo.watchCustomerOrders(uid);
+});
+
+final adminStationOrdersProvider =
+    StreamProvider.autoDispose.family<List<Order>, String>((ref, id) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(const []) : repo.watchStationOrders(id);
+});
+
+/// مجموعة عامة بالاسم (users, tickets, plans, subscriptions, ...).
+final adminCollectionProvider =
+    StreamProvider.autoDispose.family<List<AdminDoc>, String>((ref, path) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(const []) : repo.watchCollection(path);
+});
+
+final adminReviewsProvider = StreamProvider.autoDispose<List<AdminDoc>>((ref) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(const []) : repo.watchAllReviews();
+});
+
+final adminDocProvider =
+    StreamProvider.autoDispose.family<AdminDoc?, String>((ref, path) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(null) : repo.watchDoc(path);
+});
+
+final adminTicketMessagesProvider =
+    StreamProvider.autoDispose.family<List<AdminDoc>, String>((ref, id) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(const []) : repo.watchTicketMessages(id);
+});
+
+/// مجموعة فرعية تُجلب مرة (عناوين مستخدم، منتجات محطة).
+final adminSubCollectionProvider =
+    FutureProvider.autoDispose.family<List<AdminDoc>, String>((ref, path) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? Future.value(const []) : repo.fetchSub(path);
+});
+
+/// المستخدمون مفهرسون بالمعرّف (لعرض الأسماء في الطلبات والمحافظ).
+final adminUsersByIdProvider =
+    Provider.autoDispose<Map<String, AdminDoc>>((ref) {
+  final users = ref.watch(adminCollectionProvider('users')).value ?? const [];
+  return {for (final u in users) u.id: u};
+});
+
+/// إعدادات المنصّة (نسبة العمولة، الدعم، المدن...).
+final adminPlatformConfigProvider = Provider.autoDispose<AdminDoc>((ref) {
+  return ref.watch(adminDocProvider('config/platform')).value ??
+      const AdminDoc('platform', {});
+});
+
+/// نسبة عمولة المنصّة الافتراضية (من الإعدادات، وإلا 10٪).
+final adminCommissionRateProvider = Provider.autoDispose<double>((ref) {
+  final pct = ref.watch(adminPlatformConfigProvider).number('commissionRate', 10);
+  return (pct <= 0 ? 10 : pct) / 100;
+});
+
+/// إحصاءات لوحة القيادة محسوبة لحظياً من المحطات والطلبات.
 @immutable
 class AdminStats {
   const AdminStats({
     this.totalStations = 0,
-    this.activeStations = 0,
+    this.verifiedStations = 0,
     this.pendingStations = 0,
+    this.blockedStations = 0,
     this.ordersToday = 0,
+    this.revenueToday = 0,
     this.tradingVolume = 0,
     this.commissions = 0,
     this.completed = 0,
@@ -59,9 +137,11 @@ class AdminStats {
   });
 
   final int totalStations;
-  final int activeStations;
+  final int verifiedStations;
   final int pendingStations;
+  final int blockedStations;
   final int ordersToday;
+  final double revenueToday;
   final double tradingVolume;
   final double commissions;
   final int completed;
@@ -75,30 +155,30 @@ class AdminStats {
   double get cancelledPct => _pct(cancelled);
 }
 
-/// نسبة عمولة المنصّة من مبيعات الطلبات المكتملة.
-const _kCommissionRate = 0.10;
-
-final adminStatsProvider = Provider<AdminStats>((ref) {
+final adminStatsProvider = Provider.autoDispose<AdminStats>((ref) {
   final stations = ref.watch(adminStationsProvider).value ?? const <Station>[];
   final orders = ref.watch(adminRecentOrdersProvider).value ?? const <Order>[];
+  final rate = ref.watch(adminCommissionRateProvider);
 
   final now = DateTime.now();
   final startOfDay = DateTime(now.year, now.month, now.day);
 
   var ordersToday = 0;
+  var revenueToday = 0.0;
   var volume = 0.0;
-  var completedRevenue = 0.0;
+  var delivered = 0.0;
   var completed = 0, inProgress = 0, cancelled = 0;
 
   for (final o in orders) {
     final t = o.createdAt;
-    if (t != null && !t.isBefore(startOfDay)) ordersToday++;
-
+    final today = t != null && !t.isBefore(startOfDay);
+    if (today) ordersToday++;
     switch (o.status) {
       case OrderStatus.delivered:
         completed++;
         volume += o.total;
-        completedRevenue += o.total;
+        delivered += o.total;
+        if (today) revenueToday += o.total;
       case OrderStatus.cancelled:
         cancelled++;
       default:
@@ -109,96 +189,54 @@ final adminStatsProvider = Provider<AdminStats>((ref) {
 
   return AdminStats(
     totalStations: stations.length,
-    activeStations: stations.where((s) => s.isVerified).length,
-    pendingStations: stations.where((s) => !s.isVerified).length,
+    verifiedStations: stations.where((s) => s.isVerified && !s.blocked).length,
+    pendingStations: stations.where((s) => !s.isVerified && !s.blocked).length,
+    blockedStations: stations.where((s) => s.blocked).length,
     ordersToday: ordersToday,
+    revenueToday: revenueToday,
     tradingVolume: volume,
-    commissions: completedRevenue * _kCommissionRate,
+    commissions: delivered * rate,
     completed: completed,
     inProgress: inProgress,
     cancelled: cancelled,
   );
 });
 
-/// المحطات قيد الانتظار (لم تُعتمد بعد).
-final pendingStationsProvider = Provider<List<Station>>((ref) {
-  final stations = ref.watch(adminStationsProvider).value ?? const <Station>[];
-  return stations.where((s) => !s.isVerified).toList();
-});
-
-/// أعلى المحطات أداءً (بالتقييم ثم عدد التقييمات).
-final topStationsProvider = Provider<List<Station>>((ref) {
-  final stations = <Station>[
-    ...(ref.watch(adminStationsProvider).value ?? const <Station>[])
-  ];
-  stations.sort((a, b) {
-    final r = b.rating.compareTo(a.rating);
-    return r != 0 ? r : b.ratingCount.compareTo(a.ratingCount);
+/// عدّادات «يحتاج انتباهك» — تظهر كشارات في القائمة ولوحة القيادة.
+@immutable
+class AdminAttention {
+  const AdminAttention({
+    this.pendingKyc = 0,
+    this.walletRequests = 0,
+    this.openTickets = 0,
+    this.openReports = 0,
   });
-  return stations.take(5).toList();
-});
 
-/// بيانات مالك محطة (اسم/بريد/هاتف).
-final stationOwnerProvider =
-    FutureProvider.family<Map<String, dynamic>?, String>((ref, ownerId) async {
-  final repo = ref.watch(adminRepositoryProvider);
-  if (repo == null) return null;
-  return repo.getUser(ownerId);
-});
+  final int pendingKyc;
+  final int walletRequests;
+  final int openTickets;
+  final int openReports;
 
-/// طلبات محطة معيّنة من ضمن الطلبات الحديثة (لأداء المبيعات والسجل).
-final adminStationOrdersProvider =
-    Provider.family<List<Order>, String>((ref, stationId) {
-  final orders = ref.watch(adminRecentOrdersProvider).value ?? const <Order>[];
-  return orders.where((o) => o.stationId == stationId).toList();
-});
-
-/// إجراءات إدارة المحطة: توثيق، حظر، تفعيل المتجر.
-final adminStationActionsProvider =
-    AsyncNotifierProvider<AdminStationActionsController, void>(
-  AdminStationActionsController.new,
-);
-
-class AdminStationActionsController extends AsyncNotifier<void> {
-  @override
-  FutureOr<void> build() {}
-
-  Future<bool> _update(String stationId, Map<String, dynamic> data) async {
-    state = const AsyncValue.loading();
-    final result = await AsyncValue.guard(() async {
-      final repo = ref.read(adminRepositoryProvider);
-      if (repo == null) throw Exception('غير متاح.');
-      await repo.updateStation(stationId, data);
-    });
-    state = result;
-    return !result.hasError;
-  }
-
-  Future<bool> setVerified(String id, bool v) =>
-      _update(id, {'isVerified': v});
-  Future<bool> setBlocked(String id, bool v) =>
-      _update(id, {'blocked': v, if (v) 'isOpen': false});
-  Future<bool> setActive(String id, bool v) => _update(id, {'isOpen': v});
+  int get total => pendingKyc + walletRequests + openTickets + openReports;
 }
 
-/// اعتماد المحطات (اختصار يُستخدم في اللوحة الرئيسية).
-final approveStationProvider =
-    AsyncNotifierProvider<ApproveStationController, void>(
-  ApproveStationController.new,
-);
-
-class ApproveStationController extends AsyncNotifier<void> {
-  @override
-  FutureOr<void> build() {}
-
-  Future<bool> approve(String stationId) async {
-    state = const AsyncValue.loading();
-    final result = await AsyncValue.guard(() async {
-      final repo = ref.read(adminRepositoryProvider);
-      if (repo == null) throw Exception('غير متاح.');
-      await repo.approveStation(stationId);
-    });
-    state = result;
-    return !result.hasError;
-  }
-}
+final adminAttentionProvider = Provider.autoDispose<AdminAttention>((ref) {
+  final stations = ref.watch(adminStationsProvider).value ?? const <Station>[];
+  final reqs =
+      ref.watch(adminCollectionProvider('walletRequests')).value ?? const [];
+  final tickets = ref.watch(adminCollectionProvider('tickets')).value ?? const [];
+  final reports = ref.watch(adminCollectionProvider('reports')).value ?? const [];
+  return AdminAttention(
+    pendingKyc: stations.where((s) => !s.isVerified && !s.blocked).length,
+    walletRequests: reqs.where((r) => r.str('status') == 'pending').length,
+    // تذاكر فيها رسالة جديدة من صاحبها بانتظار ردّ الدعم.
+    openTickets: tickets.where((d) {
+      final t = Ticket.fromMap(d.id, d.data);
+      return t.supportUnread && t.status != TicketStatus.resolved;
+    }).length,
+    openReports: reports
+        .where((r) => (r.str('status').isEmpty ? 'open' : r.str('status')) ==
+            'open')
+        .length,
+  );
+});

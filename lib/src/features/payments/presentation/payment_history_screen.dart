@@ -3,6 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/ui/app_errors.dart';
+import '../../../core/ui/paged_list.dart';
+import '../../../core/ui/skeletons.dart';
 import '../../orders/application/order_providers.dart';
 import '../../orders/domain/order.dart';
 
@@ -34,8 +38,6 @@ enum _Range {
 }
 
 class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
-  static const _pageStep = 20;
-  int _limit = _pageStep;
   _Range _range = _Range.all;
 
   @override
@@ -48,18 +50,13 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
         title: const Text('سجل المدفوعات',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         centerTitle: true,
-        backgroundColor: Colors.white,
-        elevation: 0,
       ),
       body: ordersAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('تعذّر تحميل السجل\n$e',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.grey)),
-          ),
+        loading: () => const SkeletonList(),
+        error: (e, _) => AppErrorView(
+          error: e,
+          title: 'تعذّر تحميل السجل',
+          onRetry: () => ref.invalidate(myOrdersProvider),
         ),
         data: (orders) {
           if (orders.isEmpty) return const _Empty();
@@ -76,11 +73,15 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
               .toList();
           final total =
               paid.fold<double>(0, (sum, o) => sum + o.total);
-          final visible = filtered.take(_limit).toList();
+          final hiddenCtrl = ref.read(hiddenItemsControllerProvider.notifier);
 
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
+          return PagedList<Order>(
+            resetKey: _range,
+            items: filtered,
+            idOf: (o) => o.id,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            spacing: 10,
+            header: [
               _SummaryCard(count: paid.length, total: total),
               const SizedBox(height: 12),
               SingleChildScrollView(
@@ -94,55 +95,29 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                         child: ChoiceChip(
                           label: Text(r.label),
                           selected: _range == r,
-                          onSelected: (_) => setState(() {
-                            _range = r;
-                            _limit = _pageStep;
-                          }),
+                          onSelected: (_) => setState(() => _range = r),
                         ),
                       ),
                   ],
                 ),
               ),
               const SizedBox(height: 12),
-              if (visible.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 30),
-                  child: Center(
-                    child: Text('لا مدفوعات في هذه الفترة',
-                        style: TextStyle(color: AppColors.textSecondary)),
-                  ),
-                )
-              else ...[
-                for (final o in visible) ...[
-                  Dismissible(
-                    key: ValueKey(o.id),
-                    direction: DismissDirection.endToStart,
-                    onDismissed: (_) => ref
-                        .read(hiddenItemsProvider('payments').notifier)
-                        .hide(o.id),
-                    background: Container(
-                      alignment: AlignmentDirectional.centerStart,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade400,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Icon(Icons.delete_outline,
-                          color: Colors.white),
-                    ),
-                    child: _PaymentTile(order: o),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                if (filtered.length > _limit)
-                  OutlinedButton.icon(
-                    onPressed: () => setState(() => _limit += _pageStep),
-                    icon: const Icon(Icons.expand_more),
-                    label: Text(
-                        'تحميل المزيد (${filtered.length - _limit} متبقٍّ)'),
-                  ),
-              ],
             ],
+            empty: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 30),
+              child: Text('لا مدفوعات في هذه الفترة',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.textSecondary)),
+            ),
+            itemBuilder: (_, o) => _PaymentTile(order: o),
+            action: ListBulkAction<Order>(
+              run: (items) =>
+                  hiddenCtrl.hideAll('payments', items.map((o) => o.id)),
+              undo: (items) =>
+                  hiddenCtrl.unhideAll('payments', items.map((o) => o.id)),
+              doneMessage: (n) =>
+                  n == 1 ? 'انحذفت الدفعة من السجل' : 'انحذفت $n دفعات من السجل',
+            ),
           );
         },
       ),
@@ -219,9 +194,9 @@ class _PaymentTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade200),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: AppShadows.sm,
       ),
       child: Row(
         children: [
@@ -230,7 +205,7 @@ class _PaymentTile extends StatelessWidget {
             backgroundColor: AppColors.background,
             child: Icon(
               cancelled ? Icons.cancel_outlined : Icons.receipt_long,
-              color: cancelled ? Colors.red.shade400 : AppColors.primaryDark,
+              color: cancelled ? AppColors.danger : AppColors.primaryDark,
             ),
           ),
           const SizedBox(width: 12),
@@ -246,10 +221,10 @@ class _PaymentTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text('${order.paymentMethod.label} • ${order.displayNumber}',
                     style: TextStyle(
-                        color: Colors.grey.shade600, fontSize: 11)),
+                        color: AppColors.textSecondary, fontSize: 11)),
                 Text(_date(order.createdAt),
                     style: TextStyle(
-                        color: Colors.grey.shade500, fontSize: 10)),
+                        color: AppColors.textSecondary, fontSize: 10)),
               ],
             ),
           ),
@@ -262,12 +237,12 @@ class _PaymentTile extends StatelessWidget {
                       decoration:
                           cancelled ? TextDecoration.lineThrough : null,
                       color: cancelled
-                          ? Colors.grey
+                          ? AppColors.textTertiary
                           : AppColors.primaryDark,
                       fontWeight: FontWeight.bold,
                       fontSize: 14)),
               Text(order.status.label,
-                  style: const TextStyle(color: Colors.grey, fontSize: 10)),
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 10)),
             ],
           ),
         ],
@@ -285,13 +260,13 @@ class _Empty extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.history, size: 56, color: Colors.grey),
+          Icon(Icons.history, size: 56, color: AppColors.textTertiary),
           SizedBox(height: 12),
           Text('لا توجد مدفوعات بعد',
               style: TextStyle(fontWeight: FontWeight.w700)),
           SizedBox(height: 6),
           Text('ستظهر هنا مدفوعات طلباتك',
-              style: TextStyle(fontSize: 12, color: Colors.grey)),
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
         ],
       ),
     );

@@ -86,6 +86,8 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
   /// مسجّل عند تسجيل الدخول. فشل الفحص نفسه لا يوقف العملية لأن التحقق
   /// النهائي يتم بعد إدخال الرمز على أي حال.
   Future<void> _guardBeforeSending(String phoneE164, AuthMode mode) async {
+    // الوضع التلقائي يقبل الرقم المسجّل والجديد معاً.
+    if (mode == AuthMode.auto) return;
     final bool registered;
     try {
       registered =
@@ -111,7 +113,8 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     final auth = ref.read(authRepositoryProvider);
     final isNew = isNewUser ?? false;
 
-
+    // في الوضع التلقائي: الحساب القائم يدخل مباشرة، والجديد يكمل بياناته
+    // (شاشة «أكمل بياناتك» تظهر تلقائياً لغياب الملف الشخصي).
     if (mode == AuthMode.signUp && !isNew) {
       await auth.signOut();
       throw const AuthFailure(

@@ -3,11 +3,13 @@ import 'package:flutter/foundation.dart';
 /// نوع التنبيه لتحديد الأيقونة واللون.
 enum AlertKind {
   newOrder('new_order'),
+  accepted('accepted'),
   onTheWay('on_the_way'),
   arrived('arrived'),
   delivered('delivered'),
   cancelled('cancelled'),
   announcement('announcement'),
+  support('support'),
   general('general');
 
   const AlertKind(this.id);

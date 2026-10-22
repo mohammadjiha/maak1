@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 
 /// مراحل الطلب كما يراها العميل وصاحب المحطة.
@@ -37,6 +39,30 @@ enum OrderStatus {
   }
 }
 
+/// يولّد رقم طلب مقروءاً وفريداً عملياً: GH-يوم شهر سنة-٤ رموز عشوائية
+/// (مثل GH-261009-K7QX). الرموز بلا أحرف ملتبسة (O/0، I/1). احتمال التكرار
+/// في اليوم الواحد ~1 من 600 ألف لكل طلبين.
+String generateOrderNumber([DateTime? now]) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  final rnd = Random.secure();
+  final t = now ?? DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final day = '${two(t.year % 100)}${two(t.month)}${two(t.day)}';
+  final code = List.generate(4, (_) => alphabet[rnd.nextInt(alphabet.length)])
+      .join();
+  return 'GH-$day-$code';
+}
+
+/// أسباب إلغاء جاهزة لصاحب المحطة (تظهر للعميل).
+const kStationCancelReasons = [
+  'الكمية غير متوفرة حالياً',
+  'العنوان خارج منطقة التوصيل',
+  'المحطة مشغولة أو مغلقة الآن',
+  'تعذّر الوصول للعميل أو التواصل معه',
+  'العميل رفض استلام الطلب',
+  'سبب آخر',
+];
+
 /// أسماء الخطوات الخمس المعروضة في شريط مراحل الطلب.
 const kOrderStepLabels = [
   'تم الطلب',
@@ -70,7 +96,7 @@ class OrderStatusEvent {
 enum PaymentMethod {
   cash('الدفع نقداً عند الاستلام'),
   pos('بطاقة عند الاستلام (POS)'),
-  wallet('محفظة Ma\'ak'),
+  wallet('محفظة غيث'),
   online('إضافة بطاقة جديدة');
 
   const PaymentMethod(this.label);
@@ -136,6 +162,7 @@ class Order {
     required this.addressLabel,
     required this.addressSummary,
     this.addressPhone = '',
+    this.addressLandmark = '',
     this.latitude,
     this.longitude,
     this.floorNumber,
@@ -153,11 +180,16 @@ class Order {
     this.driverLng,
     this.stationLat,
     this.stationLng,
+    this.cancelReason,
+    this.cancelledBy,
+    this.deliveredBy,
+    this.driverLocationAt,
+    this.tripStopsBefore = 0,
   });
 
   final String id;
 
-  /// رقم طلب ثابت وواضح (مثل MW-482013) يُولّد وقت الإنشاء.
+  /// رقم طلب ثابت وواضح (مثل GH-261009-K7QX) يُولّد وقت الإنشاء.
   final String orderNumber;
   final String customerId;
 
@@ -178,13 +210,16 @@ class Order {
   /// رقم للعرض: الرقم الثابت إن وُجد، وإلا مشتق من المعرّف.
   String get displayNumber => orderNumber.isNotEmpty
       ? orderNumber
-      : 'MW-${id.length > 5 ? id.substring(id.length - 5).toUpperCase() : id.toUpperCase()}';
+      : 'GH-${id.length > 5 ? id.substring(id.length - 5).toUpperCase() : id.toUpperCase()}';
 
   /// نسخة من العنوان وقت الطلب، لا إشارة إليه: تعديل العميل لعنوانه
   /// لاحقاً يجب ألا يغيّر وجهة طلب سابق.
   final String addressLabel;
   final String addressSummary;
   final String addressPhone;
+
+  /// علامة مميزة تساعد المندوب («بجانب المسجد»).
+  final String addressLandmark;
   final double? latitude;
   final double? longitude;
 
@@ -208,6 +243,26 @@ class Order {
   final double? stationLat;
   final double? stationLng;
 
+  /// سبب الإلغاء كما اختاره من ألغى (يظهر للطرف الآخر).
+  final String? cancelReason;
+
+  /// من ألغى الطلب: customer أو station أو system (إلغاء تلقائي).
+  final String? cancelledBy;
+
+  /// من أنهى الطلب: customer (تأكيد الاستلام) أو station (تسليم يدوي).
+  final String? deliveredBy;
+
+  /// وقت آخر تحديث لموقع المندوب (من الخادم) — لكشف انقطاع إشارته.
+  final DateTime? driverLocationAt;
+
+  /// في جولة مجمّعة: عدد التوصيلات قبل هذا الطلب (0 = أنت التالي).
+  final int tripStopsBefore;
+
+  bool get cancelledByStation => cancelledBy == 'station';
+  bool get cancelledByCustomer => cancelledBy == 'customer';
+  bool get cancelledBySystem => cancelledBy == 'system';
+  bool get cancelledByAdmin => cancelledBy == 'admin';
+
   Order copyWith({
     String? id,
     String? orderNumber,
@@ -222,6 +277,7 @@ class Order {
     String? addressLabel,
     String? addressSummary,
     String? addressPhone,
+    String? addressLandmark,
     double? latitude,
     double? longitude,
     String? floorNumber,
@@ -238,6 +294,11 @@ class Order {
     double? driverLng,
     double? stationLat,
     double? stationLng,
+    String? cancelReason,
+    String? cancelledBy,
+    String? deliveredBy,
+    DateTime? driverLocationAt,
+    int? tripStopsBefore,
   }) {
     return Order(
       id: id ?? this.id,
@@ -253,6 +314,7 @@ class Order {
       addressLabel: addressLabel ?? this.addressLabel,
       addressSummary: addressSummary ?? this.addressSummary,
       addressPhone: addressPhone ?? this.addressPhone,
+      addressLandmark: addressLandmark ?? this.addressLandmark,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       floorNumber: floorNumber ?? this.floorNumber,
@@ -269,6 +331,12 @@ class Order {
       driverLng: driverLng ?? this.driverLng,
       stationLat: stationLat ?? this.stationLat,
       stationLng: stationLng ?? this.stationLng,
+      cancelReason: cancelReason ?? this.cancelReason,
+      cancelledBy: cancelledBy ?? this.cancelledBy,
+      deliveredBy: deliveredBy ?? this.deliveredBy,
+      driverLocationAt: driverLocationAt ?? this.driverLocationAt,
+      tripStopsBefore: tripStopsBefore ?? this.tripStopsBefore,
+      isTest: isTest,
     );
   }
 
@@ -295,6 +363,7 @@ class Order {
         'addressLabel': addressLabel,
         'addressSummary': addressSummary,
         'addressPhone': addressPhone,
+        if (addressLandmark.isNotEmpty) 'addressLandmark': addressLandmark,
         if (latitude != null && longitude != null)
           'location': {'lat': latitude, 'lng': longitude},
         if (floorNumber != null && floorNumber!.isNotEmpty)
@@ -313,6 +382,9 @@ class Order {
           'driverLocation': {'lat': driverLat, 'lng': driverLng},
         if (stationLat != null && stationLng != null)
           'stationLocation': {'lat': stationLat, 'lng': stationLng},
+        if (cancelReason != null) 'cancelReason': cancelReason,
+        if (cancelledBy != null) 'cancelledBy': cancelledBy,
+        if (deliveredBy != null) 'deliveredBy': deliveredBy,
       };
 
   factory Order.fromMap(String id, Map<String, dynamic> map) {
@@ -339,6 +411,7 @@ class Order {
       addressLabel: map['addressLabel'] as String? ?? '',
       addressSummary: map['addressSummary'] as String? ?? '',
       addressPhone: map['addressPhone'] as String? ?? '',
+      addressLandmark: map['addressLandmark'] as String? ?? '',
       latitude: (location?['lat'] as num?)?.toDouble(),
       longitude: (location?['lng'] as num?)?.toDouble(),
       floorNumber: map['floorNumber'] as String?,
@@ -346,7 +419,9 @@ class Order {
       note: map['note'] as String? ?? '',
       isTest: map['isTest'] as bool? ?? false,
       paymentMethod: PaymentMethod.fromId(map['paymentMethod'] as String?),
-      createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
+      // وقت الخادم أدقّ من ساعة جهاز العميل؛ نرجع لنص الجهاز للطلبات القديمة.
+      createdAt: _readTime(map['serverCreatedAt']) ??
+          _readTime(map['createdAt']),
       driverName: map['driverName'] as String?,
       driverPhone: map['driverPhone'] as String?,
       driverCarType: map['driverCarType'] as String?,
@@ -356,6 +431,24 @@ class Order {
       driverLng: ((map['driverLocation'] as Map?)?['lng'] as num?)?.toDouble(),
       stationLat: ((map['stationLocation'] as Map?)?['lat'] as num?)?.toDouble(),
       stationLng: ((map['stationLocation'] as Map?)?['lng'] as num?)?.toDouble(),
+      cancelReason: map['cancelReason'] as String?,
+      cancelledBy: map['cancelledBy'] as String?,
+      deliveredBy: map['deliveredBy'] as String?,
+      driverLocationAt: _readTime(map['driverLocationAt']),
+      tripStopsBefore: (map['tripStopsBefore'] as num?)?.toInt() ?? 0,
     );
+  }
+}
+
+/// يقرأ وقتاً مخزّناً كنص ISO أو كـ Timestamp من Firestore (بدون استيراد
+/// حزمة Firestore في طبقة النطاق).
+DateTime? _readTime(Object? value) {
+  if (value == null) return null;
+  if (value is String) return DateTime.tryParse(value);
+  if (value is DateTime) return value;
+  try {
+    return (value as dynamic).toDate() as DateTime;
+  } catch (_) {
+    return null;
   }
 }

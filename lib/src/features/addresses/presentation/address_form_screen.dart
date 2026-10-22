@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../core/map/app_map_layers.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
@@ -51,16 +52,21 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
 
   bool get _isEditing => widget.existing != null;
 
-  /// يحرّك الخريطة إلى مركز المحافظة المختارة ويضع المؤشّر عليها كبداية.
+  bool get _accountHasPhone =>
+      (ref.read(currentProfileProvider).value?.phone ?? '').trim().isNotEmpty;
+
+  /// يحرّك الخريطة إلى مركز المحافظة المختارة. لا نضع دبوساً هناك لأن مركز
+  /// المحافظة ليس بيت العميل؛ الدبوس يضعه العميل بنفسه (ضغطة أو GPS).
   void _onCityChanged(String? value) {
+    final changed = value != _city;
     setState(() {
       _city = value;
       _district = null;
       _region = null;
-      final center = value == null ? null : jordanGovernorateCenters[value];
-      if (center != null) {
-        _latitude = center.lat;
-        _longitude = center.lng;
+      // تغيير المحافظة يدوياً يُبطل دبوساً وُضع في محافظة أخرى.
+      if (changed) {
+        _latitude = null;
+        _longitude = null;
       }
     });
     final center = value == null ? null : jordanGovernorateCenters[value];
@@ -75,6 +81,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
       _latitude = point.latitude;
       _longitude = point.longitude;
       _geocoding = true;
+      _errors['location'] = null;
     });
 
     final result = await ref
@@ -153,17 +160,16 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
         await ref.read(locationServiceProvider).requestCurrentPosition();
 
     if (!mounted) return;
-    setState(() {
-      _locationLoading = false;
-      switch (result) {
-        case LocationGranted(:final latitude, :final longitude):
-          _latitude = latitude;
-          _longitude = longitude;
-          _mapController.move(LatLng(latitude, longitude), 16);
-        case LocationDenied(:final message):
-          _locationError = message;
-      }
-    });
+    setState(() => _locationLoading = false);
+    switch (result) {
+      case LocationGranted(:final latitude, :final longitude):
+        final point = LatLng(latitude, longitude);
+        _mapController.move(point, 16);
+        // نفس مسار الضغط على الخريطة: يضع الدبوس ويعبّئ تفاصيل العنوان.
+        await _onMapTap(point);
+      case LocationDenied(:final message):
+        setState(() => _locationError = message);
+    }
   }
 
   bool _validate() {
@@ -175,12 +181,26 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
       _errors['region'] = _region == null ? 'اختر المنطقة.' : null;
       _errors['street'] =
           _street.text.trim().isEmpty ? 'أدخل اسم الشارع.' : null;
+      // الحساب بلا رقم (دخول بالبريد): رقم العنوان هو الوحيد للتواصل.
+      _errors['phone'] = !_accountHasPhone && _phone.text.trim().isEmpty
+          ? 'أدخل رقم هاتف ليتواصل معك المندوب.'
+          : null;
+      // بدون نقطة على الخريطة لا يعرف المندوب أين يوصل.
+      _errors['location'] = (_latitude == null || _longitude == null)
+          ? 'حدّد موقع البيت على الخريطة: اضغط على مكان البيت أو «استخدم موقعي الحالي».'
+          : null;
     });
     return _errors.values.every((error) => error == null);
   }
 
   Future<void> _submit() async {
-    if (!_validate()) return;
+    if (!_validate()) {
+      if (_errors['location'] != null) {
+        showAppSnack(context, 'حدّد موقع البيت على الخريطة أعلى الصفحة',
+            type: SnackType.error);
+      }
+      return;
+    }
     FocusScope.of(context).unfocus();
 
     final address = Address(
@@ -249,12 +269,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
                   onTap: (_, point) => _onMapTap(point),
                 ),
                 children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                    retinaMode: RetinaMode.isHighDensity(context),
-                    userAgentPackageName: 'com.maak.maak',
-                  ),
+                  const AppTileLayer(),
                   if (_latitude != null && _longitude != null)
                     MarkerLayer(markers: [
                       Marker(
@@ -266,6 +281,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
                             color: AppColors.navy, size: 40),
                       ),
                     ]),
+                  const AppMapAttribution(),
                 ],
               ),
             ),
@@ -284,14 +300,21 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
                 child: Text(
                   _geocoding
                       ? 'جارٍ جلب تفاصيل العنوان من الموقع...'
-                      : _latitude == null
-                          ? 'اختر المحافظة أو اضغط على الخريطة لتحديد موقع بيتك — يُملأ العنوان تلقائياً.'
-                          : 'تم تحديد موقع البيت على الخريطة، وعبّئنا ما أمكن من التفاصيل.',
+                      : _errors['location'] != null
+                          ? _errors['location']!
+                          : _latitude == null
+                              ? 'اضغط على مكان بيتك بالخريطة (إلزامي) — يُملأ العنوان تلقائياً.'
+                              : 'تم تحديد موقع البيت على الخريطة، وعبّئنا ما أمكن من التفاصيل.',
                   style: TextStyle(
                     fontSize: 11,
-                    color: _latitude == null && !_geocoding
-                        ? Colors.orange.shade800
-                        : AppColors.textSecondary,
+                    fontWeight: _errors['location'] != null
+                        ? FontWeight.w700
+                        : FontWeight.normal,
+                    color: _errors['location'] != null
+                        ? AppColors.danger
+                        : _latitude == null && !_geocoding
+                            ? AppColors.warning
+                            : AppColors.textSecondary,
                   ),
                 ),
               ),
@@ -386,16 +409,19 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
           ),
           SizedBox(height: context.scale(16)),
           AuthTextField(
-            label: 'رقم الهاتف (اختياري)',
-            hint: 'رقم بديل للسائق',
+            label: _accountHasPhone ? 'رقم الهاتف (اختياري)' : 'رقم الهاتف',
+            hint: _accountHasPhone
+                ? 'رقم بديل للسائق — فارغ = رقم حسابك'
+                : '07XXXXXXXX',
             controller: _phone,
             keyboardType: TextInputType.phone,
+            errorText: _errors['phone'],
           ),
           if (state.hasError) ...[
             SizedBox(height: context.scale(12)),
             Text(
               '${state.error}',
-              style: TextStyle(color: Colors.red.shade600, fontSize: 13),
+              style: TextStyle(color: AppColors.danger, fontSize: 13),
             ),
           ],
           SizedBox(height: context.scale(24)),
@@ -456,9 +482,9 @@ class _LocationCard extends StatelessWidget {
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(48),
             foregroundColor:
-                hasLocation ? Colors.green.shade700 : AppColors.primary,
+                hasLocation ? AppColors.successInk : AppColors.primary,
             side: BorderSide(
-              color: hasLocation ? Colors.green.shade600 : AppColors.primary,
+              color: hasLocation ? AppColors.successInk : AppColors.primary,
             ),
           ),
         ),
@@ -467,7 +493,7 @@ class _LocationCard extends StatelessWidget {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               errorText!,
-              style: TextStyle(color: Colors.red.shade600, fontSize: 12),
+              style: TextStyle(color: AppColors.danger, fontSize: 12),
             ),
           ),
         Padding(

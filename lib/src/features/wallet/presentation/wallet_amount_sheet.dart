@@ -14,9 +14,7 @@ Future<void> showWalletAmountSheet(
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    showDragHandle: true,
     builder: (_) => _AmountSheet(deposit: deposit),
   );
 }
@@ -51,26 +49,38 @@ class _AmountSheetState extends ConsumerState<_AmountSheet> {
     if (!mounted) return;
     if (ok) {
       Navigator.of(context).pop();
-      _snack(widget.deposit ? 'تمت إضافة الرصيد' : 'تم السحب');
+      final viaAdmin = notifier.needsApproval;
+      _snack(
+        viaAdmin
+            ? (widget.deposit
+                ? 'أُرسل طلب الإيداع للإدارة، ويُضاف الرصيد بعد التأكد من التحويل'
+                : 'أُرسل طلب السحب للإدارة وسيُراجَع قريباً')
+            : (widget.deposit ? 'تمت إضافة الرصيد' : 'تم السحب'),
+        type: SnackType.success,
+      );
     } else {
       final error = ref.read(walletActionsProvider).error;
-      _snack(error != null
-          ? '$error'.replaceFirst('Exception: ', '')
-          : 'تعذّرت العملية');
+      _snack(
+        error != null
+            ? '$error'.replaceFirst('Exception: ', '')
+            : 'تعذّرت العملية',
+        type: SnackType.error,
+      );
     }
   }
 
-  void _snack(String m) =>
-      showAppSnack(context, m);
+  void _snack(String m, {SnackType type = SnackType.info}) =>
+      showAppSnack(context, m, type: type);
 
   @override
   Widget build(BuildContext context) {
     final busy = ref.watch(walletActionsProvider).isLoading;
+    // في الوضع الحقيقي تمرّ العملية بمراجعة الإدارة؛ النصوص تعكس ذلك.
+    final viaAdmin = ref.read(walletActionsProvider.notifier).needsApproval;
     return Padding(
       padding: EdgeInsets.only(
         left: 16,
         right: 16,
-        top: 16,
         bottom: MediaQuery.of(context).viewInsets.bottom + 16,
       ),
       child: Column(
@@ -80,9 +90,19 @@ class _AmountSheetState extends ConsumerState<_AmountSheet> {
           Text(widget.deposit ? 'إضافة رصيد' : 'سحب رصيد',
               textAlign: TextAlign.center,
               style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: AppColors.navy)),
+                  fontWeight: FontWeight.w700,
+                  fontSize: 18,
+                  color: AppColors.textPrimary)),
+          const SizedBox(height: 4),
+          if (viaAdmin)
+          Text(
+            widget.deposit
+                ? 'بعد التحويل يراجع فريق غيث الطلب ويُضاف الرصيد.'
+                : 'يُراجَع طلب السحب ويُحوَّل المبلغ لحسابك.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 13, color: AppColors.textSecondary),
+          ),
           const SizedBox(height: 16),
           TextField(
             controller: _amount,
@@ -94,43 +114,46 @@ class _AmountSheetState extends ConsumerState<_AmountSheet> {
               FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))
             ],
             style: const TextStyle(
-                fontSize: 26, fontWeight: FontWeight.bold, color: AppColors.navy),
-            decoration: InputDecoration(
+                fontSize: 28, fontWeight: FontWeight.w700, color: AppColors.navy),
+            decoration: const InputDecoration(
               hintText: '0.00',
               suffixText: 'د.أ',
-              filled: true,
-              fillColor: AppColors.background,
+              fillColor: AppColors.water50,
               contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-              border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: Colors.grey.shade300)),
-              enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: Colors.grey.shade300)),
+                  EdgeInsets.symmetric(horizontal: 14, vertical: 18),
             ),
           ),
-          const SizedBox(height: 20),
-          SizedBox(
-            height: 50,
-            child: ElevatedButton(
-              onPressed: busy ? null : _submit,
-              style: ElevatedButton.styleFrom(
-                backgroundColor:
-                    widget.deposit ? AppColors.navy : Colors.red.shade600,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-              child: busy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
-                  : Text(widget.deposit ? 'إضافة' : 'سحب',
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          // مبالغ سريعة شائعة.
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            children: [
+              for (final v in const [5, 10, 20, 50])
+                ActionChip(
+                  label: Text('$v د.أ'),
+                  onPressed: () => setState(() => _amount.text = '$v'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: busy ? null : _submit,
+            style: ElevatedButton.styleFrom(
+              backgroundColor:
+                  widget.deposit ? AppColors.primary : AppColors.navy,
+              disabledBackgroundColor:
+                  widget.deposit ? AppColors.primary : AppColors.navy,
             ),
+            child: busy
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2.4, color: Colors.white))
+                : Text(viaAdmin
+                    ? (widget.deposit ? 'إرسال طلب الإيداع' : 'إرسال طلب السحب')
+                    : (widget.deposit ? 'إضافة' : 'سحب')),
           ),
         ],
       ),

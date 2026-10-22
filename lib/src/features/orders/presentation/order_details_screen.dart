@@ -1,19 +1,30 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/ds.dart';
+import '../application/order_providers.dart';
 import '../domain/order.dart';
 import 'edit_order_screen.dart';
+import 'order_tracking_screen.dart';
+import 'widgets/order_ui.dart';
 
-class OrderDetailsScreen extends StatelessWidget {
+/// تفاصيل طلب واحد كإيصال: الحالة والتقدّم، المنتجات، التوصيل، الدفع، الملخّص.
+class OrderDetailsScreen extends ConsumerWidget {
   const OrderDetailsScreen({super.key, required this.order});
 
   final Order order;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // نسخة حيّة: إن قبلت المحطة الطلب أثناء فتح الشاشة يختفي زر «تعديل».
+    final order =
+        ref.watch(orderStreamProvider(this.order.id)).value ?? this.order;
+
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('تفاصيل الطلب'),
         actions: [
@@ -24,60 +35,103 @@ class OrderDetailsScreen extends StatelessWidget {
                   builder: (_) => EditOrderScreen(order: order),
                 ),
               ),
-              icon: const Icon(Icons.edit, size: 18),
+              icon: const Icon(Icons.edit_outlined, size: 18),
               label: const Text('تعديل'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.primary),
             ),
+          const SizedBox(width: 6),
         ],
       ),
+      bottomNavigationBar: order.status.isOpen
+          ? SafeArea(
+              minimum: EdgeInsets.fromLTRB(
+                  context.pagePadding, 8, context.pagePadding, 12),
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => OrderTrackingScreen(order: order))),
+                icon: const Icon(Icons.near_me_rounded, size: 19),
+                label: const Text('تتبّع الطلب على الخريطة'),
+              ),
+            )
+          : null,
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           context.pagePadding,
-          16,
+          4,
           context.pagePadding,
           24,
         ),
         children: [
-          const _SectionTitle('المنتجات المختارة'),
-          SizedBox(height: context.scale(10)),
-          for (final item in order.items) ...[
-            _OrderItemCard(item: item),
-            SizedBox(height: context.scale(10)),
-          ],
-          SizedBox(height: context.scale(16)),
-          const _SectionTitle('تفاصيل التوصيل'),
-          SizedBox(height: context.scale(10)),
-          _AddressCard(order: order),
-          SizedBox(height: context.scale(10)),
-          if (order.floorNumber != null && order.floorNumber!.isNotEmpty)
-            _DeliveryOptionsCard(floorNumber: order.floorNumber!),
-          if (order.note.isNotEmpty) ...[
-            SizedBox(height: context.scale(16)),
-            const _SectionTitle('ملاحظات الطلب'),
-            SizedBox(height: context.scale(10)),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Text(
-                order.note,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textPrimary,
-                ),
-              ),
+          _HeaderCard(order: order),
+          const SectionHeader(title: 'المنتجات'),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Column(
+              children: [
+                for (var i = 0; i < order.items.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  _ItemRow(item: order.items[i]),
+                ],
+              ],
             ),
-          ],
-          SizedBox(height: context.scale(16)),
-          const _SectionTitle('طريقة الدفع'),
-          SizedBox(height: context.scale(10)),
-          _PaymentInfoCard(paymentMethod: order.paymentMethod),
-          SizedBox(height: context.scale(20)),
-          const _SectionTitle('ملخص الطلب'),
-          SizedBox(height: context.scale(10)),
+          ),
+          const SectionHeader(title: 'التوصيل والدفع'),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Column(
+              children: [
+                _InfoRow(
+                  icon: Icons.place_rounded,
+                  title: order.addressLabel,
+                  subtitle: order.addressSummary,
+                ),
+                if (order.addressLandmark.isNotEmpty) ...[
+                  const Divider(height: 1),
+                  _InfoRow(
+                    icon: Icons.flag_outlined,
+                    title: 'علامة مميزة',
+                    subtitle: order.addressLandmark,
+                  ),
+                ],
+                if (order.addressPhone.isNotEmpty) ...[
+                  const Divider(height: 1),
+                  _InfoRow(
+                    icon: Icons.phone_outlined,
+                    title: 'رقم التواصل مع المندوب',
+                    subtitle: order.addressPhone,
+                  ),
+                ],
+                if ((order.floorNumber ?? '').isNotEmpty) ...[
+                  const Divider(height: 1),
+                  _InfoRow(
+                    icon: Icons.stairs_outlined,
+                    title: 'توصيل للطابق',
+                    subtitle: order.floorNumber!,
+                  ),
+                ],
+                if (order.note.isNotEmpty) ...[
+                  const Divider(height: 1),
+                  _InfoRow(
+                    icon: Icons.edit_note_rounded,
+                    title: 'ملاحظتك',
+                    subtitle: order.note,
+                  ),
+                ],
+                const Divider(height: 1),
+                _InfoRow(
+                  icon: switch (order.paymentMethod) {
+                    PaymentMethod.cash => Icons.payments_outlined,
+                    PaymentMethod.pos => Icons.credit_card_rounded,
+                    PaymentMethod.wallet =>
+                      Icons.account_balance_wallet_outlined,
+                    PaymentMethod.online => Icons.credit_card_rounded,
+                  },
+                  title: 'طريقة الدفع',
+                  subtitle: order.paymentMethod.label,
+                ),
+              ],
+            ),
+          ),
+          const SectionHeader(title: 'الملخّص'),
           _Totals(order: order),
         ],
       ),
@@ -85,32 +139,136 @@ class OrderDetailsScreen extends StatelessWidget {
   }
 }
 
-class _OrderItemCard extends StatelessWidget {
-  const _OrderItemCard({required this.item});
+/// رأس الإيصال: المحطة، الرقم (قابل للنسخ)، الحالة، التقدّم، وسبب الإلغاء.
+class _HeaderCard extends StatelessWidget {
+  const _HeaderCard({required this.order});
+  final Order order;
+
+  @override
+  Widget build(BuildContext context) {
+    final cancelled = order.status == OrderStatus.cancelled;
+    String? extra;
+    if (cancelled) {
+      final who = order.cancelledByCustomer
+          ? 'ألغيته أنت'
+          : order.cancelledByAdmin
+              ? 'ألغته إدارة غيث'
+          : order.cancelledBySystem
+              ? 'أُلغي تلقائياً'
+              : 'ألغته المحطة';
+      final reason =
+          (order.cancelReason ?? '').isEmpty ? '' : ': ${order.cancelReason}';
+      extra = '$who$reason';
+    } else if (order.status == OrderStatus.delivered &&
+        order.deliveredBy == 'station') {
+      extra = 'أكّدت المحطة التسليم';
+    }
+    final date = shortOrderDate(order.createdAt);
+
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const WaterThumb(size: 46, radius: 13),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      order.stationName,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () {
+                        Clipboard.setData(
+                            ClipboardData(text: order.displayNumber));
+                        showAppSnack(context, 'نُسخ رقم الطلب',
+                            type: SnackType.success);
+                      },
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            [order.displayNumber, if (date.isNotEmpty) date]
+                                .join(' · '),
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.textSecondary),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.copy_rounded,
+                              size: 13, color: AppColors.textTertiary),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              OrderStatusBadge(status: order.status),
+            ],
+          ),
+          if (!cancelled) ...[
+            const SizedBox(height: 16),
+            OrderProgressBar(status: order.status),
+          ],
+          if (extra != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: cancelled ? AppColors.dangerSoft : AppColors.successSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    cancelled
+                        ? Icons.info_outline_rounded
+                        : Icons.check_circle_outline_rounded,
+                    size: 17,
+                    color: cancelled ? AppColors.danger : AppColors.successInk,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      extra,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.5,
+                        color: cancelled
+                            ? AppColors.dangerInk
+                            : AppColors.successInk,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ItemRow extends StatelessWidget {
+  const _ItemRow({required this.item});
 
   final OrderItem item;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(context.scale(12)),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: context.scale(64),
-            height: context.scale(64),
-            decoration: BoxDecoration(
-              color: AppColors.cardSurface,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.water_drop_outlined, color: AppColors.primary),
-          ),
+          const WaterThumb(size: 48, radius: 12),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -118,42 +276,27 @@ class _OrderItemCard extends StatelessWidget {
               children: [
                 Text(
                   item.name,
-                  style: TextStyle(
-                    fontSize: context.scale(14),
-                    fontWeight: FontWeight.w700,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '${item.price.toStringAsFixed(2)} د.أ',
-                      style: TextStyle(
-                        fontSize: context.scale(14),
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.background,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        'الكمية: ${item.quantity}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 2),
+                Text(
+                  '${item.price.toStringAsFixed(2)} د.أ × ${item.quantity}',
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.textSecondary),
                 ),
               ],
+            ),
+          ),
+          Text(
+            '${item.total.toStringAsFixed(2)} د.أ',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navy,
             ),
           ),
         ],
@@ -162,131 +305,54 @@ class _OrderItemCard extends StatelessWidget {
   }
 }
 
-class _AddressCard extends StatelessWidget {
-  const _AddressCard({required this.order});
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
 
-  final Order order;
+  final IconData icon;
+  final String title;
+  final String subtitle;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(context.scale(14)),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.location_on_outlined,
-            color: AppColors.primary,
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.water50,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, size: 20, color: AppColors.primary),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'عنوان التوصيل',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textSecondary,
-                  ),
+                Text(
+                  title,
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${order.addressLabel} - ${order.addressSummary}',
+                  subtitle,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
+                    height: 1.45,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DeliveryOptionsCard extends StatelessWidget {
-  const _DeliveryOptionsCard({required this.floorNumber});
-
-  final String floorNumber;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.local_shipping_outlined, color: AppColors.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'توصيل للطابق: $floorNumber',
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PaymentInfoCard extends StatelessWidget {
-  const _PaymentInfoCard({required this.paymentMethod});
-
-  final PaymentMethod paymentMethod;
-
-  @override
-  Widget build(BuildContext context) {
-    IconData icon;
-    switch (paymentMethod) {
-      case PaymentMethod.cash:
-        icon = Icons.money;
-        break;
-      case PaymentMethod.pos:
-        icon = Icons.point_of_sale;
-        break;
-      case PaymentMethod.wallet:
-        icon = Icons.account_balance_wallet;
-        break;
-      case PaymentMethod.online:
-        icon = Icons.credit_card;
-        break;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: AppColors.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              paymentMethod.label,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
             ),
           ),
         ],
@@ -302,36 +368,26 @@ class _Totals extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(context.scale(16)),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          _Row(label: 'المنتجات', value: order.subtotal),
+          _Row(label: 'المنتجات (${order.itemCount})', value: order.subtotal),
           const SizedBox(height: 10),
           _Row(
             label: 'رسوم التوصيل',
             value: order.deliveryFee,
             freeWhenZero: true,
           ),
-          const SizedBox(height: 10),
-          _Row(
-            label: 'الخصم',
-            value: order.discount,
-            isDiscount: true,
-          ),
+          if (order.discount > 0) ...[
+            const SizedBox(height: 10),
+            _Row(label: 'الخصم', value: order.discount, isDiscount: true),
+          ],
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 14),
             child: Divider(height: 1),
           ),
-          _Row(
-            label: 'الإجمالي',
-            value: order.total,
-            emphasized: true,
-          ),
+          _Row(label: 'الإجمالي', value: order.total, emphasized: true),
         ],
       ),
     );
@@ -355,56 +411,39 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontSize: emphasized ? context.scale(16) : 13,
-      fontWeight: emphasized ? FontWeight.w800 : FontWeight.w500,
-      color: emphasized ? AppColors.textPrimary : AppColors.textSecondary,
-    );
-
-    String textValue;
-    if (freeWhenZero && value == 0) {
-      textValue = 'مجاني';
-    } else if (isDiscount && value > 0) {
-      textValue = '-${value.toStringAsFixed(2)} د.أ';
-    } else {
-      textValue = '${value.toStringAsFixed(2)} د.أ';
-    }
-
-    Color? color = style.color;
-    if (freeWhenZero && value == 0) color = Colors.green.shade700;
-    if (isDiscount && value > 0) color = AppColors.primary;
-    if (emphasized) color = AppColors.primaryDark;
+    final isFree = freeWhenZero && value == 0;
+    final text = isFree
+        ? 'مجاني'
+        : isDiscount
+            ? '-${value.toStringAsFixed(2)} د.أ'
+            : '${value.toStringAsFixed(2)} د.أ';
 
     return Row(
       children: [
-        Text(label, style: style),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: emphasized ? 16 : 13.5,
+            fontWeight: emphasized ? FontWeight.w700 : FontWeight.w500,
+            color: emphasized ? AppColors.textPrimary : AppColors.textSecondary,
+          ),
+        ),
         const Spacer(),
         Text(
-          textValue,
-          style: style.copyWith(color: color),
+          text,
+          style: TextStyle(
+            fontSize: emphasized ? 18 : 13.5,
+            fontWeight: emphasized ? FontWeight.w700 : FontWeight.w600,
+            color: isFree
+                ? AppColors.successInk
+                : isDiscount
+                    ? AppColors.primary
+                    : emphasized
+                        ? AppColors.navy
+                        : AppColors.textPrimary,
+          ),
         ),
       ],
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textSecondary,
-        ),
-      ),
     );
   }
 }

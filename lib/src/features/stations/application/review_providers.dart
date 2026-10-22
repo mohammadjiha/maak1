@@ -9,13 +9,28 @@ import '../../profile/application/profile_providers.dart';
 import '../domain/product.dart';
 import 'station_providers.dart';
 
-/// أهلية العميل لتقييم محطة: يجب أن يكون له طلب موصَّل منها.
-/// يعيد معرّف أحدث طلب موصَّل إن وُجد، وإلا فارغاً.
+/// معرّفات الطلبات التي قيّمها العميل الحالي في هذه المحطة.
+final reviewedOrderIdsProvider =
+    Provider.family<Set<String>, String>((ref, stationId) {
+  final uid = ref.watch(authStateProvider).value;
+  final reviews = ref.watch(stationReviewsProvider(stationId)).value ??
+      const <Review>[];
+  return {
+    for (final r in reviews)
+      if (r.authorId == uid && r.orderId.isNotEmpty) r.orderId,
+  };
+});
+
+/// أهلية العميل لتقييم محطة: يجب أن يكون له طلب موصَّل منها لم يُقيَّم بعد
+/// (تقييم واحد لكل طلب). يعيد معرّف أحدث طلب كهذا، وإلا null.
 final reviewEligibilityProvider =
     Provider.family<String?, String>((ref, stationId) {
   final orders = ref.watch(myOrdersProvider).value ?? const <Order>[];
+  final reviewed = ref.watch(reviewedOrderIdsProvider(stationId));
   for (final o in orders) {
-    if (o.stationId == stationId && o.status == OrderStatus.delivered) {
+    if (o.stationId == stationId &&
+        o.status == OrderStatus.delivered &&
+        !reviewed.contains(o.id)) {
       return o.id;
     }
   }
@@ -36,10 +51,12 @@ class SubmitReviewController extends AsyncNotifier<void> {
   @override
   FutureOr<void> build() {}
 
+  /// [orderId] اختياري: عند التقييم من بطاقة طلب بعينه نربط التقييم به.
   Future<bool> submit({
     required String stationId,
     required double rating,
     required String comment,
+    String? orderId,
   }) async {
     state = const AsyncValue.loading();
     final result = await AsyncValue.guard(() async {
@@ -47,9 +64,14 @@ class SubmitReviewController extends AsyncNotifier<void> {
       if (uid == null) {
         throw Exception('انتهت الجلسة، سجّل الدخول من جديد.');
       }
-      // لا يُسمح بالتقييم إلا لمن له طلب موصَّل من هذه المحطة.
-      final orderId = ref.read(reviewEligibilityProvider(stationId));
-      if (orderId == null) {
+      // لا يُسمح بالتقييم إلا لطلب موصَّل من هذه المحطة لم يُقيَّم بعد.
+      final reviewed = ref.read(reviewedOrderIdsProvider(stationId));
+      if (orderId != null && reviewed.contains(orderId)) {
+        throw Exception('قيّمت هذا الطلب مسبقاً.');
+      }
+      final targetOrderId =
+          orderId ?? ref.read(reviewEligibilityProvider(stationId));
+      if (targetOrderId == null) {
         throw Exception('لا يمكنك التقييم إلا بعد استلام طلب من هذه المحطة.');
       }
       final profile = ref.read(currentProfileProvider).value;
@@ -62,7 +84,7 @@ class SubmitReviewController extends AsyncNotifier<void> {
               authorPhotoUrl: profile?.photoUrl ?? '',
               rating: rating,
               comment: comment.trim(),
-              orderId: orderId,
+              orderId: targetOrderId,
               createdAt: DateTime.now(),
             ),
           );

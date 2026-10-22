@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/paging/fetch_limit.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_errors.dart';
+import '../../../core/ui/paged_list.dart';
+import '../../../core/ui/skeletons.dart';
 import '../application/wallet_providers.dart';
 import '../domain/wallet_transaction.dart';
 
@@ -19,29 +23,28 @@ class WalletTransactionsScreen extends ConsumerWidget {
         title: const Text('سجل العمليات',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         centerTitle: true,
-        backgroundColor: Colors.white,
-        elevation: 0,
       ),
-      body: txAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('تعذّر تحميل السجل\n$e',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.grey)),
+      // نبقي آخر صفحة ظاهرة أثناء جلب الدفعة التالية فلا تومض القائمة.
+      body: switch (txAsync) {
+        AsyncValue(:final value?) => PagedList<WalletTransaction>(
+            items: value.items,
+            idOf: (t) => t.id,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            spacing: 10,
+            empty: const _Empty(),
+            hasMore: value.hasMore,
+            onLoadMore: () =>
+                ref.read(fetchLimitProvider(kWalletTxLimitKey).notifier).more(),
+            onRefresh: () async => ref.invalidate(walletTransactionsProvider),
+            itemBuilder: (_, tx) => _TxTile(tx: tx),
           ),
-        ),
-        data: (txs) {
-          if (txs.isEmpty) return const _Empty();
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: txs.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (_, i) => _TxTile(tx: txs[i]),
-          );
-        },
-      ),
+        AsyncValue(:final error?) => AppErrorView(
+            error: error,
+            title: 'تعذّر تحميل السجل',
+            onRetry: () => ref.invalidate(walletTransactionsProvider),
+          ),
+        _ => const SkeletonList(count: 4),
+      },
     );
   }
 }
@@ -60,13 +63,13 @@ class _TxTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final credit = tx.type.isCredit;
-    final color = credit ? Colors.green.shade600 : Colors.red.shade500;
+    final color = credit ? AppColors.successInk : AppColors.danger;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         children: [
@@ -86,7 +89,7 @@ class _TxTile extends StatelessWidget {
                         fontSize: 14,
                         color: AppColors.navy)),
                 Text(_date(tx.createdAt),
-                    style: TextStyle(color: Colors.grey.shade500, fontSize: 11)),
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11)),
               ],
             ),
           ),
@@ -109,7 +112,7 @@ class _Empty extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.history, size: 56, color: Colors.grey),
+          Icon(Icons.history, size: 56, color: AppColors.textSecondary),
           SizedBox(height: 12),
           Text('لا توجد عمليات بعد',
               style: TextStyle(fontWeight: FontWeight.w700)),

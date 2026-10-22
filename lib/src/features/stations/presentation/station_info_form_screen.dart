@@ -5,11 +5,16 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../core/map/app_map_layers.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/storage/image_upload_field.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../addresses/data/geocoding_service.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../profile/domain/jordan_place_match.dart';
+import '../../profile/domain/jordan_places.dart';
+import '../../profile/presentation/widgets/jordan_place_fields.dart';
 import '../application/station_owner_providers.dart';
 import '../domain/station.dart';
 
@@ -28,8 +33,14 @@ class _StationInfoFormScreenState
     extends ConsumerState<StationInfoFormScreen> {
   late final TextEditingController _name;
   late final TextEditingController _description;
-  late final TextEditingController _city;
-  late final TextEditingController _region;
+  late final TextEditingController _address;
+
+  // المكان من القوائم الرسمية (نفس اختيار العميل) بدل الكتابة الحرّة.
+  String? _city;
+  String? _district;
+  String? _region;
+  bool _geocoding = false;
+  final _errors = <String, String?>{};
   late final TextEditingController _phone;
   late final TextEditingController _deliveryFee;
   late final TextEditingController _minOrder;
@@ -62,8 +73,12 @@ class _StationInfoFormScreenState
     _description = TextEditingController(text: s.description);
     _coverUrl = s.imageUrl;
     _logoUrl = s.logoUrl;
-    _city = TextEditingController(text: s.city);
-    _region = TextEditingController(text: s.region);
+    // بيانات قديمة مكتوبة يدوياً تُطابَق مع القوائم إن أمكن.
+    final place = resolveJordanPlace(s.city, s.district, s.region);
+    _city = place.city;
+    _district = place.district;
+    _region = place.region;
+    _address = TextEditingController(text: s.address);
     _phone = TextEditingController(text: s.phone);
     _deliveryFee = TextEditingController(
         text: s.deliveryFee == 0 ? '' : s.deliveryFee.toStringAsFixed(2));
@@ -82,8 +97,7 @@ class _StationInfoFormScreenState
     for (final c in [
       _name,
       _description,
-      _city,
-      _region,
+      _address,
       _phone,
       _deliveryFee,
       _minOrder,
@@ -103,8 +117,6 @@ class _StationInfoFormScreenState
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.navy),
         title: const Text('بيانات المحطة',
             style: TextStyle(
@@ -134,23 +146,54 @@ class _StationInfoFormScreenState
           _label('نبذة تعريفية'),
           _field(_description, hint: 'وصف مختصر للمحطة...', lines: 2),
           const SizedBox(height: 12),
-          _label('المحافظة *'),
-          _field(_city, hint: 'مثال: عمّان'),
-          const SizedBox(height: 12),
-          _label('المنطقة *'),
-          _field(_region, hint: 'مثال: مخيم سوف - جرش'),
-          const SizedBox(height: 12),
           _label('موقع المحطة على الخريطة *'),
           _locationPicker(),
           const SizedBox(height: 4),
-          Text(
-            _hasLocation
-                ? 'الإحداثيات: ${_lat.toStringAsFixed(5)}، ${_lng.toStringAsFixed(5)}'
-                : 'اضغط على الخريطة لتحديد موقع محطتك بدقّة — هذا الموقع هو ما يظهر للعميل ويُحسب منه القرب.',
-            style: TextStyle(
-                color: _hasLocation ? Colors.grey : Colors.orange.shade800,
-                fontSize: 10),
+          Row(
+            children: [
+              if (_geocoding) ...[
+                const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: Text(
+                  _geocoding
+                      ? 'جارٍ جلب العنوان من الموقع...'
+                      : _hasLocation
+                          ? 'الإحداثيات: ${_lat.toStringAsFixed(5)}، ${_lng.toStringAsFixed(5)}'
+                          : 'اضغط على مكان المحطة بالخريطة — يُعبّأ العنوان تلقائياً، وهذا الموقع هو ما يظهر للعميل ويُحسب منه القرب.',
+                  style: TextStyle(
+                      color: _hasLocation || _geocoding
+                          ? AppColors.textSecondary
+                          : AppColors.warning,
+                      fontSize: 10.5),
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 14),
+          JordanPlaceFields(
+            city: _city,
+            district: _district,
+            region: _region,
+            cityError: _errors['city'],
+            districtError: _errors['district'],
+            regionError: _errors['region'],
+            onChanged: (c, d, r) => setState(() {
+              _city = c;
+              _district = d;
+              _region = r;
+              _errors.clear();
+            }),
+          ),
+          const SizedBox(height: 12),
+          _label('العنوان التفصيلي'),
+          _field(_address,
+              hint: 'الشارع، رقم المبنى، علامة مميزة (مثال: شارع الجامعة، بجانب المسجد)',
+              lines: 2),
           const SizedBox(height: 12),
           _label('رقم الهاتف *'),
           _field(_phone, hint: '07XXXXXXXX', number: true),
@@ -184,7 +227,7 @@ class _StationInfoFormScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _label('أقل طلب (جالون)'),
+                    _label('أقل طلب (عدد القطع)'),
                     _field(_minOrder, hint: '0', number: true),
                   ],
                 ),
@@ -245,13 +288,12 @@ class _StationInfoFormScreenState
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(color: AppColors.border),
             ),
             child: Row(
               children: [
                 Switch(
                     value: _isOpen,
-                    activeColor: AppColors.primary,
                     onChanged: (v) => setState(() => _isOpen = v)),
                 const Spacer(),
                 Text(_isOpen ? 'المحطة مفتوحة الآن' : 'المحطة مغلقة',
@@ -329,11 +371,11 @@ class _StationInfoFormScreenState
             const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade300),
+          borderSide: BorderSide(color: AppColors.border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade300),
+          borderSide: BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -357,18 +399,10 @@ class _StationInfoFormScreenState
               options: MapOptions(
                 initialCenter: center,
                 initialZoom: 14,
-                onTap: (_, point) => setState(() {
-                  _lat = point.latitude;
-                  _lng = point.longitude;
-                }),
+                onTap: (_, point) => _setLocation(point),
               ),
               children: [
-                TileLayer(
-                  urlTemplate:
-                      'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                  retinaMode: RetinaMode.isHighDensity(context),
-                  userAgentPackageName: 'com.maak.maak',
-                ),
+                const AppTileLayer(),
                 if (_hasLocation)
                   MarkerLayer(
                     markers: [
@@ -382,6 +416,7 @@ class _StationInfoFormScreenState
                       ),
                     ],
                   ),
+                const AppMapAttribution(),
               ],
             ),
             Positioned(
@@ -414,14 +449,44 @@ class _StationInfoFormScreenState
     setState(() => _locatingMe = false);
     switch (result) {
       case LocationGranted(:final latitude, :final longitude):
-        setState(() {
-          _lat = latitude;
-          _lng = longitude;
-        });
         _mapController.move(LatLng(latitude, longitude), 15);
+        await _setLocation(LatLng(latitude, longitude));
       case LocationDenied(:final message):
         _snack(message);
     }
+  }
+
+  /// يضع دبوس المحطة ثم يجلب العنوان من الموقع ويعبّئ ما يطابق القوائم
+  /// (نفس سلوك عنوان العميل)، دون أن يمسح ما كتبه صاحب المحطة.
+  Future<void> _setLocation(LatLng point) async {
+    setState(() {
+      _lat = point.latitude;
+      _lng = point.longitude;
+      _geocoding = true;
+    });
+    final result = await ref
+        .read(geocodingServiceProvider)
+        .reverse(point.latitude, point.longitude);
+    if (!mounted) return;
+    setState(() {
+      _geocoding = false;
+      if (result == null) return;
+      final gov = result.governorate;
+      if (gov != null && jordanPlaces.containsKey(gov)) {
+        _city = gov;
+        final districts = jordanPlaces[gov]!;
+        _district =
+            districts.containsKey(result.district) ? result.district : null;
+        final regions = _district == null ? null : districts[_district];
+        _region = regions != null && regions.contains(result.region)
+            ? result.region
+            : null;
+        _errors.clear();
+      }
+      if (_address.text.trim().isEmpty) {
+        _address.text = joinPlaceParts([result.street, result.landmark]);
+      }
+    });
   }
 
   Widget _timeField(String label, String value, ValueChanged<String> onPick) {
@@ -447,7 +512,7 @@ class _StationInfoFormScreenState
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(color: AppColors.border),
             ),
             child: Row(
               children: [
@@ -456,7 +521,7 @@ class _StationInfoFormScreenState
                 const Spacer(),
                 Text(value.isEmpty ? 'اختر الوقت' : value,
                     style: TextStyle(
-                        color: value.isEmpty ? Colors.grey : AppColors.navy,
+                        color: value.isEmpty ? AppColors.textSecondary : AppColors.navy,
                         fontWeight: FontWeight.bold)),
               ],
             ),
@@ -477,9 +542,15 @@ class _StationInfoFormScreenState
 
   Future<void> _save() async {
     final missing = <String>[];
+    setState(() {
+      _errors['city'] = _city == null ? 'اختر المحافظة.' : null;
+      _errors['district'] = _district == null ? 'اختر اللواء.' : null;
+      _errors['region'] = _region == null ? 'اختر المنطقة.' : null;
+    });
     if (_name.text.trim().isEmpty) missing.add('اسم المحطة');
-    if (_city.text.trim().isEmpty) missing.add('المحافظة');
-    if (_region.text.trim().isEmpty) missing.add('المنطقة');
+    if (_city == null) missing.add('المحافظة');
+    if (_district == null) missing.add('اللواء');
+    if (_region == null) missing.add('المنطقة');
     if (_phone.text.trim().isEmpty) missing.add('رقم الهاتف');
     if (_opensAt.isEmpty || _closesAt.isEmpty) missing.add('ساعات العمل');
     if (!_hasLocation) missing.add('موقع المحطة على الخريطة');
@@ -497,8 +568,10 @@ class _StationInfoFormScreenState
       description: _description.text.trim(),
       imageUrl: _coverUrl,
       logoUrl: _logoUrl,
-      city: _city.text.trim(),
-      region: _region.text.trim(),
+      city: _city,
+      district: _district,
+      region: _region,
+      address: _address.text.trim(),
       latitude: _lat,
       longitude: _lng,
       phone: _phone.text.trim(),

@@ -15,18 +15,18 @@ class OnboardingPageData {
 
 const onboardingPages = <OnboardingPageData>[
   OnboardingPageData(
-    image: 'assets/images/onboarding_3.png',
+    image: 'assets/images/onboarding_3_clean.png',
     title: 'اكتشف أقرب محطة مياه',
-    description: 'شاهد المحطات المتاحة حولك وقارن الأسعار والتقييمات.',
+    description: 'شوف المحطات حولك وقارن الأسعار والتقييمات قبل ما تطلب.',
   ),
   OnboardingPageData(
-    image: 'assets/images/onboarding_2.png',
+    image: 'assets/images/onboarding_2_clean.png',
     title: 'اطلب وتابع طلبك',
-    description: 'اطلب الكمية المناسبة وتابع سيارة التوصيل لحظة بلحظة.',
+    description: 'اختر الكمية وتابع سيارة التوصيل على الخريطة لحظة بلحظة.',
   ),
   OnboardingPageData(
-    image: 'assets/images/onboarding_1.png',
-    title: 'مياه موثوقة إلى باب منزلك',
-    description: 'اختر المحطات الموثوقة وقيّم تجربتك بعد كل طلب.',
+    image: 'assets/images/onboarding_1_clean.png',
+    title: 'مياه موثوقة لباب بيتك',
+    description: 'محطات موثّقة، وتقدر تقيّم تجربتك بعد كل طلب.',
   ),
 ];

@@ -39,6 +39,18 @@ const kTicketDepartments = <String>[
   'أخرى',
 ];
 
+/// من كتب آخر رسالة في التذكرة.
+enum TicketRole {
+  customer,
+  owner,
+  support;
+
+  static TicketRole from(String? v) => TicketRole.values
+      .firstWhere((e) => e.name == v, orElse: () => TicketRole.customer);
+}
+
+DateTime? _time(Object? v) => v is Timestamp ? v.toDate() : null;
+
 @immutable
 class Ticket {
   const Ticket({
@@ -57,15 +69,25 @@ class Ticket {
     required this.status,
     required this.orderId,
     this.createdAt,
+    this.requesterType = 'customer',
+    this.lastMessage = '',
+    this.lastSenderRole = TicketRole.customer,
+    this.lastMessageAt,
+    this.customerUnread = false,
+    this.supportUnread = true,
   });
 
   final String id;
   final String number;
+
+  /// صاحب التذكرة (عميل أو صاحب محطة يراسل الدعم).
   final String customerId;
   final String customerName;
   final String customerPhone;
   final String stationId;
   final String stationName;
+
+  /// صاحب المحطة المعنيّة بالشكوى (إن وُجدت).
   final String ownerId;
   final String department;
   final String subject;
@@ -75,11 +97,29 @@ class Ticket {
   final String orderId;
   final DateTime? createdAt;
 
+  /// نوع حساب صاحب التذكرة: customer أو station_owner.
+  final String requesterType;
+
+  /// معاينة آخر رسالة ومن كتبها ومتى — لقائمة التذاكر.
+  final String lastMessage;
+  final TicketRole lastSenderRole;
+  final DateTime? lastMessageAt;
+
+  /// رد جديد لم يقرأه صاحب التذكرة / لم يقرأه الدعم.
+  final bool customerUnread;
+  final bool supportUnread;
+
+  bool get fromStationOwner => requesterType == 'station_owner';
+
+  /// آخر نشاط (لترتيب القوائم).
+  DateTime? get activityAt => lastMessageAt ?? createdAt;
+
   factory Ticket.fromMap(String id, Map<String, dynamic> m) {
-    final ts = m['createdAt'];
+    final body = m['body'] as String? ?? '';
     return Ticket(
       id: id,
-      number: m['number'] as String? ?? id.substring(0, 4).toUpperCase(),
+      number: m['number'] as String? ??
+          (id.length > 4 ? id.substring(0, 4) : id).toUpperCase(),
       customerId: m['customerId'] as String? ?? '',
       customerName: m['customerName'] as String? ?? 'عميل',
       customerPhone: m['customerPhone'] as String? ?? '',
@@ -88,11 +128,19 @@ class Ticket {
       ownerId: m['ownerId'] as String? ?? '',
       department: m['department'] as String? ?? 'أخرى',
       subject: m['subject'] as String? ?? '',
-      body: m['body'] as String? ?? '',
+      body: body,
       priority: TicketPriority.from(m['priority'] as String?),
       status: TicketStatus.from(m['status'] as String?),
       orderId: m['orderId'] as String? ?? '',
-      createdAt: ts is Timestamp ? ts.toDate() : null,
+      createdAt: _time(m['createdAt']),
+      requesterType: m['requesterType'] as String? ?? 'customer',
+      lastMessage: m['lastMessage'] as String? ?? body,
+      lastSenderRole: TicketRole.from(m['lastSenderRole'] as String?),
+      lastMessageAt: _time(m['lastMessageAt']),
+      customerUnread: m['customerUnread'] as bool? ?? false,
+      // تذاكر قديمة بلا الحقل: المفتوحة تعتبر بانتظار الدعم.
+      supportUnread: m['supportUnread'] as bool? ??
+          (TicketStatus.from(m['status'] as String?) == TicketStatus.open),
     );
   }
 
@@ -110,7 +158,13 @@ class Ticket {
         'priority': priority.name,
         'status': status.name,
         'orderId': orderId,
+        'requesterType': requesterType,
+        'lastMessage': body,
+        'lastSenderRole': TicketRole.customer.name,
+        'customerUnread': false,
+        'supportUnread': true,
         'createdAt': FieldValue.serverTimestamp(),
+        'lastMessageAt': FieldValue.serverTimestamp(),
       };
 }
 
@@ -121,21 +175,32 @@ class TicketMessage {
     required this.senderId,
     required this.senderName,
     required this.body,
+    this.role = TicketRole.customer,
     this.createdAt,
   });
 
   final String senderId;
   final String senderName;
   final String body;
+
+  /// دور الكاتب: صاحب التذكرة، صاحب المحطة، أو الدعم الفني.
+  final TicketRole role;
   final DateTime? createdAt;
 
   factory TicketMessage.fromMap(Map<String, dynamic> m) {
-    final ts = m['createdAt'];
+    final name = m['senderName'] as String? ?? '';
+    final rawRole = m['role'] as String?;
     return TicketMessage(
       senderId: m['senderId'] as String? ?? '',
-      senderName: m['senderName'] as String? ?? '',
+      senderName: name,
       body: m['body'] as String? ?? '',
-      createdAt: ts is Timestamp ? ts.toDate() : null,
+      // رسائل قديمة بلا دور: ردود الدعم كانت باسم «الدعم الفني».
+      role: rawRole != null
+          ? TicketRole.from(rawRole)
+          : (name == kSupportSenderName
+              ? TicketRole.support
+              : TicketRole.customer),
+      createdAt: _time(m['createdAt']),
     );
   }
 
@@ -143,6 +208,10 @@ class TicketMessage {
         'senderId': senderId,
         'senderName': senderName,
         'body': body,
+        'role': role.name,
         'createdAt': FieldValue.serverTimestamp(),
       };
 }
+
+/// الاسم الظاهر لردود فريق الدعم (السوبر أدمن).
+const kSupportSenderName = 'الدعم الفني';

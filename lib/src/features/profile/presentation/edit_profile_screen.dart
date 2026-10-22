@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/app_errors.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../application/profile_providers.dart';
+import '../domain/jordan_place_match.dart';
 import '../domain/user_profile.dart';
+import 'widgets/jordan_place_fields.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key, required this.profile});
@@ -21,8 +24,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _phoneController;
   late final TextEditingController _emailController;
-  late final TextEditingController _cityController;
-  late final TextEditingController _regionController;
+  // المكان من نفس قوائم التسجيل (المحافظة ← اللواء ← المنطقة).
+  String? _city;
+  String? _district;
+  String? _region;
 
   bool _isLoading = false;
 
@@ -32,8 +37,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _nameController = TextEditingController(text: widget.profile.fullName);
     _phoneController = TextEditingController(text: widget.profile.phone);
     _emailController = TextEditingController(text: widget.profile.email);
-    _cityController = TextEditingController(text: widget.profile.city);
-    _regionController = TextEditingController(text: widget.profile.region);
+    final place = resolveJordanPlace(widget.profile.city,
+        widget.profile.district, widget.profile.region);
+    _city = place.city;
+    _district = place.district;
+    _region = place.region;
   }
 
   @override
@@ -41,12 +49,15 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _nameController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
-    _cityController.dispose();
-    _regionController.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
+    if (_city == null || _district == null || _region == null) {
+      showAppSnack(context, 'اختر المحافظة واللواء والمنطقة.',
+          type: SnackType.error);
+      return;
+    }
     setState(() => _isLoading = true);
 
     final updatedProfile = UserProfile(
@@ -55,9 +66,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       email: _emailController.text.trim(),
       phone: _phoneController.text.trim(),
       accountType: widget.profile.accountType,
-      city: _cityController.text.trim(),
-      district: widget.profile.district,
-      region: _regionController.text.trim(),
+      city: _city!,
+      district: _district!,
+      region: _region!,
       // موقع التوصيل يُدار من دفتر العناوين؛ نمرّر القيمة الحالية كما هي.
       latitude: widget.profile.latitude,
       longitude: widget.profile.longitude,
@@ -72,7 +83,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       }
     } catch (e) {
       if (mounted) {
-        showAppSnack(context, 'حدث خطأ: $e', type: SnackType.error);
+        showAppSnack(context, 'تعذّر حفظ البيانات. ${friendlyError(e)}',
+            type: SnackType.error);
       }
     } finally {
       if (mounted) {
@@ -87,8 +99,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('تعديل البيانات', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        elevation: 0,
       ),
       body: SingleChildScrollView(
         padding: EdgeInsets.all(context.scale(16)),
@@ -114,16 +124,15 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               keyboardType: TextInputType.emailAddress,
             ),
             SizedBox(height: context.scale(16)),
-            _buildTextField(
-              controller: _cityController,
-              label: 'المحافظة',
-              icon: Icons.location_city_outlined,
-            ),
-            SizedBox(height: context.scale(16)),
-            _buildTextField(
-              controller: _regionController,
-              label: 'المنطقة',
-              icon: Icons.place_outlined,
+            JordanPlaceFields(
+              city: _city,
+              district: _district,
+              region: _region,
+              onChanged: (c, d, r) => setState(() {
+                _city = c;
+                _district = d;
+                _region = r;
+              }),
             ),
             SizedBox(height: context.scale(16)),
             // موقع التوصيل صار يُدار من دفتر العناوين فقط (مصدر واحد).
@@ -141,7 +150,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 subtitle: const Text(
                     'أضف أو عدّل مواقع التوصيل من دفتر العناوين',
                     style: TextStyle(fontSize: 12)),
-                trailing: const Icon(Icons.chevron_left, color: Colors.grey),
+                trailing: const Icon(Icons.chevron_left, color: AppColors.textTertiary),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const AddressListScreen()),
                 ),

@@ -53,6 +53,21 @@ class PushService {
     }
   }
 
+  /// توكن جهاز المشرف في adminTokens/{uid} (ليس في users حتى لا يظهر
+  /// المشرف كمستخدم)، لتصله رسائل الدعم الجديدة عبر دالة الخادم.
+  Future<void> saveTokenForAdmin(String uid) async {
+    try {
+      final token = await _messaging.getToken();
+      if (token == null) return;
+      await FirebaseFirestore.instance.collection('adminTokens').doc(uid).set(
+        {'fcmTokens': FieldValue.arrayUnion([token])},
+        SetOptions(merge: true),
+      );
+    } catch (error) {
+      debugPrint('تعذّر حفظ توكن المشرف: $error');
+    }
+  }
+
   Future<void> _store(String uid, String token) {
     return FirebaseFirestore.instance.collection('users').doc(uid).set(
       {

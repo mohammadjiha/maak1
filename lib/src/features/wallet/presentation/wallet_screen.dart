@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/ds.dart';
+import '../../../core/ui/skeletons.dart';
+import '../../subscriptions/presentation/owner_finance_screen.dart';
+import '../../subscriptions/presentation/subscription_screen.dart';
 import '../../alerts/presentation/alerts_bell_button.dart';
 import '../application/wallet_providers.dart';
 import '../domain/wallet_account.dart';
@@ -28,11 +35,8 @@ String _date(DateTime? d) {
   return '${d.year}/${two(d.month)}/${two(d.day)}';
 }
 
-/// عرض رسالة موحّدة للأزرار المعطّلة مؤقتاً (وضع القراءة فقط).
-void _comingSoon(BuildContext context) {
-  showAppSnack(context, 'ستتوفر هذه الخدمة قريباً');
-}
-
+/// محفظة صاحب المحطة: الرصيد، الإيداع والسحب والسجل، الباقة، والمستحقات.
+/// كل زر هنا يعمل فعلاً — لا أزرار «قريباً».
 class WalletScreen extends ConsumerWidget {
   const WalletScreen({super.key});
 
@@ -41,45 +45,44 @@ class WalletScreen extends ConsumerWidget {
     final walletAsync = ref.watch(currentWalletProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('المحفظة والاشتراكات',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        centerTitle: true,
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: const AlertsBellButton(),
-        actions: [
-          IconButton(
-            tooltip: 'خيارات',
-            icon: const Icon(Icons.menu, color: AppColors.navy),
-            onPressed: () =>
-                showAppSnack(context, 'خيارات إضافية قريباً'),
-          ),
-        ],
+        title: const Text('المحفظة'),
+        actions: const [AlertsBellButton(), SizedBox(width: 8)],
       ),
       body: walletAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => _WalletError(
+        loading: () => const SkeletonList(count: 3),
+        error: (error, _) => AppErrorView(
+          error: error,
+          title: 'تعذّر تحميل المحفظة',
           onRetry: () => ref.invalidate(currentWalletProvider),
         ),
         data: (wallet) {
           if (wallet == null) return const _WalletEmpty();
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
+          return RefreshIndicator(
+            onRefresh: () async => ref.invalidate(currentWalletProvider),
+            child: ListView(
+              padding:
+                  EdgeInsets.fromLTRB(16, 4, 16, listBottomPadding(context, 28)),
               children: [
                 _BalanceCard(wallet: wallet),
-                const SizedBox(height: 16),
-                const _OperationsGrid(),
-                const SizedBox(height: 16),
-                if (wallet.subscription != null)
+                const _PendingRequestsBanner(),
+                const SizedBox(height: 14),
+                const _OperationsRow(),
+                if (wallet.subscription != null) ...[
+                  const SectionHeader(title: 'الباقة'),
                   _SubscriptionCard(subscription: wallet.subscription!),
-                if (wallet.subscription != null) const SizedBox(height: 16),
+                ],
+                SectionHeader(
+                  title: 'العمولات والمستحقات',
+                  actionLabel: 'التفاصيل',
+                  onAction: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => const OwnerFinanceScreen())),
+                ),
                 _DuesCard(dues: wallet.dues),
-                const SizedBox(height: 16),
-                _PaymentMethodsCard(methods: wallet.paymentMethods),
-                const SizedBox(height: 32),
+                if (wallet.paymentMethods.isNotEmpty) ...[
+                  const SectionHeader(title: 'وسائل الدفع المحفوظة'),
+                  _PaymentMethodsCard(methods: wallet.paymentMethods),
+                ],
               ],
             ),
           );
@@ -89,30 +92,37 @@ class WalletScreen extends ConsumerWidget {
   }
 }
 
-class _WalletError extends StatelessWidget {
-  const _WalletError({required this.onRetry});
-  final VoidCallback onRetry;
+/// يوضّح للمستخدم أن طلبات الإيداع/السحب بانتظار مراجعة الإدارة.
+class _PendingRequestsBanner extends ConsumerWidget {
+  const _PendingRequestsBanner();
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.cloud_off, size: 56, color: Colors.grey),
-            const SizedBox(height: 16),
-            const Text('تعذّر تحميل المحفظة',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            const Text('تحقّق من اتصالك بالإنترنت ثم أعد المحاولة.',
-                style: TextStyle(color: Colors.grey)),
-            const SizedBox(height: 20),
-            ElevatedButton(
-                onPressed: onRetry, child: const Text('إعادة المحاولة')),
-          ],
-        ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pending =
+        ref.watch(pendingWalletRequestsProvider).value ?? const [];
+    if (pending.isEmpty) return const SizedBox.shrink();
+    final total = pending.fold<double>(0, (s, r) => s + r.amount);
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.warningSoft,
+        borderRadius: AppRadius.control,
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.hourglass_top_rounded,
+              color: AppColors.warning, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '${pending.length} طلب بانتظار مراجعة الإدارة '
+              '(${_money(total)} $kCurrencySymbol)',
+              style: const TextStyle(
+                  fontSize: 13, height: 1.5, color: AppColors.warningInk),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -128,52 +138,20 @@ class _WalletEmpty extends ConsumerWidget {
     Future<void> activate() async {
       final ok = await ref.read(createWalletProvider.notifier).create();
       if (!context.mounted) return;
-      showAppSnack(context, ok ? 'تم تفعيل محفظتك' : 'تعذّر التفعيل، حاول مجدداً', type: SnackType.success);
+      showAppSnack(
+        context,
+        ok ? 'تم تفعيل محفظتك' : 'تعذّر التفعيل، حاول مجدداً',
+        type: ok ? SnackType.success : SnackType.error,
+      );
     }
 
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.account_balance_wallet_outlined,
-                size: 56, color: Colors.grey),
-            const SizedBox(height: 16),
-            const Text('لا توجد محفظة بعد',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            const Text('فعّل محفظتك لتبدأ بإدارة رصيدك ومدفوعاتك.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey)),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton.icon(
-                onPressed: busy ? null : activate,
-                icon: busy
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white))
-                    : const Icon(Icons.account_balance_wallet,
-                        color: Colors.white),
-                label: Text(busy ? 'جارٍ التفعيل...' : 'تفعيل محفظتي',
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navy,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return EmptyState(
+      icon: Icons.account_balance_wallet_outlined,
+      title: 'لا توجد محفظة بعد',
+      message: 'فعّل محفظتك لتبدأ بإدارة رصيدك ومدفوعاتك.',
+      actionLabel: busy ? 'جارٍ التفعيل...' : 'تفعيل محفظتي',
+      actionIcon: Icons.account_balance_wallet_rounded,
+      onAction: busy ? null : activate,
     );
   }
 }
@@ -187,80 +165,97 @@ class _BalanceCard extends StatelessWidget {
     final last = wallet.lastTransactionAmount;
     final lastText = '${last >= 0 ? '+' : ''}${_money(last)}';
     return Container(
-      width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.navy, AppColors.navy.withValues(alpha: 0.85)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+        gradient: const LinearGradient(
+          colors: [AppColors.navy, AppColors.primaryDark],
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.card,
+        boxShadow: AppShadows.primaryGlow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.copy, color: Colors.white70, size: 14),
-                    const SizedBox(width: 6),
-                    Text(
-                      'ID: ${wallet.publicId}',
-                      style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  const Text('الرصيد المتاح',
-                      style: TextStyle(color: Colors.white70, fontSize: 12)),
-                  const SizedBox(height: 4),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
+              const Text('الرصيد المتاح',
+                  style: TextStyle(color: Colors.white70, fontSize: 13)),
+              const Spacer(),
+              // رقم المحفظة قابل للنسخ (للتحويلات وطلبات الدعم).
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: wallet.publicId));
+                  showAppSnack(context, 'نُسخ رقم المحفظة',
+                      type: SnackType.success);
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(_money(wallet.balance),
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold)),
-                      const SizedBox(width: 4),
-                      const Text(kCurrencySymbol,
-                          style:
-                              TextStyle(color: Colors.white, fontSize: 12)),
+                      Text(
+                        wallet.publicId,
+                        textDirection: TextDirection.ltr,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.copy_rounded,
+                          color: Colors.white70, size: 14),
                     ],
                   ),
-                ],
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 8),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
-              _MiniStat(label: 'رصيد معلق', value: _money(wallet.pendingBalance)),
-              Container(
-                  width: 1,
-                  height: 30,
-                  color: Colors.white.withValues(alpha: 0.2)),
-              _MiniStat(label: 'آخر عملية', value: lastText, alignEnd: true),
+              Text(_money(wallet.balance),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 32,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700)),
+              const SizedBox(width: 6),
+              const Text(kCurrencySymbol,
+                  style: TextStyle(color: Colors.white70, fontSize: 14)),
             ],
+          ),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _MiniStat(
+                      label: 'رصيد معلّق',
+                      value: _money(wallet.pendingBalance)),
+                ),
+                Container(
+                    width: 1,
+                    height: 30,
+                    color: Colors.white.withValues(alpha: 0.2)),
+                const SizedBox(width: 14),
+                Expanded(child: _MiniStat(label: 'آخر عملية', value: lastText)),
+              ],
+            ),
           ),
         ],
       ),
@@ -269,72 +264,59 @@ class _BalanceCard extends StatelessWidget {
 }
 
 class _MiniStat extends StatelessWidget {
-  const _MiniStat(
-      {required this.label, required this.value, this.alignEnd = false});
+  const _MiniStat({required this.label, required this.value});
   final String label;
   final String value;
-  final bool alignEnd;
 
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment:
-          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label,
             style: const TextStyle(color: Colors.white70, fontSize: 12)),
-        const SizedBox(height: 4),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(value,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold)),
-            const SizedBox(width: 2),
-            const Text(kCurrencySymbol,
-                style: TextStyle(color: Colors.white, fontSize: 10)),
-          ],
-        ),
+        const SizedBox(height: 2),
+        Text('$value $kCurrencySymbol',
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w700)),
       ],
     );
   }
 }
 
-class _OperationsGrid extends StatelessWidget {
-  const _OperationsGrid();
+/// ثلاث عمليات فعلية: إيداع، سحب، السجل.
+class _OperationsRow extends StatelessWidget {
+  const _OperationsRow();
 
   @override
   Widget build(BuildContext context) {
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 2.2,
+    return Row(
       children: [
-        _OperationCard(
-            title: 'إضافة رصيد',
-            icon: Icons.add_card,
-            onTap: () => showWalletAmountSheet(context, deposit: true)),
-        _OperationCard(
-            title: 'سحب',
-            icon: Icons.account_balance_outlined,
-            onTap: () => showWalletAmountSheet(context, deposit: false)),
-        _OperationCard(
-            title: 'تحويل',
-            icon: Icons.swap_horiz,
-            onTap: () => _comingSoon(context)),
-        _OperationCard(
-            title: 'سجل العمليات',
-            icon: Icons.history,
-            onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                      builder: (_) => const WalletTransactionsScreen()),
-                )),
+        Expanded(
+          child: _OperationCard(
+              title: 'إضافة رصيد',
+              icon: Icons.add_card_rounded,
+              onTap: () => showWalletAmountSheet(context, deposit: true)),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _OperationCard(
+              title: 'سحب',
+              icon: Icons.account_balance_outlined,
+              onTap: () => showWalletAmountSheet(context, deposit: false)),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _OperationCard(
+              title: 'السجل',
+              icon: Icons.history_rounded,
+              onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => const WalletTransactionsScreen()),
+                  )),
+        ),
       ],
     );
   }
@@ -349,34 +331,27 @@ class _OperationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return AppCard(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.grey.shade200),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: AppColors.primaryDark, size: 20),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+      child: Column(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppColors.water50,
+              borderRadius: BorderRadius.circular(13),
             ),
-            const SizedBox(height: 6),
-            Text(title,
-                style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.navy)),
-          ],
-        ),
+            child: Icon(icon, color: AppColors.primary, size: 22),
+          ),
+          const SizedBox(height: 8),
+          Text(title,
+              style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary)),
+        ],
       ),
     );
   }
@@ -389,136 +364,74 @@ class _SubscriptionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final days = subscription.daysRemaining;
-    return Container(
+    final soon = days <= 7;
+    return AppCard(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(20),
+                  gradient: AppGradients.hero,
+                  borderRadius: BorderRadius.circular(13),
                 ),
-                child: Row(
+                child: const Icon(Icons.workspace_premium_rounded,
+                    color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.info_outline,
-                        color: Colors.red.shade400, size: 14),
-                    const SizedBox(width: 4),
-                    Text('$days أيام متبقية',
+                    const Text('باقتك الحالية',
                         style: TextStyle(
-                            color: Colors.red.shade400,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold)),
+                            color: AppColors.textSecondary, fontSize: 12)),
+                    Text(subscription.planName,
+                        style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
-              Row(
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text('الاشتراك الحالي',
-                          style:
-                              TextStyle(color: Colors.grey, fontSize: 10)),
-                      Text(subscription.planName,
-                          style: const TextStyle(
-                              color: AppColors.navy,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: AppColors.navy,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child:
-                        const Icon(Icons.star, color: Colors.amber, size: 18),
-                  ),
-                ],
+              StatusBadge(
+                label: subscription.isActive
+                    ? '$days يوم متبقٍّ'
+                    : 'منتهية',
+                tone: !subscription.isActive
+                    ? BadgeTone.danger
+                    : soon
+                        ? BadgeTone.warning
+                        : BadgeTone.success,
+                icon: Icons.schedule_rounded,
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          _SubscriptionDetailRow(
+          const SizedBox(height: 14),
+          _DetailRow(
               label: 'السعر الشهري',
-              value: '${_money(subscription.monthlyPrice)} $kCurrencySymbol / شهر'),
+              value: '${_money(subscription.monthlyPrice)} $kCurrencySymbol'),
           const SizedBox(height: 8),
-          _SubscriptionDetailRow(
+          _DetailRow(
               label: 'تاريخ الانتهاء', value: _date(subscription.expiresAt)),
           const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Switch(
-                  value: subscription.autoRenew,
-                  onChanged: (_) => _comingSoon(context),
-                  activeColor: AppColors.primaryDark,
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    const Text('التجديد التلقائي',
-                        style: TextStyle(color: Colors.grey, fontSize: 11)),
-                    Text(subscription.autoRenew ? 'مفعل' : 'متوقف',
-                        style: const TextStyle(
-                            color: AppColors.navy,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold)),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            height: 45,
-            child: ElevatedButton(
-              onPressed: () => _comingSoon(context),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-                elevation: 0,
-              ),
-              child: const Text('تجديد الاشتراك',
-                  style: TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold)),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            height: 45,
-            child: OutlinedButton(
-              onPressed: () => _comingSoon(context),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.primaryDark),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-              ),
-              child: const Text('تغيير الباقة',
-                  style: TextStyle(
-                      color: AppColors.primaryDark,
-                      fontWeight: FontWeight.bold)),
+          _DetailRow(
+              label: 'التجديد التلقائي',
+              value: subscription.autoRenew ? 'مفعّل' : 'متوقف'),
+          const SizedBox(height: 14),
+          ElevatedButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const SubscriptionScreen())),
+            icon: const Icon(Icons.autorenew_rounded, size: 19),
+            label: Text(soon || !subscription.isActive
+                ? 'تجديد أو تغيير الباقة'
+                : 'إدارة الباقة'),
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
             ),
           ),
         ],
@@ -527,29 +440,30 @@ class _SubscriptionCard extends StatelessWidget {
   }
 }
 
-class _SubscriptionDetailRow extends StatelessWidget {
-  const _SubscriptionDetailRow({required this.label, required this.value});
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({required this.label, required this.value});
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
         color: AppColors.background,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
+          Text(label,
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 13)),
+          const Spacer(),
           Text(value,
               style: const TextStyle(
-                  color: AppColors.navy,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold)),
-          Text(label,
-              style: const TextStyle(color: Colors.grey, fontSize: 11)),
+                  color: AppColors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -562,97 +476,80 @@ class _DuesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final hasDebt = dues.currentDebt > 0;
+    final danger = dues.progress >= 0.8;
+    return AppCard(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('العمولات والمستحقات',
-              style: TextStyle(
-                  color: AppColors.navy,
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold)),
-          const SizedBox(height: 16),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('موعد التسوية القادم',
-                      style: TextStyle(color: Colors.grey, fontSize: 10)),
-                  Text(_date(dues.nextSettlementAt),
-                      style: const TextStyle(
-                          color: AppColors.navy,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold)),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('المديونية الحالية',
+                        style: TextStyle(
+                            color: AppColors.textSecondary, fontSize: 12.5)),
+                    const SizedBox(height: 2),
+                    Text('${_money(dues.currentDebt)} $kCurrencySymbol',
+                        style: TextStyle(
+                            color: hasDebt
+                                ? AppColors.dangerInk
+                                : AppColors.successInk,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700)),
+                  ],
+                ),
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  const Text('المديونية الحالية',
-                      style: TextStyle(color: Colors.grey, fontSize: 10)),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(_money(dues.currentDebt),
-                          style: TextStyle(
-                              color: Colors.red.shade400,
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold)),
-                      const SizedBox(width: 4),
-                      Text(kCurrencySymbol,
-                          style: TextStyle(
-                              color: Colors.red.shade400, fontSize: 10)),
-                    ],
-                  ),
+                  const Text('التسوية القادمة',
+                      style: TextStyle(
+                          color: AppColors.textSecondary, fontSize: 12.5)),
+                  const SizedBox(height: 2),
+                  Text(_date(dues.nextSettlementAt),
+                      textDirection: TextDirection.ltr,
+                      style: const TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600)),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: dues.progress,
-              backgroundColor: Colors.blue.shade50,
-              valueColor:
-                  const AlwaysStoppedAnimation<Color>(AppColors.primaryDark),
-              minHeight: 6,
+              backgroundColor: AppColors.water50,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                  danger ? AppColors.danger : AppColors.primary),
+              minHeight: 8,
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            'بلغت ${_money(dues.currentDebt)} من أصل ${_money(dues.suspensionLimit)} $kCurrencySymbol (حد التوقف المؤقت)',
-            style: const TextStyle(color: Colors.grey, fontSize: 10),
-            textAlign: TextAlign.right,
+            'بلغت ${_money(dues.currentDebt)} من أصل ${_money(dues.suspensionLimit)} $kCurrencySymbol — عند بلوغ الحد تتوقف المحطة مؤقتاً عن استقبال الطلبات.',
+            style: const TextStyle(
+                color: AppColors.textSecondary, fontSize: 12, height: 1.5),
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            height: 45,
-            child: ElevatedButton.icon(
-              onPressed: () => _comingSoon(context),
-              icon: const Icon(Icons.payments_outlined,
-                  color: Colors.white, size: 18),
-              label: const Text('تسديد المستحقات',
-                  style: TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold)),
+          if (hasDebt) ...[
+            const SizedBox(height: 14),
+            // التسديد يتم بشحن الرصيد؛ تُخصم المستحقات منه.
+            ElevatedButton.icon(
+              onPressed: () => showWalletAmountSheet(context, deposit: true),
+              icon: const Icon(Icons.payments_outlined, size: 19),
+              label: const Text('شحن الرصيد لتسديد المستحقات'),
               style: ElevatedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
                 backgroundColor: AppColors.navy,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-                elevation: 0,
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -665,46 +562,14 @@ class _PaymentMethodsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.all(12),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          const Text('وسائل الدفع المحفوظة',
-              style: TextStyle(
-                  color: AppColors.navy,
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold)),
-          const SizedBox(height: 12),
-          if (methods.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('لا توجد وسائل دفع محفوظة',
-                  style: TextStyle(color: Colors.grey, fontSize: 12)),
-            )
-          else
-            for (final method in methods) ...[
-              _PaymentMethodRow(method: method),
-              const SizedBox(height: 8),
-            ],
-          const SizedBox(height: 8),
-          Center(
-            child: TextButton.icon(
-              onPressed: () => _comingSoon(context),
-              icon: const Icon(Icons.add,
-                  color: AppColors.primaryDark, size: 16),
-              label: const Text('إضافة وسيلة دفع جديدة',
-                  style: TextStyle(
-                      color: AppColors.primaryDark,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold)),
-            ),
-          ),
+          for (var i = 0; i < methods.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            _PaymentMethodRow(method: methods[i]),
+          ],
         ],
       ),
     );
@@ -719,60 +584,37 @@ class _PaymentMethodRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDefault = method.isDefault;
     final icon = method.kind == PaymentMethodKind.bank
-        ? Icons.account_balance
-        : Icons.credit_card;
+        ? Icons.account_balance_rounded
+        : Icons.credit_card_rounded;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: isDefault
-            ? AppColors.primary.withValues(alpha: 0.05)
-            : AppColors.background,
-        borderRadius: BorderRadius.circular(8),
-        border: isDefault
-            ? Border.all(color: AppColors.primary.withValues(alpha: 0.2))
-            : null,
+        color: isDefault ? AppColors.water50 : AppColors.background,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Icon(
-            isDefault ? Icons.check_circle : Icons.circle_outlined,
-            color: isDefault ? AppColors.primaryDark : Colors.grey.shade400,
-            size: 20,
-          ),
-          const Spacer(),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(method.title,
-                  style: TextStyle(
-                      color: isDefault ? AppColors.navy : Colors.grey,
-                      fontSize: 12,
-                      fontWeight:
-                          isDefault ? FontWeight.bold : FontWeight.normal)),
-              Text(method.subtitle,
-                  style: TextStyle(
-                      color: isDefault
-                          ? Colors.grey.shade600
-                          : Colors.grey.shade500,
-                      fontSize: 10)),
-            ],
-          ),
+          Icon(icon,
+              size: 22,
+              color: isDefault ? AppColors.primary : AppColors.textSecondary),
           const SizedBox(width: 12),
-          Container(
-            width: 32,
-            height: 24,
-            decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: Colors.grey.shade300)),
-            child: Center(
-                child: Icon(icon,
-                    size: 14,
-                    color:
-                        isDefault ? AppColors.primary : Colors.grey)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(method.title,
+                    style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600)),
+                Text(method.subtitle,
+                    style: const TextStyle(
+                        color: AppColors.textSecondary, fontSize: 12)),
+              ],
+            ),
           ),
+          if (isDefault) const StatusBadge(label: 'الافتراضية'),
         ],
       ),
     );

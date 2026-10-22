@@ -17,6 +17,8 @@ class UserProfile {
     this.longitude,
     this.stationId,
     this.photoUrl = '',
+    this.blocked = false,
+    this.disabled = false,
   });
 
   final String uid;
@@ -40,6 +42,13 @@ class UserProfile {
 
   /// صورة الملف الشخصي التي يظهر بها المستخدم للجميع.
   final String photoUrl;
+
+  /// يضبطهما المشرف فقط (لا يكتبهما التطبيق في toMap، والقواعد تمنع
+  /// المستخدم من تغييرهما). الحساب المحظور/المعطّل لا يدخل التطبيق.
+  final bool blocked;
+  final bool disabled;
+
+  bool get isSuspended => blocked || disabled;
 
   Map<String, dynamic> toMap() => {
         'fullName': fullName,
@@ -73,6 +82,8 @@ class UserProfile {
       longitude: (location?['lng'] as num?)?.toDouble(),
       stationId: map['stationId'] as String?,
       photoUrl: map['photoUrl'] as String? ?? '',
+      blocked: map['blocked'] as bool? ?? false,
+      disabled: map['disabled'] as bool? ?? false,
     );
   }
 }

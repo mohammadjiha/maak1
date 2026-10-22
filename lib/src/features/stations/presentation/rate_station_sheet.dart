@@ -5,28 +5,29 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../application/review_providers.dart';
 
-/// يفتح نافذة تقييم المحطة.
+/// يفتح نافذة تقييم المحطة. [orderId] يربط التقييم بطلب بعينه (من بطاقة
+/// الطلب)؛ بدونه يُربط بأحدث طلب موصَّل لم يُقيَّم.
 Future<void> showRateStationSheet(
   BuildContext context, {
   required String stationId,
   required String stationName,
+  String? orderId,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) =>
-        _RateStationSheet(stationId: stationId, stationName: stationName),
+    showDragHandle: true,
+    builder: (_) => _RateStationSheet(
+        stationId: stationId, stationName: stationName, orderId: orderId),
   );
 }
 
 class _RateStationSheet extends ConsumerStatefulWidget {
   const _RateStationSheet(
-      {required this.stationId, required this.stationName});
+      {required this.stationId, required this.stationName, this.orderId});
   final String stationId;
   final String stationName;
+  final String? orderId;
 
   @override
   ConsumerState<_RateStationSheet> createState() => _RateStationSheetState();
@@ -71,7 +72,7 @@ class _RateStationSheetState extends ConsumerState<_RateStationSheet> {
                   onPressed: () => setState(() => _rating = i),
                   icon: Icon(
                     i <= _rating ? Icons.star : Icons.star_border,
-                    color: Colors.amber,
+                    color: AppColors.star,
                     size: 36,
                   ),
                 ),
@@ -90,10 +91,10 @@ class _RateStationSheetState extends ConsumerState<_RateStationSheet> {
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: Colors.grey.shade300)),
+                  borderSide: BorderSide(color: AppColors.border)),
               enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: Colors.grey.shade300)),
+                  borderSide: BorderSide(color: AppColors.border)),
             ),
           ),
           const SizedBox(height: 20),
@@ -127,9 +128,24 @@ class _RateStationSheetState extends ConsumerState<_RateStationSheet> {
           stationId: widget.stationId,
           rating: _rating.toDouble(),
           comment: _comment.text,
+          orderId: widget.orderId,
         );
     if (!mounted) return;
     Navigator.of(context).pop();
-    showAppSnack(context, ok ? 'شكراً لتقييمك!' : 'تعذّر إرسال التقييم');
+    if (ok) {
+      showAppSnack(context, 'شكراً لتقييمك!', type: SnackType.success);
+      return;
+    }
+    final err = '${ref.read(submitReviewProvider).error}';
+    // رفض القاعدة لتقييم ثانٍ لنفس الطلب يصل كـ permission-denied.
+    final duplicate =
+        err.contains('مسبقاً') || err.contains('permission-denied');
+    showAppSnack(
+      context,
+      duplicate
+          ? 'قيّمت هذا الطلب مسبقاً — لكل طلب تقييم واحد.'
+          : 'تعذّر إرسال التقييم، حاول مرة أخرى.',
+      type: SnackType.error,
+    );
   }
 }

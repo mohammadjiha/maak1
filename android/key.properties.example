@@ -1,0 +1,13 @@
+# انسخ هذا الملف إلى android/key.properties واملأ القيم.
+# android/key.properties سرّي ومتجاهَل في .gitignore — لا ترفعه أبداً،
+# واحتفظ بنسخة احتياطية من ملف المفتاح وكلمات السر في مكان آمن:
+# فقدانه يعني أنك لن تستطيع تحديث التطبيق على المتجر.
+#
+# إنشاء المفتاح (مرة واحدة):
+#   keytool -genkey -v -keystore ~/ghaith-upload-keystore.jks \
+#     -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+
+storePassword=كلمة_سر_المخزن
+keyPassword=كلمة_سر_المفتاح
+keyAlias=upload
+storeFile=/home/mo/ghaith-upload-keystore.jks

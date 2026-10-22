@@ -40,9 +40,44 @@ class _OwnerAlertsListenerState extends ConsumerState<OwnerAlertsListener> {
     if (!_seeded) {
       for (final o in orders) {
         prefs.setBool('owner_seen_${uid}_${o.id}', true);
+        prefs.setString('owner_status_${uid}_${o.id}', o.status.name);
       }
       _seeded = true;
       return;
+    }
+
+    // تغيّرات يُحدثها العميل: إلغاء قبل القبول، أو تأكيد الاستلام.
+    for (final o in orders) {
+      final key = 'owner_status_${uid}_${o.id}';
+      final previous = prefs.getString(key);
+      if (previous == o.status.name) continue;
+      prefs.setString(key, o.status.name);
+      if (previous == null) continue; // أول مرة نراه: بلا إشعار.
+
+      AppAlert? alert;
+      if (o.status == OrderStatus.cancelled && o.cancelledByCustomer) {
+        alert = AppAlert(
+          id: 'ccancel_${o.id}',
+          kind: AlertKind.cancelled,
+          title: 'ألغى العميل طلبه',
+          body: 'ألغى ${o.customerName.isEmpty ? 'العميل' : o.customerName} '
+              'الطلب ${o.displayNumber}',
+          createdAt: DateTime.now(),
+          orderId: o.id,
+        );
+      } else if (o.status == OrderStatus.delivered &&
+          o.deliveredBy != 'station') {
+        alert = AppAlert(
+          id: 'cdeliv_${o.id}',
+          kind: AlertKind.delivered,
+          title: 'أكّد العميل الاستلام',
+          body: 'اكتمل الطلب ${o.displayNumber} بقيمة '
+              '${o.total.toStringAsFixed(2)} د.أ',
+          createdAt: DateTime.now(),
+          orderId: o.id,
+        );
+      }
+      if (alert != null) _notify(alert);
     }
 
     for (final o in orders.where((o) => o.status == OrderStatus.pending)) {
@@ -50,22 +85,25 @@ class _OwnerAlertsListenerState extends ConsumerState<OwnerAlertsListener> {
       if (prefs.getBool(key) ?? false) continue;
       prefs.setBool(key, true);
 
-      final alert = AppAlert(
+      _notify(AppAlert(
         id: 'new_${o.id}',
         kind: AlertKind.newOrder,
         title: 'طلب جديد',
         body: 'لديك طلب جديد بقيمة ${o.total.toStringAsFixed(2)} د.أ',
         createdAt: DateTime.now(),
         orderId: o.id,
-      );
-      ref.read(alertsProvider.notifier).add(alert);
-      if (ref.read(notificationsEnabledProvider)) {
-        ref.read(notificationsServiceProvider).show(
-              id: alert.notificationId,
-              title: alert.title,
-              body: alert.body,
-            );
-      }
+      ));
+    }
+  }
+
+  void _notify(AppAlert alert) {
+    ref.read(alertsProvider.notifier).add(alert);
+    if (ref.read(notificationsEnabledProvider)) {
+      ref.read(notificationsServiceProvider).show(
+            id: alert.notificationId,
+            title: alert.title,
+            body: alert.body,
+          );
     }
   }
 }
@@ -86,9 +124,11 @@ class _CustomerAlertsListenerState
   bool _seeded = false;
 
   static const _notable = {
+    OrderStatus.preparing,
     OrderStatus.onTheWay,
     OrderStatus.arrived,
     OrderStatus.delivered,
+    OrderStatus.cancelled,
   };
 
   @override
@@ -114,8 +154,26 @@ class _CustomerAlertsListenerState
       // في اللقطة الأولى أو لطلب لم نكن نعرفه، نبذر بلا إشعار.
       if (!_seeded || firstSeen) continue;
       if (!_notable.contains(o.status)) continue;
+      // إلغاء العميل نفسه، أو تسليم أكّده هو: لا داعي لتنبيهه بما فعله.
+      if (o.status == OrderStatus.cancelled && o.cancelledByCustomer) continue;
+      if (o.status == OrderStatus.delivered && o.deliveredBy == 'customer') {
+        continue;
+      }
 
+      final reason = (o.cancelReason ?? '').isEmpty ? '' : ' — ${o.cancelReason}';
       final (title, body, kind) = switch (o.status) {
+        OrderStatus.preparing => (
+            'قُبل طلبك',
+            'محطة ${o.stationName} قبلت طلبك وبدأت تجهيزه',
+            AlertKind.accepted,
+          ),
+        OrderStatus.cancelled => (
+            o.cancelledBySystem ? 'أُلغي طلبك تلقائياً' : 'أُلغي طلبك',
+            o.cancelledBySystem
+                ? 'لم تردّ محطة ${o.stationName} في الوقت المحدد$reason'
+                : 'ألغت محطة ${o.stationName} الطلب ${o.displayNumber}$reason',
+            AlertKind.cancelled,
+          ),
         OrderStatus.onTheWay => (
             'طلبك في الطريق',
             'مندوب ${o.stationName} في الطريق إليك',

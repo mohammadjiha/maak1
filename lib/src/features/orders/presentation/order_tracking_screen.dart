@@ -1,17 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/ui/app_dialogs.dart';
+import '../../../core/map/app_map_layers.dart';
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/ds.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 import 'chat_screen.dart';
+import 'widgets/order_ui.dart';
 
 /// تتبّع حقيقي: يقرأ موقع السائق لحظياً من وثيقة الطلب في Firestore ويعرضه
 /// على الخريطة مع مسافة ووقت وصول محسوبين، بلا أي محاكاة.
@@ -25,10 +32,63 @@ class OrderTrackingScreen extends ConsumerStatefulWidget {
       _OrderTrackingScreenState();
 }
 
-class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
+class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
+    with SingleTickerProviderStateMixin {
   final _map = MapController();
   bool _promptedForArrival = false;
   bool _fittedOnce = false;
+
+  // حركة ناعمة للمركبة بين تحديثين بدل القفز، وكاميرا تلحقها.
+  late final AnimationController _anim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..addListener(_onAnimTick);
+  LatLng? _from;
+  LatLng? _to;
+  bool _follow = true;
+  bool _mapReady = false;
+
+  // يعيد البناء دورياً ليبقى «آخر تحديث منذ…» صحيحاً.
+  Timer? _clock;
+
+  LatLng? get _shownDriver {
+    if (_from == null || _to == null) return _to;
+    final t = Curves.easeInOut.transform(_anim.value);
+    return LatLng(
+      _from!.latitude + (_to!.latitude - _from!.latitude) * t,
+      _from!.longitude + (_to!.longitude - _from!.longitude) * t,
+    );
+  }
+
+  void _onAnimTick() {
+    if (!mounted) return;
+    final p = _shownDriver;
+    if (_follow && _mapReady && p != null) {
+      _map.move(p, _map.camera.zoom);
+    }
+    setState(() {});
+  }
+
+  /// يبدأ تحريك المركبة نحو الموقع الجديد إن تغيّر فعلاً.
+  void _animateTo(LatLng target) {
+    if (_to == null) {
+      _from = target;
+      _to = target;
+      return;
+    }
+    const d = Distance();
+    if (d.as(LengthUnit.Meter, _to!, target) < 1) return;
+    _from = _shownDriver ?? _to;
+    _to = target;
+    _anim.forward(from: 0);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(
+        const Duration(seconds: 30), (_) => mounted ? setState(() {}) : null);
+  }
 
   // مسار الطرق الحقيقي من OSRM.
   List<LatLng> _route = const [];
@@ -63,8 +123,26 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
   @override
   void dispose() {
+    _clock?.cancel();
+    _anim.dispose();
     _map.dispose();
     super.dispose();
+  }
+
+  /// «آخر تحديث للموقع» بصيغة مقروءة، أو null إن لم يصل موقع بعد.
+  String? _lastUpdateText(Order live) {
+    final at = live.driverLocationAt;
+    if (at == null) return null;
+    final mins = DateTime.now().difference(at).inMinutes;
+    if (mins < 1) return 'آخر تحديث للموقع: الآن';
+    return 'آخر تحديث للموقع: منذ $mins د';
+  }
+
+  /// إشارة المندوب منقطعة إن لم يصل موقع منذ دقيقتين أثناء التوصيل.
+  bool _signalStale(Order live) {
+    final at = live.driverLocationAt;
+    if (live.status != OrderStatus.onTheWay || at == null) return false;
+    return DateTime.now().difference(at) > const Duration(minutes: 2);
   }
 
   void _fit(List<LatLng> points) {
@@ -92,6 +170,17 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     final arrived = live.status == OrderStatus.arrived;
     final delivered = live.status == OrderStatus.delivered;
     final currentStep = live.status.stepIndex;
+    final driverVisible = live.status == OrderStatus.onTheWay || arrived;
+    // في جولة مجمّعة: كم توصيلة قبل هذا العميل.
+    final stopsBefore =
+        live.status == OrderStatus.onTheWay ? live.tripStopsBefore : 0;
+
+    if (driver != _to) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _animateTo(driver);
+      });
+    }
+    final shownDriver = _shownDriver ?? driver;
 
     const distance = Distance();
     final distKm = distance.as(LengthUnit.Kilometer, driver, customer);
@@ -121,28 +210,47 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     }
     if (!arrived) _promptedForArrival = false;
 
+    final topInset = MediaQuery.paddingOf(context).top;
+    final statusLine = delivered
+        ? 'تم تسليم الطلب'
+        : arrived
+            ? 'وصل المندوب — أكّد الاستلام'
+            : live.status == OrderStatus.onTheWay
+                ? (stopsBefore > 0
+                    ? 'قبلك $stopsBefore ${stopsBefore == 1 ? 'توصيلة' : 'توصيلات'} بالجولة'
+                    : 'المندوب في الطريق إليك')
+                : live.status == OrderStatus.cancelled
+                    ? 'أُلغي الطلب'
+                    : live.status == OrderStatus.pending
+                        ? 'بانتظار قبول المحطة'
+                        : 'يجري تجهيز طلبك';
+
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('تتبع الطلب'), centerTitle: true),
       bottomNavigationBar: arrived ? _confirmBar(live) : null,
       body: Stack(
         children: [
           FlutterMap(
             mapController: _map,
-            options: MapOptions(initialCenter: driver, initialZoom: 13),
+            options: MapOptions(
+              initialCenter: driver,
+              initialZoom: 13,
+              onMapReady: () => _mapReady = true,
+              // سحب الخريطة يدوياً يوقف اللحاق بالمركبة (زر لإعادته).
+              onPositionChanged: (_, hasGesture) {
+                if (hasGesture && _follow) setState(() => _follow = false);
+              },
+            ),
             children: [
-              TileLayer(
-                urlTemplate:
-                    'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                retinaMode: RetinaMode.isHighDensity(context),
-                userAgentPackageName: 'com.maak.maak',
-              ),
-              PolylineLayer(polylines: [
-                Polyline(
-                    points: routePoints,
-                    color: AppColors.primary,
-                    strokeWidth: 5),
-              ]),
+              const AppTileLayer(),
+              // لا مسار بعد انتهاء الطلب (تسليم/إلغاء).
+              if (live.status.isOpen)
+                PolylineLayer(polylines: [
+                  Polyline(
+                      points: routePoints,
+                      color: AppColors.primary,
+                      strokeWidth: 5),
+                ]),
               MarkerLayer(markers: [
                 Marker(
                     point: station,
@@ -158,9 +266,9 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                         icon: Icons.home, color: AppColors.navy)),
                 // مركبة التوصيل تظهر فقط أثناء «في الطريق» أو عند الوصول —
                 // لا قبل الانطلاق ولا بعد التسليم.
-                if (live.status == OrderStatus.onTheWay || arrived)
+                if (driverVisible)
                   Marker(
-                      point: driver,
+                      point: shownDriver,
                       width: 48,
                       height: 48,
                       child: const _MapIcon(
@@ -168,69 +276,71 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                           color: AppColors.primary,
                           isLarge: true)),
               ]),
+              AppMapAttribution(
+                alignment: Alignment.topLeft,
+                padding: EdgeInsets.only(top: topInset + 112, left: 8),
+              ),
             ],
           ),
 
-          // شارة الحالة أعلى الخريطة.
+          // رأس عائم: رجوع + بطاقة الحالة ورقم الطلب.
           Positioned(
-            top: 16,
+            top: topInset + 10,
             left: 16,
             right: 16,
-            child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: const [
-                  BoxShadow(color: Colors.black12, blurRadius: 10),
-                ],
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
+            child: Row(
+              children: [
+                AppIconButton(
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: 'رجوع',
+                  size: 46,
+                  onTap: () => Navigator.of(context).maybePop(),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 6),
+                        horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
+                      color: AppColors.surface,
                       borderRadius: BorderRadius.circular(16),
+                      boxShadow: AppShadows.md,
                     ),
-                    child: Text(
-                      delivered
-                          ? 'تم التسليم'
-                          : arrived
-                              ? 'تم الوصول'
-                              : live.status.label,
-                      style: const TextStyle(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                statusLine,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                '${live.displayNumber} · ${live.stationName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OrderStatusBadge(status: live.status),
+                      ],
                     ),
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(live.displayNumber,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary)),
-                      const SizedBox(height: 4),
-                      Text(
-                        delivered
-                            ? 'تم تسليم الطلب'
-                            : arrived
-                                ? 'وصل المندوب — أكّد الاستلام'
-                                : live.status == OrderStatus.onTheWay
-                                    ? 'يبعد ${showDistKm.toStringAsFixed(1)} كم • ~$showEtaMin دقيقة'
-                                    : 'يجري تجهيز طلبك',
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
 
@@ -240,50 +350,55 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
             maxChildSize: 0.7,
             builder: (context, scrollController) {
               return Container(
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                  boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 10)],
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: AppRadius.sheet,
+                  boxShadow: AppShadows.lg,
                 ),
                 child: ListView(
                   controller: scrollController,
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
                   children: [
                     Center(
                       child: Container(
                         width: 40,
                         height: 4,
-                        margin: const EdgeInsets.only(bottom: 20),
+                        margin: const EdgeInsets.only(bottom: 16),
                         decoration: BoxDecoration(
-                            color: Colors.grey.shade300,
+                            color: AppColors.dotInactive,
                             borderRadius: BorderRadius.circular(2)),
                       ),
                     ),
-                    const Text('حالة الطلب',
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary)),
-                    const SizedBox(height: 16),
-                    _TrackingStepper(currentStep: currentStep),
-                    const SizedBox(height: 24),
+                    _EtaBlock(
+                      order: live,
+                      etaMin: showEtaMin,
+                      distKm: showDistKm,
+                    ),
+                    const SizedBox(height: 18),
+                    if (live.status != OrderStatus.cancelled) ...[
+                      _TrackingStepper(currentStep: currentStep),
+                      const SizedBox(height: 20),
+                    ],
                     _driverCard(live),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     Theme(
                       data: Theme.of(context)
                           .copyWith(dividerColor: Colors.transparent),
                       child: ExpansionTile(
                         title: const Text('تفاصيل الطلب',
                             style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 14)),
+                                fontWeight: FontWeight.w700, fontSize: 14)),
                         subtitle: Text(
-                            '${live.itemCount} قطع • الإجمالي ${live.total.toStringAsFixed(2)} د.أ'),
+                            '${live.itemCount} قطع · الإجمالي ${live.total.toStringAsFixed(2)} د.أ',
+                            style: const TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.textSecondary)),
                         collapsedBackgroundColor: AppColors.background,
                         backgroundColor: AppColors.background,
-                        collapsedShape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
+                        collapsedShape: const RoundedRectangleBorder(
+                            borderRadius: AppRadius.control),
+                        shape: const RoundedRectangleBorder(
+                            borderRadius: AppRadius.control),
                         childrenPadding: const EdgeInsets.all(16),
                         children: live.items
                             .map((item) => Padding(
@@ -292,9 +407,17 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                     mainAxisAlignment:
                                         MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text('${item.quantity}x ${item.name}'),
+                                      Expanded(
+                                        child: Text(
+                                            '${item.name} ×${item.quantity}',
+                                            style:
+                                                const TextStyle(fontSize: 13)),
+                                      ),
                                       Text(
-                                          '${item.total.toStringAsFixed(2)} د.أ'),
+                                          '${item.total.toStringAsFixed(2)} د.أ',
+                                          style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600)),
                                     ],
                                   ),
                                 ))
@@ -307,14 +430,84 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
             },
           ),
 
+          // آخر تحديث لموقع المندوب + تحذير عند انقطاع إشارته.
+          if (driverVisible && _lastUpdateText(live) != null)
+            Positioned(
+              top: topInset + 72,
+              left: 16,
+              right: 16,
+              child: Align(
+                alignment: Alignment.center,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _signalStale(live)
+                        ? AppColors.warningSoft
+                        : Colors.white.withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: AppShadows.sm,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _signalStale(live)
+                            ? Icons.signal_cellular_connected_no_internet_4_bar
+                            : Icons.gps_fixed,
+                        size: 14,
+                        color: _signalStale(live)
+                            ? AppColors.warning
+                            : AppColors.success,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _signalStale(live)
+                            ? 'قد تكون إشارة المندوب ضعيفة — ${_lastUpdateText(live)!.replaceFirst('آخر تحديث للموقع: ', 'آخر موقع ')}'
+                            : _lastUpdateText(live)!,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: _signalStale(live)
+                              ? AppColors.warningInk
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // أزرار الكاميرا: عرض الكل، واللحاق بالمركبة.
           Positioned(
             right: 16,
             bottom: MediaQuery.of(context).size.height * 0.42 + 16,
-            child: FloatingActionButton(
-              mini: true,
-              backgroundColor: Colors.white,
-              onPressed: () => _fit([customer, station, driver]),
-              child: const Icon(Icons.my_location, color: AppColors.textPrimary),
+            child: Column(
+              children: [
+                if (driverVisible) ...[
+                  AppIconButton(
+                    icon: Icons.navigation_rounded,
+                    tooltip: 'تتبّع المركبة',
+                    size: 46,
+                    background: _follow ? AppColors.primary : AppColors.surface,
+                    color: _follow ? Colors.white : AppColors.textPrimary,
+                    onTap: () {
+                      setState(() => _follow = true);
+                      if (_mapReady) _map.move(shownDriver, 15);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                AppIconButton(
+                  icon: Icons.zoom_out_map_rounded,
+                  tooltip: 'عرض الكل',
+                  size: 46,
+                  onTap: () {
+                    setState(() => _follow = false);
+                    _fit([customer, station, shownDriver]);
+                  },
+                ),
+              ],
             ),
           ),
         ],
@@ -323,92 +516,113 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   }
 
   Widget _driverCard(Order live) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-          color: AppColors.background,
-          borderRadius: BorderRadius.circular(16)),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const CircleAvatar(
-                radius: 24,
-                backgroundColor: AppColors.border,
-                child: Icon(Icons.person, color: AppColors.textSecondary),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(live.driverName ?? 'مندوب Ma\'ak',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 15)),
-                    const SizedBox(height: 2),
-                    Text(live.stationName,
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary)),
-                    if ((live.driverCarType ?? '').isNotEmpty)
-                      Text(live.driverCarType!,
-                          style: const TextStyle(
-                              fontSize: 11, color: AppColors.textSecondary)),
-                  ],
-                ),
-              ),
-            ],
+    final hasDriver = (live.driverName ?? '').isNotEmpty;
+    final initial = hasDriver ? live.driverName!.characters.first : '';
+
+    Future<void> call() async {
+      final phone = live.driverPhone;
+      // لا نترك الزر صامتاً: بدون رقم نوجّه للدردشة.
+      if (phone == null || phone.isEmpty) {
+        showAppSnack(context, 'رقم المندوب غير متوفر، تواصل معه عبر الدردشة.');
+        return;
+      }
+      final uri = Uri(scheme: 'tel', path: phone);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri);
+      } else if (mounted) {
+        showAppSnack(context, 'تعذّر فتح الاتصال على هذا الجهاز.',
+            type: SnackType.error);
+      }
+    }
+
+    void chat() => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ChatScreen(
+              threadPath: orderThreadPath(live.id),
+              // محادثة خاصة بالطلب مع مندوب التوصيل (تختلف عن محادثة
+              // المحطة العامة).
+              title: 'مندوب التوصيل',
+              role: ChatRole.customer,
+              phone: live.driverPhone,
+              trackingOrder: live,
+            ),
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => ChatScreen(
-                        threadPath: orderThreadPath(live.id),
-                        // محادثة خاصة بالطلب مع مندوب التوصيل (تختلف عن محادثة
-                        // المحطة العامة).
-                        title: 'مندوب التوصيل',
-                        role: ChatRole.customer,
-                        phone: live.driverPhone,
-                        trackingOrder: live,
-                      ),
-                    ),
-                  ),
-                  icon: const Icon(Icons.chat_bubble_outline,
-                      color: AppColors.primaryDark),
-                  label: const Text('دردشة',
-                      style: TextStyle(color: AppColors.primaryDark)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
+        );
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: AppRadius.card,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: AppGradients.avatar,
+              image: (live.driverImageUrl ?? '').isNotEmpty
+                  ? DecorationImage(
+                      image: NetworkImage(live.driverImageUrl!),
+                      fit: BoxFit.cover,
+                    )
+                  : null,
+            ),
+            alignment: Alignment.center,
+            child: (live.driverImageUrl ?? '').isNotEmpty
+                ? null
+                : hasDriver
+                    ? Text(initial,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700))
+                    : const Icon(Icons.local_shipping_rounded,
+                        color: Colors.white, size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(live.driverName ?? 'مندوب غيث',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 15)),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    if ((live.driverCarType ?? '').isNotEmpty)
+                      live.driverCarType!,
+                    live.stationName,
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.textSecondary),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    final phone = live.driverPhone;
-                    if (phone != null && phone.isNotEmpty) {
-                      final uri = Uri(scheme: 'tel', path: phone);
-                      if (await canLaunchUrl(uri)) await launchUrl(uri);
-                    }
-                  },
-                  icon: const Icon(Icons.call, color: Colors.white),
-                  label:
-                      const Text('اتصال', style: TextStyle(color: Colors.white)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.navy,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-            ],
+                if ((live.driverRating ?? 0) > 0) ...[
+                  const SizedBox(height: 3),
+                  RatingPill(value: live.driverRating!),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _RoundAction(
+            icon: Icons.chat_bubble_outline_rounded,
+            tooltip: 'دردشة مع المندوب',
+            onTap: chat,
+          ),
+          const SizedBox(width: 8),
+          _RoundAction(
+            icon: Icons.call_rounded,
+            tooltip: 'اتصال بالمندوب',
+            filled: true,
+            onTap: call,
           ),
         ],
       ),
@@ -419,37 +633,24 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
   Future<void> _promptReceipt(Order order) async {
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          title: const Text('هل استلمت طلبك؟'),
-          content: const Text(
-              'وصل مندوب التوصيل إلى موقعك. فضلاً أكّد استلامك للطلب.'),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                _notReceived();
-              },
-              child: const Text('لم يصل بعد'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                _confirmReceipt(order);
-              },
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green.shade600,
-                  foregroundColor: Colors.white),
-              child: const Text('نعم، تم الاستلام'),
-            ),
-          ],
-        ),
-      ),
+    // اختيار إلزامي (لا يُغلق بالسحب أو بالضغط خارجه).
+    final received = await confirmAction(
+      context,
+      title: 'هل استلمت طلبك؟',
+      message: 'وصل مندوب التوصيل إلى موقعك. فضلاً أكّد استلامك للطلب.',
+      confirmLabel: 'نعم، تم الاستلام',
+      cancelLabel: 'لم يصل بعد',
+      icon: Icons.inventory_2_outlined,
+      accent: AppColors.successInk,
+      accentSoft: AppColors.successSoft,
+      dismissible: false,
     );
+    if (!mounted) return;
+    if (received) {
+      _confirmReceipt(order);
+    } else {
+      _notReceived();
+    }
   }
 
   Future<void> _confirmReceipt(Order order) async {
@@ -467,41 +668,150 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   }
 
   Widget _confirmBar(Order order) {
-    return SafeArea(
-      minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: _notReceived,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.red.shade600,
-                side: BorderSide(color: Colors.red.shade300),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-              child: const Text('لم يصل'),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 2,
-            child: ElevatedButton.icon(
-              onPressed: () => _confirmReceipt(order),
-              icon: const Icon(Icons.check_circle, color: Colors.white),
-              label: const Text('تم استلام الطلب',
-                  style: TextStyle(color: Colors.white)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.green.shade600,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ),
-        ],
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: AppShadows.lg,
       ),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _notReceived,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                  side: BorderSide(
+                      color: AppColors.danger.withValues(alpha: 0.4),
+                      width: 1.5),
+                  minimumSize: const Size.fromHeight(54),
+                ),
+                child: const Text('لم يصل'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton.icon(
+                onPressed: () => _confirmReceipt(order),
+                icon: const Icon(Icons.check_circle_rounded),
+                label: const Text('تم استلام الطلب'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.successInk,
+                  minimumSize: const Size.fromHeight(54),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// زر دائري 44 للدردشة/الاتصال في بطاقة المندوب.
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.filled = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: filled ? AppColors.primary : AppColors.surface,
+        shape: const CircleBorder(),
+        elevation: 0,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 46,
+            height: 46,
+            child: Icon(icon,
+                size: 21,
+                color: filled ? Colors.white : AppColors.primaryDark),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// كتلة الوقت المتوقّع: رقم كبير واضح أثناء الطريق، ورسالة الحالة قبلها.
+class _EtaBlock extends StatelessWidget {
+  const _EtaBlock({
+    required this.order,
+    required this.etaMin,
+    required this.distKm,
+  });
+
+  final Order order;
+  final int etaMin;
+  final double distKm;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = order.status;
+    final (String eyebrow, String big, String? small) = switch (status) {
+      OrderStatus.onTheWay => (
+          'يصلك خلال',
+          '~$etaMin دقيقة',
+          'يبعد ${distKm.toStringAsFixed(1)} كم',
+        ),
+      OrderStatus.arrived => ('وصل المندوب', 'عند بابك الآن', null),
+      OrderStatus.delivered => ('اكتمل الطلب', 'تم التوصيل', null),
+      OrderStatus.cancelled => ('حالة الطلب', 'أُلغي الطلب', null),
+      OrderStatus.pending => ('بانتظار قبول المحطة', 'قيد المراجعة', null),
+      _ => ('يجري التجهيز', status.label, null),
+    };
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(eyebrow,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.textSecondary)),
+              const SizedBox(height: 2),
+              Text(
+                big,
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  height: 1.25,
+                  color: switch (status) {
+                    OrderStatus.delivered => AppColors.success,
+                    OrderStatus.cancelled => AppColors.danger,
+                    _ => AppColors.navy,
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (small != null)
+          StatusBadge(
+            label: small,
+            tone: BadgeTone.water,
+            icon: Icons.route_rounded,
+          ),
+      ],
     );
   }
 }
@@ -521,7 +831,8 @@ class _MapIcon extends StatelessWidget {
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: 2),
         boxShadow: const [
-          BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))
+          BoxShadow(
+              color: Color(0x400F4C81), blurRadius: 8, offset: Offset(0, 3))
         ],
       ),
       child: Icon(icon, color: Colors.white, size: isLarge ? 24 : 18),
@@ -561,19 +872,19 @@ class _TrackingStepper extends StatelessWidget {
                               ? Colors.transparent
                               : (isActive
                                   ? AppColors.primary
-                                  : AppColors.border))),
+                                  : AppColors.water100))),
                   Container(
-                    width: 24,
-                    height: 24,
+                    width: 28,
+                    height: 28,
                     decoration: BoxDecoration(
-                      color: isActive ? AppColors.primary : Colors.white,
+                      color: isActive ? AppColors.primary : AppColors.water50,
                       border: Border.all(
-                          color: isActive ? AppColors.primary : AppColors.border,
+                          color: isActive ? AppColors.primary : AppColors.water100,
                           width: 2),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(isActive ? Icons.check : icons[index],
-                        size: 14,
+                    child: Icon(isActive ? Icons.check_rounded : icons[index],
+                        size: 15,
                         color:
                             isActive ? Colors.white : AppColors.textSecondary),
                   ),
@@ -584,16 +895,17 @@ class _TrackingStepper extends StatelessWidget {
                               ? Colors.transparent
                               : (index < currentStep
                                   ? AppColors.primary
-                                  : AppColors.border))),
+                                  : AppColors.water100))),
                 ],
               ),
               const SizedBox(height: 8),
               Text(steps[index],
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                      fontSize: 10,
+                      fontSize: 10.5,
+                      height: 1.3,
                       fontWeight:
-                          isActive ? FontWeight.bold : FontWeight.normal,
+                          isActive ? FontWeight.w600 : FontWeight.w400,
                       color:
                           isActive ? AppColors.primary : AppColors.textSecondary)),
             ],

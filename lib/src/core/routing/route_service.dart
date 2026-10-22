@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import '../map/map_config.dart';
+
 /// نتيجة توجيه: نقاط المسار على الطرق + المسافة والزمن الحقيقيان.
 @immutable
 class RouteResult {
@@ -19,12 +21,12 @@ class RouteResult {
   final double durationMin;
 }
 
-/// يجلب مسار القيادة الحقيقي بين نقطتين من OSRM (بيانات OpenStreetMap، مجاني
-/// وبلا مفتاح). لا يعتمد على خرائط Google.
+/// يجلب مسار القيادة الحقيقي بين نقطتين من خادم متوافق مع OSRM
+/// (العنوان من [MapConfig.routingBaseUrl]).
 class RouteService {
   Future<RouteResult?> route(LatLng from, LatLng to) async {
     final url = Uri.parse(
-      'https://router.project-osrm.org/route/v1/driving/'
+      '${MapConfig.routingBaseUrl}/route/v1/driving/'
       '${from.longitude},${from.latitude};${to.longitude},${to.latitude}'
       '?overview=full&geometries=geojson',
     );
@@ -32,8 +34,8 @@ class RouteService {
     try {
       final response = await http.get(
         url,
-        headers: const {'User-Agent': 'MaakApp/1.0'},
-      );
+        headers: const {'User-Agent': MapConfig.userAgent},
+      ).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) return null;
 
       final json = jsonDecode(response.body) as Map<String, dynamic>;

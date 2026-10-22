@@ -43,6 +43,13 @@ class ProductAdminController extends AsyncNotifier<void> {
   Future<bool> delete(String productId) => _run((stationId) =>
       ref.read(stationRepositoryProvider).deleteProduct(stationId, productId));
 
+  /// حذف عدة منتجات (التحديد المتعدد).
+  Future<bool> deleteMany(Iterable<String> productIds) => _run((stationId) =>
+      Future.wait([
+        for (final id in productIds)
+          ref.read(stationRepositoryProvider).deleteProduct(stationId, id),
+      ]));
+
   /// نشر/إخفاء سريع من قائمة المنتجات.
   Future<bool> setPublished(Product product, bool published) =>
       save(product.copyWith(published: published));

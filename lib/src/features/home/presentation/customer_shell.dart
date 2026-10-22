@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/ds.dart';
 import '../../alerts/presentation/order_alerts_listener.dart';
-import '../../auth/application/auth_providers.dart';
-import '../../addresses/presentation/address_list_screen.dart';
+import '../../alerts/presentation/support_alerts_listener.dart';
 import '../../orders/presentation/my_orders_screen.dart';
 import '../../orders/presentation/messages_screen.dart';
 import '../../stations/presentation/favorites_screen.dart';
@@ -14,12 +13,15 @@ import 'customer_home_screen.dart';
 class CustomerTabIndexNotifier extends Notifier<int> {
   @override
   int build() => 0;
+
+  /// الانتقال إلى تبويب: 0 الرئيسية، 1 طلباتي، 2 المفضلة، 3 الرسائل، 4 حسابي.
+  void select(int index) => state = index;
 }
 
 final customerTabIndexProvider =
     NotifierProvider<CustomerTabIndexNotifier, int>(CustomerTabIndexNotifier.new);
 
-/// الهيكل السفلي لتطبيق العميل: خمسة تبويبات، المبني منها "الرئيسية".
+/// الهيكل السفلي لتطبيق العميل: خمسة تبويبات.
 class CustomerShell extends ConsumerStatefulWidget {
   const CustomerShell({super.key});
 
@@ -28,13 +30,12 @@ class CustomerShell extends ConsumerStatefulWidget {
 }
 
 class _CustomerShellState extends ConsumerState<CustomerShell> {
-
   static const _tabs = [
-    (icon: Icons.home_outlined, active: Icons.home, label: 'الرئيسية'),
-    (icon: Icons.receipt_long_outlined, active: Icons.receipt_long, label: 'طلباتي'),
-    (icon: Icons.favorite_border, active: Icons.favorite, label: 'المفضلة'),
-    (icon: Icons.mail_outline, active: Icons.mail, label: 'الرسائل'),
-    (icon: Icons.person_outline, active: Icons.person, label: 'حسابي'),
+    (icon: Icons.home_outlined, active: Icons.home_rounded, label: 'الرئيسية'),
+    (icon: Icons.receipt_long_outlined, active: Icons.receipt_long_rounded, label: 'طلباتي'),
+    (icon: Icons.favorite_border_rounded, active: Icons.favorite_rounded, label: 'المفضلة'),
+    (icon: Icons.chat_bubble_outline_rounded, active: Icons.chat_bubble_rounded, label: 'الرسائل'),
+    (icon: Icons.person_outline_rounded, active: Icons.person_rounded, label: 'حسابي'),
   ];
 
   @override
@@ -42,8 +43,11 @@ class _CustomerShellState extends ConsumerState<CustomerShell> {
     final index = ref.watch(customerTabIndexProvider);
 
     return Scaffold(
+      // المحتوى يمرّ خلف الشريط العائم فيبقى ما حوله شفافاً.
+      extendBody: true,
       // يستمع لطلبات العميل لحظياً فينبّهه عند تغيّر حالة أي طلب.
       body: CustomerAlertsListener(
+        child: SupportAlertsListener(
         child: IndexedStack(
           index: index,
           children: const [
@@ -54,18 +58,17 @@ class _CustomerShellState extends ConsumerState<CustomerShell> {
             ProfileScreen(),
           ],
         ),
+        ),
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: FloatingNavBar(
         selectedIndex: index,
-        onDestinationSelected: (value) =>
-            ref.read(customerTabIndexProvider.notifier).state = value,
-        backgroundColor: AppColors.surface,
-        indicatorColor: AppColors.primary.withValues(alpha: 0.12),
-        destinations: [
+        onSelected: (value) =>
+            ref.read(customerTabIndexProvider.notifier).select(value),
+        items: [
           for (final tab in _tabs)
-            NavigationDestination(
-              icon: Icon(tab.icon),
-              selectedIcon: Icon(tab.active, color: AppColors.primary),
+            FloatingNavItem(
+              icon: tab.icon,
+              activeIcon: tab.active,
               label: tab.label,
             ),
         ],
@@ -73,19 +76,3 @@ class _CustomerShellState extends ConsumerState<CustomerShell> {
     );
   }
 }
-
-class _ComingSoon extends StatelessWidget {
-  const _ComingSoon({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: const Center(child: Text('قيد الإنشاء')),
-    );
-  }
-}
-
-

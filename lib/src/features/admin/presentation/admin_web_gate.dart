@@ -6,7 +6,7 @@ import '../../auth/application/auth_providers.dart';
 import '../../auth/application/email_auth_controller.dart';
 import '../../splash/presentation/splash_screen.dart';
 import '../application/admin_providers.dart';
-import 'admin_web_layout.dart';
+import 'admin_home.dart';
 
 /// بوابة الويب: هي لوحة المشرف فقط. تسجيل دخول ← فحص الصلاحية ← اللوحة.
 /// لا يوجد أي تدفّق عميل/صاحب محطة على الويب.
@@ -17,14 +17,14 @@ class AdminWebGate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return ref.watch(authStateProvider).when(
           loading: () => const SplashScreen(),
-          error: (_, __) => const _AdminLoginScreen(),
+          error: (_, _) => const _AdminLoginScreen(),
           data: (uid) {
             if (uid == null) return const _AdminLoginScreen();
             return ref.watch(isAdminProvider).when(
                   loading: () => const SplashScreen(),
-                  error: (_, __) => const _NotAuthorized(),
+                  error: (_, _) => const _NotAuthorized(),
                   data: (isAdmin) =>
-                      isAdmin ? const AdminWebLayout() : const _NotAuthorized(),
+                      isAdmin ? const AdminHome() : const _NotAuthorized(),
                 );
           },
         );
@@ -106,7 +106,7 @@ class _AdminLoginScreenState extends ConsumerState<_AdminLoginScreen> {
                 const SizedBox(height: 4),
                 const Center(
                   child: Text('غيث — إدارة المنصّة',
-                      style: TextStyle(color: Colors.grey, fontSize: 13)),
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
                 ),
                 const SizedBox(height: 24),
                 TextField(
@@ -134,7 +134,7 @@ class _AdminLoginScreenState extends ConsumerState<_AdminLoginScreen> {
                   const SizedBox(height: 12),
                   Text(_error!,
                       style: const TextStyle(
-                          color: Colors.red, fontSize: 13),
+                          color: AppColors.danger, fontSize: 13),
                       textAlign: TextAlign.center),
                 ],
                 const SizedBox(height: 20),

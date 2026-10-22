@@ -14,7 +14,8 @@ abstract class StationRepository {
   /// منتجات المحطة كما يضبطها صاحبها.
   Stream<List<Product>> watchProducts(String stationId);
 
-  Stream<List<Review>> watchReviews(String stationId);
+  /// آراء العملاء، الأحدث أولاً (افتراضياً آخر 20).
+  Stream<List<Review>> watchReviews(String stationId, {int limit = 20});
 
   /// ينشئ منتجاً (id فارغ) أو يحدّثه — لصاحب المحطة.
   Future<void> saveProduct(String stationId, Product product);
@@ -64,13 +65,13 @@ class FirestoreStationRepository implements StationRepository {
   }
 
   @override
-  Stream<List<Review>> watchReviews(String stationId) {
+  Stream<List<Review>> watchReviews(String stationId, {int limit = 20}) {
     return _firestore
         .collection('stations')
         .doc(stationId)
         .collection('reviews')
         .orderBy('createdAt', descending: true)
-        .limit(20)
+        .limit(limit)
         .snapshots()
         .map(
           (snapshot) => snapshot.docs
@@ -98,21 +99,31 @@ class FirestoreStationRepository implements StationRepository {
 
   @override
   Future<void> saveStation(Station station) {
+    // حقول الإشراف والتقييم يملكها الخادم/المشرف وحده: لا يكتبها صاحب
+    // المحطة (والقواعد ترفض تغييرها)، فنحذفها كي لا يكتب نسخة قديمة منها.
+    final data = station.toMap()
+      ..remove('isVerified')
+      ..remove('blocked')
+      ..remove('rating')
+      ..remove('ratingCount');
     return _firestore
         .collection('stations')
         .doc(station.id)
-        .set(station.toMap(), SetOptions(merge: true));
+        .set(data, SetOptions(merge: true));
   }
 
   @override
   Future<void> submitReview(String stationId, Review review) async {
     // نضيف التقييم فقط؛ متوسط تقييم المحطة يُعاد حسابه من الخادم
     // (Cloud Function) لأن العميل لا يملك صلاحية الكتابة على وثيقة المحطة.
-    await _firestore
-        .collection('stations')
-        .doc(stationId)
-        .collection('reviews')
-        .add(review.toMap());
+    // معرّف الوثيقة = معرّف الطلب: تقييم واحد لكل طلب (تفرضه القواعد).
+    final reviews =
+        _firestore.collection('stations').doc(stationId).collection('reviews');
+    if (review.orderId.isEmpty) {
+      await reviews.add(review.toMap());
+    } else {
+      await reviews.doc(review.orderId).set(review.toMap());
+    }
   }
 }
 
@@ -174,9 +185,10 @@ class DevStationRepository implements StationRepository {
   }
 
   @override
-  Stream<List<Review>> watchReviews(String stationId) async* {
-    yield List.unmodifiable(_reviewsFor(stationId));
-    yield* _reviewControllerFor(stationId).stream;
+  Stream<List<Review>> watchReviews(String stationId, {int limit = 20}) async* {
+    List<Review> cut(List<Review> l) => List.unmodifiable(l.take(limit));
+    yield cut(_reviewsFor(stationId));
+    yield* _reviewControllerFor(stationId).stream.map(cut);
   }
 
   @override
@@ -190,7 +202,7 @@ class DevStationRepository implements StationRepository {
     final count = list.length;
     final avg = count == 0
         ? 0.0
-        : list.fold<double>(0, (sum, r) => sum + r.rating) / count;
+        : list.fold<double>(0, (total, r) => total + r.rating) / count;
     final station = _stations[stationId];
     if (station != null) {
       _stations[stationId] =

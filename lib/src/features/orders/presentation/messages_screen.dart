@@ -3,13 +3,46 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/ds.dart';
+import '../../../core/ui/paged_list.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/ui/app_errors.dart';
+import '../../../core/ui/skeletons.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
+import '../../stations/application/station_providers.dart';
 import '../application/order_providers.dart';
+import '../domain/order.dart';
 import 'chat_screen.dart';
 
-/// قائمة محادثات العميل مع المحطات (محادثة عامة لكل محطة، لا ترتبط بطلب).
+/// محادثة واحدة في القائمة: مع محطة (عامة) أو مع مندوب طلب جارٍ.
+class _Thread {
+  const _Thread({
+    required this.path,
+    required this.hideKey,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    this.last,
+    this.order,
+    this.phone,
+  });
+
+  final String path;
+
+  /// مفتاح الإخفاء المحلي عند السحب (معرّف المحطة أو مسار محادثة الطلب).
+  final String hideKey;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final ChatMessage? last;
+  final Order? order;
+  final String? phone;
+}
+
+/// قائمة محادثات العميل: كل محادثة فيها رسائل فعلاً — مع المحطات (حتى لو
+/// بدأها قبل أن يطلب) ومع مندوب أي طلب جارٍ — الأحدث أولاً.
 class MessagesScreen extends ConsumerWidget {
   const MessagesScreen({super.key});
 
@@ -19,103 +52,162 @@ class MessagesScreen extends ConsumerWidget {
     final ordersAsync = ref.watch(myOrdersProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('الرسائل'),
-        backgroundColor: Colors.white,
-        elevation: 0,
-      ),
+      appBar: AppBar(title: const Text('الرسائل')),
       body: ordersAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(child: Text('حدث خطأ: $error')),
+        loading: () => const SkeletonList(),
+        error: (error, _) => AppErrorView(
+          error: error,
+          onRetry: () => ref.invalidate(myOrdersProvider),
+        ),
         data: (orders) {
           if (uid == null) return const _Empty();
-          final hidden = ref.watch(hiddenItemsProvider('messages'));
-          final blocked = ref.watch(hiddenItemsProvider('blocked_threads'));
-          // محطات فريدة تعامل معها العميل (باستثناء المخفيّة والمحظورة).
-          final seen = <String>{};
-          final stations = <({String id, String name})>[];
-          for (final o in orders) {
-            if (o.stationId.isNotEmpty &&
-                !hidden.contains(o.stationId) &&
-                !blocked.contains(stationThreadPath(o.stationId, uid)) &&
-                seen.add(o.stationId)) {
-              stations.add((id: o.stationId, name: o.stationName));
-            }
-          }
-          if (stations.isEmpty) return const _Empty();
-
-          return ListView.separated(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            itemCount: stations.length,
-            separatorBuilder: (_, __) =>
-                Divider(height: 1, color: Colors.grey.shade200, indent: 80),
-            itemBuilder: (_, i) => Dismissible(
-              key: ValueKey(stations[i].id),
-              direction: DismissDirection.endToStart,
-              onDismissed: (_) => ref
-                  .read(hiddenItemsProvider('messages').notifier)
-                  .hide(stations[i].id),
-              background: Container(
-                alignment: AlignmentDirectional.centerStart,
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                color: Colors.red.shade400,
-                child: const Icon(Icons.delete_outline, color: Colors.white),
-              ),
-              child: _StationTile(
-                stationId: stations[i].id,
-                stationName: stations[i].name,
-                customerId: uid,
-              ),
+          final threads = _collect(ref, uid, orders);
+          final hiddenCtrl = ref.read(hiddenItemsControllerProvider.notifier);
+          return PagedList<_Thread>(
+            items: threads,
+            empty: const _Empty(),
+            idOf: (t) => t.path,
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            spacing: 10,
+            itemBuilder: (_, t) => _ThreadTile(thread: t),
+            action: ListBulkAction<_Thread>(
+              run: (items) => hiddenCtrl.hideAll(
+                  'messages', items.map((t) => t.hideKey)),
+              undo: (items) => hiddenCtrl.unhideAll(
+                  'messages', items.map((t) => t.hideKey)),
+              doneMessage: (n) =>
+                  n == 1 ? 'انحذفت المحادثة' : 'انحذفت $n محادثات',
             ),
           );
         },
       ),
     );
   }
+
+  List<_Thread> _collect(WidgetRef ref, String uid, List<Order> orders) {
+    final hidden = ref.watch(hiddenItemsProvider('messages'));
+    final blocked = ref.watch(hiddenItemsProvider('blocked_threads'));
+    final opened = ref.watch(hiddenItemsProvider('opened_station_chats'));
+    final allStations = ref.watch(stationsProvider).value ?? const [];
+
+    final threads = <_Thread>[];
+
+    // ١) محادثات مندوب التوصيل للطلبات الجارية.
+    for (final o in orders) {
+      if (!o.status.isOpen) continue;
+      final path = orderThreadPath(o.id);
+      if (hidden.contains(path) || blocked.contains(path)) continue;
+      final last = ref.watch(lastMessageProvider(path)).value;
+      final driverActive = o.status == OrderStatus.onTheWay ||
+          o.status == OrderStatus.arrived;
+      if (last == null && !driverActive) continue;
+      threads.add(_Thread(
+        path: path,
+        hideKey: path,
+        title: 'مندوب التوصيل',
+        subtitle: 'طلب ${o.displayNumber} · ${o.stationName}',
+        icon: Icons.delivery_dining,
+        last: last,
+        order: o,
+        phone: o.driverPhone,
+      ));
+    }
+
+    // ٢) محادثات المحطات: من طلب منها أو فتح محادثتها — التي فيها رسائل فقط.
+    final names = <String, String>{
+      for (final s in allStations) s.id: s.name,
+      for (final o in orders)
+        if (o.stationId.isNotEmpty) o.stationId: o.stationName,
+    };
+    final phones = <String, String>{
+      for (final s in allStations) s.id: s.phone,
+    };
+    final stationIds = <String>{
+      for (final o in orders)
+        if (o.stationId.isNotEmpty) o.stationId,
+      ...opened,
+    };
+    for (final id in stationIds) {
+      final path = stationThreadPath(id, uid);
+      if (hidden.contains(id) || blocked.contains(path)) continue;
+      final last = ref.watch(lastMessageProvider(path)).value;
+      if (last == null) continue; // لا نعرض محادثات فارغة.
+      threads.add(_Thread(
+        path: path,
+        hideKey: id,
+        title: 'محطة ${names[id] ?? ''}'.trim(),
+        subtitle: '',
+        icon: Icons.storefront,
+        last: last,
+        phone: phones[id],
+      ));
+    }
+
+    // الأحدث أولاً؛ محادثة مندوب نشطة بلا رسائل تبقى في الأعلى.
+    threads.sort((a, b) {
+      final at = a.last?.createdAt;
+      final bt = b.last?.createdAt;
+      if (at == null && bt == null) return 0;
+      if (at == null) return -1;
+      if (bt == null) return 1;
+      return bt.compareTo(at);
+    });
+    return threads;
+  }
 }
 
-class _StationTile extends ConsumerWidget {
-  const _StationTile({
-    required this.stationId,
-    required this.stationName,
-    required this.customerId,
-  });
+class _ThreadTile extends StatelessWidget {
+  const _ThreadTile({required this.thread});
 
-  final String stationId;
-  final String stationName;
-  final String customerId;
+  final _Thread thread;
+
+  String _time(DateTime? t) {
+    if (t == null) return '';
+    final l = t.toLocal();
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final sameDay =
+        l.year == now.year && l.month == now.month && l.day == now.day;
+    return sameDay ? '${two(l.hour)}:${two(l.minute)}' : '${l.day}/${l.month}';
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final path = stationThreadPath(stationId, customerId);
-    final last = ref.watch(lastMessageProvider(path)).value;
-    final preview = last?.text ?? 'ابدأ المحادثة مع المحطة';
-    final time = last?.createdAt == null
-        ? ''
-        : '${last!.createdAt!.hour.toString().padLeft(2, '0')}:${last.createdAt!.minute.toString().padLeft(2, '0')}';
+  Widget build(BuildContext context) {
+    final preview = thread.last?.text ??
+        (thread.order != null
+            ? 'المندوب في الطريق — راسله من هنا'
+            : '');
 
-    return InkWell(
+    return AppCard(
+      padding: const EdgeInsets.all(12),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => ChatScreen(
-            threadPath: path,
-            title: 'محطة $stationName',
+            threadPath: thread.path,
+            title: thread.title,
             role: ChatRole.customer,
+            phone: thread.phone,
+            trackingOrder: thread.order,
           ),
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
+      child: Row(
           children: [
-            CircleAvatar(
-              radius: 28,
-              backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-              child: const Icon(Icons.water_drop,
-                  color: AppColors.primary, size: 28),
+            Container(
+              width: 50,
+              height: 50,
+              decoration: BoxDecoration(
+                gradient: thread.order != null ? AppGradients.avatar : null,
+                color: thread.order != null ? null : AppColors.water50,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(thread.icon,
+                  color: thread.order != null
+                      ? Colors.white
+                      : AppColors.primary,
+                  size: 24),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -123,20 +215,26 @@ class _StationTile extends ConsumerWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text('محطة $stationName',
+                        child: Text(thread.title,
                             style: const TextStyle(
-                                fontWeight: FontWeight.bold,
+                                fontWeight: FontWeight.w700,
                                 fontSize: 15,
                                 color: AppColors.textPrimary),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),
                       ),
-                      Text(time,
+                      Text(_time(thread.last?.createdAt),
                           style: const TextStyle(
-                              fontSize: 11, color: AppColors.textSecondary)),
+                              fontSize: 11.5, color: AppColors.textSecondary)),
                     ],
                   ),
-                  const SizedBox(height: 4),
+                  if (thread.subtitle.isNotEmpty)
+                    Text(thread.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.primaryDark)),
+                  const SizedBox(height: 3),
                   Text(preview,
                       style: const TextStyle(
                           fontSize: 13, color: AppColors.textSecondary),
@@ -147,7 +245,6 @@ class _StationTile extends ConsumerWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }
@@ -157,20 +254,12 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.chat_bubble_outline,
-              size: 56, color: AppColors.dotInactive),
-          const SizedBox(height: 14),
-          const Text('لا توجد محادثات بعد',
-              style: TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 6),
-          Text('محادثاتك مع المحطات ستظهر هنا',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-        ],
-      ),
+    return const EmptyState(
+      icon: Icons.chat_bubble_outline,
+      title: 'لا توجد محادثات بعد',
+      message:
+          'ابدأ محادثة من صفحة أي محطة بزر «راسل المحطة»، وأثناء التوصيل '
+          'تظهر هنا محادثة المندوب.',
     );
   }
 }

@@ -11,6 +11,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // توكنات إشعارات أجهزة المشرفين (لرسائل الدعم الجديدة): كل مشرف يكتب
+    // وثيقته فقط، ودالة الخادم تقرأها بصلاحية الإدارة.
+    match /adminTokens/{uid} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == uid
+        && isAdmin();
+    }
+
     match /users/{userId} {
       // كل مستخدم يقرأ ملفه، والمشرف يقرأ الجميع.
       allow read: if request.auth != null
@@ -27,6 +35,9 @@ service cloud.firestore {
             && isValidProfile(request.resource.data)
             // منع ترقية الحساب لصاحب محطة دون مراجعة إدارية.
             && request.resource.data.accountType == resource.data.accountType
+            // الحظر والتعطيل يضبطهما المشرف وحده: لا يرفعهما المستخدم عن نفسه.
+            && request.resource.data.get('blocked', false) == resource.data.get('blocked', false)
+            && request.resource.data.get('disabled', false) == resource.data.get('disabled', false)
           )
           // المشرف يدير حالة العميل (تفعيل/تعطيل/حظر) وبياناته.
           || isAdmin()
@@ -68,21 +79,38 @@ service cloud.firestore {
     match /stations/{stationId} {
       allow read: if request.auth != null;
 
+      // المحطة الجديدة تبدأ غير موثّقة وغير محظورة؛ التوثيق للمشرف وحده.
       allow create: if request.auth != null
         && stationId == request.auth.uid
-        && request.resource.data.ownerId == request.auth.uid;
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.get('isVerified', false) == false
+        && request.resource.data.get('blocked', false) == false;
 
+      // صاحب المحطة يعدّل بياناته، لكن لا يوثّق محطته ولا يرفع حظرها ولا
+      // ينقل ملكيتها. المشرف يعدّل كل شيء.
       allow update: if request.auth != null
-        && (resource.data.ownerId == request.auth.uid || isAdmin());
+        && (
+          (
+            resource.data.ownerId == request.auth.uid
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
+            && request.resource.data.get('blocked', false) == resource.data.get('blocked', false)
+          )
+          || isAdmin()
+        );
 
-      allow delete: if false;
+      // الحذف النهائي للمشرف وحده (من لوحة السوبر أدمن بعد تأكيد).
+      allow delete: if isAdmin();
 
-      // منتجات المحطة يضبطها صاحبها من لوحته؛ يقرأها الجميع.
+      // منتجات المحطة يضبطها صاحبها من لوحته (والمشرف)؛ يقرأها الجميع.
       match /products/{productId} {
         allow read: if request.auth != null;
         allow write: if request.auth != null
-          && get(/databases/$(database)/documents/stations/$(stationId))
-              .data.get('ownerId', '') == request.auth.uid;
+          && (
+            get(/databases/$(database)/documents/stations/$(stationId))
+              .data.get('ownerId', '') == request.auth.uid
+            || isAdmin()
+          );
       }
 
       // التقييمات: يقرأها الجميع، ويضيفها أي عميل مسجّل باسمه وبتقييم 1..5.
@@ -90,12 +118,15 @@ service cloud.firestore {
       match /reviews/{reviewId} {
         allow read: if request.auth != null;
         // لا يُقيّم إلا عميل له طلب موصَّل فعلاً من هذه المحطة (يُثبته orderId).
+        // معرّف وثيقة التقييم = معرّف الطلب، ومع منع التحديث يصبح لكل طلب
+        // تقييم واحد فقط (المحاولة الثانية تُعدّ تحديثاً فتُرفض).
         allow create: if request.auth != null
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.rating is number
           && request.resource.data.rating >= 1
           && request.resource.data.rating <= 5
           && request.resource.data.orderId is string
+          && reviewId == request.resource.data.orderId
           && hasDeliveredOrder(request.resource.data.orderId, stationId);
         allow update: if false;
         // المشرف يحذف التقييمات المسيئة.
@@ -124,32 +155,40 @@ service cloud.firestore {
           || isAdmin()
         );
 
-      // إنشاء طلب حقيقي بحالة pending، أو طلب تجريبي يملكه العميل.
+      // العميل ينشئ طلباً حقيقياً بحالة pending فقط. الطلبات التجريبية
+      // (isTest) للمشرف وحده، فلا يستطيع أي عميل تجاوز دورة حياة الطلب.
       allow create: if request.auth != null
-        && request.resource.data.customerId == request.auth.uid
         && (
-          request.resource.data.status == 'pending'
-          || request.resource.data.get('isTest', false) == true
+          (
+            request.resource.data.customerId == request.auth.uid
+            && request.resource.data.status == 'pending'
+            && request.resource.data.get('isTest', false) == false
+          )
+          || isAdmin()
         );
 
-      // العميل: يلغي قبل التحضير، أو يؤكّد الاستلام بعد الوصول، أو يدير طلبه
-      // التجريبي كاملاً. وصاحب المحطة: يحدّث حالة الطلب خلال دورة حياته.
+      // العميل: يلغي قبل التحضير، أو يؤكّد الاستلام بعد الوصول، أو يعدّل
+      // طلبه قبل قبوله. وصاحب المحطة: يحدّث حالة الطلب خلال دورة حياته.
       allow update: if request.auth != null
         && (
           (
             resource.data.customerId == request.auth.uid
             && (
+              // إلغاء قبل القبول — ويُسجَّل العميل نفسه كمن ألغى.
               (resource.data.status == 'pending'
-                && request.resource.data.status == 'cancelled')
+                && request.resource.data.status == 'cancelled'
+                && request.resource.data.get('cancelledBy', 'customer') == 'customer')
+              // تأكيد الاستلام بعد الوصول — ويُسجَّل العميل كمن أكّد.
               || (resource.data.status == 'arrived'
-                && request.resource.data.status == 'delivered')
+                && request.resource.data.status == 'delivered'
+                && request.resource.data.get('deliveredBy', 'customer') == 'customer')
               // تعديل الطلب قبل قبوله (العنوان/الأصناف) مع بقائه معلّقاً
               // ومنع تغيير مالكه أو محطته.
               || (resource.data.status == 'pending'
                 && request.resource.data.status == 'pending'
                 && request.resource.data.customerId == resource.data.customerId
-                && request.resource.data.stationId == resource.data.stationId)
-              || resource.data.get('isTest', false) == true
+                && request.resource.data.stationId == resource.data.stationId
+                && request.resource.data.get('isTest', false) == false)
             )
           )
           || get(/databases/$(database)/documents/stations/$(resource.data.stationId))
@@ -157,7 +196,9 @@ service cloud.firestore {
           || isAdmin()
         );
 
-      allow delete: if false;
+      // العميل وصاحب المحطة «يحذفان» من قائمتهما محلياً فقط؛ الحذف النهائي
+      // للمشرف وحده.
+      allow delete: if isAdmin();
 
       // رسائل المحادثة: يقرأها ويكتبها طرفا الطلب فقط (العميل وصاحب المحطة).
       match /messages/{messageId} {
@@ -176,18 +217,41 @@ service cloud.firestore {
       allow read: if request.auth != null
         && (request.auth.uid == userId || isAdmin());
 
-      // المالك ينشئ محفظته ويديرها (شحن/سحب) بنفسه — مناسب للتجربة.
-      allow create, update: if request.auth != null
-        && request.auth.uid == userId;
+      // المالك ينشئ محفظته مرة واحدة بأرصدة ومديونية صفرية فقط. أي تعديل
+      // لاحق على الرصيد أو المديونية للمشرف وحده (أو الخادم عبر Admin SDK)،
+      // فلا يستطيع المستخدم زيادة رصيده أو تصفير ديونه من التطبيق.
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.get('balance', 0) == 0
+        && request.resource.data.get('pendingBalance', 0) == 0
+        && request.resource.data.get('lastTransactionAmount', 0) == 0
+        && request.resource.data.get('debt', 0) == 0
+        && request.resource.data.get('dues', {}).get('currentDebt', 0) == 0;
+      allow update: if isAdmin();
       allow delete: if false;
 
-      // سجل عمليات المحفظة: يقرأه ويضيفه المالك، ويطّلع عليه المشرف.
+      // سجل عمليات المحفظة: يقرأه المالك والمشرف، ويكتبه المشرف فقط.
       match /transactions/{txId} {
         allow read: if request.auth != null
           && (request.auth.uid == userId || isAdmin());
-        allow create: if request.auth != null && request.auth.uid == userId;
+        allow create: if isAdmin();
         allow update, delete: if false;
       }
+    }
+
+    // طلبات الإيداع/السحب: المستخدم يرسل طلباً معلّقاً، والمشرف يراجعه
+    // ويطبّقه على المحفظة (موافقة/رفض).
+    match /walletRequests/{reqId} {
+      allow read: if request.auth != null
+        && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.type in ['deposit', 'withdraw']
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.amount <= 10000;
+      allow update, delete: if isAdmin();
     }
 
     // إعدادات المنصّة (قواعد العمولة والتسوية): يقرأها المسجّلون، يكتبها المشرف.
@@ -255,7 +319,7 @@ service cloud.firestore {
           || isAdmin()
         );
 
-      allow delete: if false;
+      allow delete: if isAdmin();
 
       // ردود التذكرة: يقرأها ويكتبها طرفاها والمشرف.
       match /messages/{messageId} {
@@ -302,6 +366,11 @@ service cloud.firestore {
       return order.customerId == request.auth.uid
         || get(/databases/$(database)/documents/stations/$(order.stationId))
             .data.get('ownerId', '') == request.auth.uid;
+    }
+
+    // كل التقييمات عبر المحطات (collectionGroup) للوحة المشرف.
+    match /{path=**}/reviews/{reviewId} {
+      allow read: if isAdmin();
     }
 
     // أي مسار غير معرّف مرفوض افتراضياً.

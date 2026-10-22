@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../auth/domain/auth_mode.dart';
 import '../../auth/presentation/login_screen.dart';
+import '../../auth/presentation/widgets/auth_scaffold.dart';
 import '../application/account_type_providers.dart';
 import '../domain/account_type.dart';
 
+/// أول شاشة لغير المسجّل: يختار عميل أو صاحب محطة ثم «متابعة» برقمه.
 class AccountTypeScreen extends ConsumerStatefulWidget {
   const AccountTypeScreen({super.key});
 
@@ -28,108 +31,40 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: ResponsiveCenter(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: context.pagePadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(height: context.scale(16)),
-                const _BrandHeader(),
-                SizedBox(height: context.scale(28)),
-                Text(
-                  'كيف ستستخدم غيث؟',
-                  style: TextStyle(
-                    fontSize: context.scale(24),
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                SizedBox(height: context.scale(8)),
-                Text(
-                  'اختر نوع الحساب المناسب لك، ويمكن تغييره لاحقاً من الإعدادات.',
-                  style: TextStyle(
-                    fontSize: context.scale(14),
-                    color: AppColors.textSecondary,
-                    height: 1.7,
-                  ),
-                ),
-                SizedBox(height: context.scale(24)),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        for (final type in AccountType.values) ...[
-                          _AccountTypeCard(
-                            type: type,
-                            selected: _selected == type,
-                            onTap: () => setState(() => _selected = type),
-                          ),
-                          SizedBox(height: context.scale(14)),
-                        ],
-                        SizedBox(height: context.scale(4)),
-                        const _PromoBanner(),
-                      ],
-                    ),
-                  ),
-                ),
-                SizedBox(height: context.scale(16)),
-                ElevatedButton(
-                  onPressed: () => _openAuth(AuthMode.signUp),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: const Text('متابعة'),
-                ),
-                SizedBox(height: context.scale(8)),
-              ],
-            ),
+    return AuthScaffold(
+      hero: const AuthLogo(size: 92),
+      centerHeader: true,
+      title: 'أهلاً بك في غيث',
+      subtitle: 'كيف بتستخدم التطبيق؟ اختر نوع حسابك لنجهّز لك الواجهة المناسبة.',
+      bottom: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ElevatedButton(
+            // الوضع التلقائي: الرقم المسجّل يدخل حسابه والجديد ينشئ حساباً.
+            onPressed: () => _openAuth(AuthMode.auto),
+            child: const Text('متابعة'),
           ),
-        ),
+          const SizedBox(height: 10),
+          const Text(
+            'عندك حساب؟ كمّل برقمك وبندخّلك عليه مباشرة.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          ),
+        ],
       ),
-    );
-  }
-}
-
-class _BrandHeader extends StatelessWidget {
-  const _BrandHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    final size = context.scale(34);
-    return Row(
       children: [
-        Image.asset(
-          'assets/images/logo.png',
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stack) => Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              Icons.water_drop,
-              size: size * 0.6,
-              color: Colors.white,
-            ),
+        for (final type in AccountType.values) ...[
+          _AccountTypeCard(
+            type: type,
+            selected: _selected == type,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => _selected = type);
+            },
           ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          'غيث',
-          style: TextStyle(
-            fontSize: context.scale(20),
-            fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
-          ),
-        ),
+          const SizedBox(height: 12),
+        ],
       ],
     );
   }
@@ -146,112 +81,96 @@ class _AccountTypeCard extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  IconData get _icon => type == AccountType.stationOwner
+      ? Icons.storefront_rounded
+      : Icons.person_rounded;
+
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
       selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: EdgeInsets.all(context.scale(18)),
-          decoration: BoxDecoration(
-            color: selected
-                ? AppColors.primary.withValues(alpha: 0.06)
-                : AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? AppColors.primary : AppColors.border,
-              width: selected ? 1.6 : 1.2,
-            ),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.water50 : AppColors.surface,
+          borderRadius: AppRadius.card,
+          border: Border.all(
+            color: selected ? AppColors.primary : Colors.transparent,
+            width: 1.6,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+          boxShadow: selected ? null : AppShadows.md,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: AppRadius.card,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
                 children: [
-                  Container(
-                    width: context.scale(46),
-                    height: context.scale(46),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 54,
+                    height: 54,
                     decoration: BoxDecoration(
-                      color: selected ? AppColors.primary : AppColors.cardSurface,
-                      borderRadius: BorderRadius.circular(12),
+                      gradient: selected ? AppGradients.hero : null,
+                      color: selected ? null : AppColors.water50,
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Icon(
-                      type.icon,
-                      color: selected ? Colors.white : AppColors.textPrimary,
+                      _icon,
+                      size: 27,
+                      color: selected ? Colors.white : AppColors.primary,
                     ),
                   ),
-                  const Spacer(),
-                  if (selected)
-                    const Icon(
-                      Icons.check_circle,
-                      color: AppColors.primary,
-                      size: 26,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          type.title,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          type.description,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            height: 1.55,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  const SizedBox(width: 10),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    transitionBuilder: (c, a) =>
+                        ScaleTransition(scale: a, child: c),
+                    child: Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.circle_outlined,
+                      key: ValueKey(selected),
+                      size: 26,
+                      color:
+                          selected ? AppColors.primary : AppColors.dotInactive,
+                    ),
+                  ),
                 ],
-              ),
-              SizedBox(height: context.scale(14)),
-              Text(
-                type.title,
-                style: TextStyle(
-                  fontSize: context.scale(18),
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              SizedBox(height: context.scale(6)),
-              Text(
-                type.description,
-                style: TextStyle(
-                  fontSize: context.scale(13),
-                  color: AppColors.textSecondary,
-                  height: 1.6,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PromoBanner extends StatelessWidget {
-  const _PromoBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: context.scale(16),
-        vertical: context.scale(18),
-      ),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(
-          colors: [AppColors.navy, AppColors.primaryDark],
-          begin: Alignment.centerRight,
-          end: Alignment.centerLeft,
-        ),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.groups_outlined, color: Colors.white70, size: 22),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'انضم إلى آلاف المستخدمين الذين يثقون بـ"غيث" يومياً.',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: context.scale(13),
-                height: 1.6,
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }

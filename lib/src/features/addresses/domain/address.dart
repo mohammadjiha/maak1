@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../../profile/domain/jordan_place_match.dart';
+
 /// عنوان توصيل يحفظه العميل.
 @immutable
 class Address {
@@ -54,9 +56,13 @@ class Address {
       if (apartment.isNotEmpty) 'شقة $apartment',
     ];
     final detail = parts.join('، ');
-    final area = [region, city].where((p) => p.isNotEmpty).join('، ');
+    final area = joinPlaceParts([region, district, city]);
     return [detail, area].where((p) => p.isNotEmpty).join(' — ');
   }
+
+  /// رقم التواصل للمندوب: البديل إن كُتب، وإلا رقم الحساب [accountPhone].
+  String contactPhone(String accountPhone) =>
+      phone.trim().isNotEmpty ? phone.trim() : accountPhone.trim();
 
   Address copyWith({bool? isDefault}) => Address(
         id: id,

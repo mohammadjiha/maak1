@@ -67,8 +67,7 @@ class CreateTestOrderController extends AsyncNotifier<void> {
       final destLng = station.longitude + 0.009;
 
       final now = DateTime.now();
-      final orderNumber =
-          'MW-${now.millisecondsSinceEpoch.remainder(1000000)}';
+      final orderNumber = generateOrderNumber(now);
 
       final order = Order(
         id: '',
@@ -192,10 +191,10 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       final lines = ref.read(cartProvider(station.id));
       if (lines.isEmpty) throw Exception('السلة فارغة.');
 
-      final customerName = ref.read(currentProfileProvider).value?.fullName ?? '';
+      final profile = ref.read(currentProfileProvider).value;
+      final customerName = profile?.fullName ?? '';
       final now = DateTime.now();
-      final orderNumber =
-          'MW-${now.millisecondsSinceEpoch.remainder(1000000)}';
+      final orderNumber = generateOrderNumber(now);
 
       final order = Order(
         id: '',
@@ -219,7 +218,9 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         createdAt: now,
         addressLabel: address.label,
         addressSummary: address.summary,
-        addressPhone: address.phone,
+        // رقم العنوان البديل إن وُجد، وإلا رقم الحساب — كي تتصل المحطة دائماً.
+        addressPhone: address.contactPhone(profile?.phone ?? ''),
+        addressLandmark: address.landmark,
         latitude: address.latitude,
         longitude: address.longitude,
         floorNumber: floorNumber,
@@ -287,13 +288,30 @@ class OrderActionsController extends AsyncNotifier<void> {
   Future<bool> markArrived(String orderId) =>
       _setStatus(orderId, OrderStatus.arrived);
 
-  /// صاحب المحطة يلغي الطلب.
-  Future<bool> reject(String orderId) =>
-      _setStatus(orderId, OrderStatus.cancelled);
+  Future<bool> _run(Future<void> Function() action) async {
+    state = const AsyncValue.loading();
+    final result = await AsyncValue.guard(action);
+    state = result;
+    return !result.hasError;
+  }
+
+  /// صاحب المحطة يلغي الطلب (في أي مرحلة قبل التسليم) مع سبب يراه العميل.
+  Future<bool> reject(String orderId, {String? reason}) => _run(() => ref
+      .read(orderRepositoryProvider)
+      .cancel(orderId, by: 'station', reason: reason));
+
+  /// العميل يلغي طلبه (مسموح قبل قبول المحطة فقط — تفرضه القواعد).
+  Future<bool> cancelByCustomer(String orderId) => _run(() => ref
+      .read(orderRepositoryProvider)
+      .cancel(orderId, by: 'customer', reason: 'ألغاه العميل'));
 
   /// العميل يؤكّد استلام الطلب فيصبح تم التوصيل.
-  Future<bool> confirmDelivery(String orderId) =>
-      _setStatus(orderId, OrderStatus.delivered);
+  Future<bool> confirmDelivery(String orderId) => _run(() =>
+      ref.read(orderRepositoryProvider).markDelivered(orderId, by: 'customer'));
+
+  /// صاحب المحطة يؤكّد التسليم بنفسه حين لا يؤكّده العميل (طلب عالق على «وصل»).
+  Future<bool> markDeliveredByStation(String orderId) => _run(() =>
+      ref.read(orderRepositoryProvider).markDelivered(orderId, by: 'station'));
 }
 
 final updateOrderProvider =

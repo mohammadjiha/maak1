@@ -2,7 +2,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/prefs/hidden_items.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/ui/paged_list.dart';
 import '../account_type/domain/account_type.dart';
 import '../auth/application/auth_providers.dart';
 import '../profile/application/profile_providers.dart';
@@ -68,23 +70,32 @@ class AnnouncementsScreen extends ConsumerWidget {
       body: items.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
-        data: (list) => list.isEmpty
-            ? const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.campaign_outlined, size: 64, color: Colors.grey),
-                    SizedBox(height: 12),
-                    Text('لا توجد إعلانات حالياً'),
-                  ],
-                ),
-              )
-            : ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: list.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (_, i) {
-                  final a = list[i];
+        data: (all) {
+          // يخفيها المستخدم محلياً (نفس مساحة إخفاء مركز التنبيهات).
+          final hidden = ref.watch(hiddenItemsProvider('announcements'));
+          final list = all.where((a) => !hidden.contains(a.id)).toList();
+          final hiddenCtrl = ref.read(hiddenItemsControllerProvider.notifier);
+          return PagedList<Announcement>(
+            items: list,
+            idOf: (a) => a.id,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            spacing: 10,
+            empty: const Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.campaign_outlined, size: 64, color: Colors.grey),
+                SizedBox(height: 12),
+                Text('لا توجد إعلانات حالياً'),
+              ],
+            ),
+            action: ListBulkAction<Announcement>(
+              run: (items) =>
+                  hiddenCtrl.hideAll('announcements', items.map((a) => a.id)),
+              undo: (items) =>
+                  hiddenCtrl.unhideAll('announcements', items.map((a) => a.id)),
+              doneMessage: (n) => n == 1 ? 'انحذف الإعلان' : 'انحذفت $n إعلانات',
+            ),
+            itemBuilder: (_, a) {
                   return Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -123,7 +134,8 @@ class AnnouncementsScreen extends ConsumerWidget {
                     ),
                   );
                 },
-              ),
+          );
+        },
       ),
     );
   }

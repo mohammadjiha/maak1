@@ -65,7 +65,7 @@ class SubscriptionScreen extends ConsumerWidget {
                 style: const TextStyle(
                     color: Colors.white,
                     fontSize: 22,
-                    fontWeight: FontWeight.w800)),
+                    fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -117,12 +117,12 @@ class _PlanCard extends ConsumerWidget {
             children: [
               Text(plan.name,
                   style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w800)),
+                      fontSize: 18, fontWeight: FontWeight.w700)),
               const Spacer(),
               Text(money(plan.price),
                   style: const TextStyle(
                       fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.primary)),
             ],
           ),
@@ -141,7 +141,7 @@ class _PlanCard extends ConsumerWidget {
               child: Row(
                 children: [
                   const Icon(Icons.check_circle,
-                      color: Colors.green, size: 18),
+                      color: AppColors.successInk, size: 18),
                   const SizedBox(width: 8),
                   Expanded(child: Text(f)),
                 ],

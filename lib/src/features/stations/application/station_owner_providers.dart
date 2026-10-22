@@ -68,8 +68,11 @@ class CreateStationController extends AsyncNotifier<void> {
             ? 'محطتي'
             : 'محطة ${profile.fullName}',
         'ownerId': uid,
+        // نفس أسماء القوائم التي اختارها صاحب المحطة عند التسجيل.
         'city': profile?.city ?? '',
+        'district': profile?.district ?? '',
         'region': profile?.region ?? '',
+        'address': '',
         // نبدأ من موقع تسجيل صاحب المحطة (GPS الـ onboarding) كنقطة انطلاق،
         // ويقدر يضبطه بدقّة لاحقاً من الخريطة في نموذج بيانات المحطة.
         'location': {

@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/ui/ds.dart';
 
-/// بطاقة طلب إذن الموقع، مع حالة "تم التحديد" بعد النجاح.
+/// بطاقة «موقعك الحالي» الاختيارية: تحسّن ترتيب المحطات الأقرب، ويمكن
+/// تخطّيها لأن المحافظة والمنطقة تكفيان لإنشاء الحساب.
 class LocationCard extends StatelessWidget {
   const LocationCard({
     super.key,
     required this.onRequest,
-    required this.onManual,
     required this.isLoading,
     this.latitude,
     this.longitude,
@@ -16,7 +17,6 @@ class LocationCard extends StatelessWidget {
   });
 
   final VoidCallback onRequest;
-  final VoidCallback onManual;
   final bool isLoading;
   final double? latitude;
   final double? longitude;
@@ -26,29 +26,30 @@ class LocationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(context.scale(16)),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+        color: _hasLocation ? AppColors.successSoft : AppColors.water50,
+        borderRadius: AppRadius.card,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
-                  color: _hasLocation ? Colors.green.shade600 : AppColors.primary,
-                  borderRadius: BorderRadius.circular(10),
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  _hasLocation ? Icons.check : Icons.location_on_outlined,
-                  color: Colors.white,
+                  _hasLocation
+                      ? Icons.check_circle_rounded
+                      : Icons.my_location_rounded,
+                  color: _hasLocation ? AppColors.successInk : AppColors.primary,
                   size: 22,
                 ),
               ),
@@ -57,26 +58,34 @@ class LocationCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      _hasLocation
-                          ? 'تم تحديد موقعك'
-                          : 'السماح بالوصول إلى موقعك',
-                      style: TextStyle(
-                        fontSize: context.scale(15),
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _hasLocation ? 'تم تحديد موقعك' : 'موقعك الحالي',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (!_hasLocation) ...[
+                          const SizedBox(width: 6),
+                          const StatusBadge(
+                              label: 'اختياري', tone: BadgeTone.neutral),
+                        ],
+                      ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     Text(
                       _hasLocation
-                          ? 'سنستخدمه لعرض أقرب المحطات إليك.'
-                          : 'نستخدم موقعك لعرض المحطات القريبة وتحديد عنوان '
-                              'التوصيل بدقة عالية.',
-                      style: TextStyle(
-                        fontSize: context.scale(12),
+                          ? 'بنستخدمه لعرض أقرب المحطات إليك.'
+                          : 'يساعدنا نرتّب المحطات من الأقرب لك.',
+                      style: const TextStyle(
+                        fontSize: 12.5,
                         color: AppColors.textSecondary,
-                        height: 1.6,
+                        height: 1.5,
                       ),
                     ),
                   ],
@@ -88,33 +97,27 @@ class LocationCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               errorText!,
-              style: TextStyle(color: Colors.red.shade600, fontSize: 12),
+              style: const TextStyle(color: AppColors.dangerInk, fontSize: 12.5),
             ),
           ],
           if (!_hasLocation) ...[
-            SizedBox(height: context.scale(14)),
-            ElevatedButton.icon(
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
               onPressed: isLoading ? null : onRequest,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
+              style: OutlinedButton.styleFrom(
                 minimumSize: const Size.fromHeight(46),
+                backgroundColor: AppColors.surface,
+                side: BorderSide.none,
+                foregroundColor: AppColors.primaryDark,
               ),
               icon: isLoading
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.my_location, size: 18),
-              label: const Text('السماح بالموقع'),
-            ),
-            TextButton(
-              onPressed: onManual,
-              style: TextButton.styleFrom(foregroundColor: AppColors.primary),
-              child: const Text('تحديد الموقع يدوياً'),
+                  : const Icon(Icons.near_me_rounded, size: 18),
+              label: const Text('استخدم موقعي الحالي'),
             ),
           ],
         ],

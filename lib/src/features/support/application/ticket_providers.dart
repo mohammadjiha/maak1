@@ -37,10 +37,25 @@ final ticketProvider =
 });
 
 final ticketMessagesProvider =
-    StreamProvider.family<List<TicketMessage>, String>((ref, id) {
+    StreamProvider.autoDispose.family<List<TicketMessage>, String>((ref, id) {
   final repo = ref.watch(ticketRepositoryProvider);
   if (repo == null) return Stream.value(const []);
   return repo.watchMessages(id);
+});
+
+/// عدد تذاكر المستخدم التي فيها رد جديد لم يقرأه (من الدعم أو المحطة)،
+/// زائد شكاوى جديدة على محطته إن كان صاحب محطة.
+final unreadSupportCountProvider = Provider<int>((ref) {
+  final mine = ref.watch(myTicketsProvider).value ?? const <Ticket>[];
+  final owner = ref.watch(ownerTicketsProvider).value ?? const <Ticket>[];
+  final uid = ref.watch(authStateProvider).value;
+  return mine.where((t) => t.customerUnread).length +
+      owner
+          .where((t) =>
+              t.customerId != uid &&
+              t.lastSenderRole == TicketRole.customer &&
+              t.status == TicketStatus.open)
+          .length;
 });
 
 /// إنشاء تذكرة جديدة (من العميل).
@@ -70,6 +85,7 @@ class CreateTicketController extends AsyncNotifier<void> {
       final profile = ref.read(currentProfileProvider).value;
       final number = 'TK-${DateTime.now().millisecondsSinceEpoch % 100000}';
       await repo.create(Ticket(
+        requesterType: profile?.accountType.id ?? 'customer',
         id: '',
         number: number,
         customerId: uid,
@@ -100,8 +116,9 @@ class TicketActionsController extends AsyncNotifier<void> {
   @override
   FutureOr<void> build() {}
 
+  /// رد من صاحب التذكرة أو صاحب المحطة المعنيّة ([role]).
   Future<bool> reply(String ticketId, String body,
-      {TicketStatus? newStatus}) async {
+      {required TicketRole role, TicketStatus? newStatus}) async {
     state = const AsyncValue.loading();
     final result = await AsyncValue.guard(() async {
       final repo = ref.read(ticketRepositoryProvider);
@@ -114,12 +131,20 @@ class TicketActionsController extends AsyncNotifier<void> {
           senderId: uid,
           senderName: profile?.fullName ?? 'مستخدم',
           body: body,
+          role: role,
         ),
         newStatus: newStatus,
       );
     });
     state = result;
     return !result.hasError;
+  }
+
+  /// صاحب التذكرة فتح المحادثة (تختفي علامة «رد جديد»).
+  Future<void> markRead(String ticketId) async {
+    try {
+      await ref.read(ticketRepositoryProvider)?.markReadByCustomer(ticketId);
+    } catch (_) {}
   }
 
   Future<bool> setStatus(String ticketId, TicketStatus status) async {

@@ -3,11 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
-import '../../../core/widgets/app_top_bar.dart';
 import '../application/phone_auth_controller.dart';
+import 'widgets/auth_scaffold.dart';
 import 'widgets/otp_input.dart';
 
 const _resendCooldown = Duration(seconds: 60);
@@ -92,125 +91,71 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     final errorMessage = state.hasError ? '${state.error}' : null;
     final canResend = _secondsLeft <= 0 && !state.isLoading;
 
-    return Scaffold(
-      body: SafeArea(
-        child: ResponsiveCenter(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: context.pagePadding),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppTopBar(onBack: () => Navigator.of(context).pop()),
-                  SizedBox(height: context.scale(32)),
-                  Text(
-                    'تحقق من رقمك',
-                    style: TextStyle(
-                      fontSize: context.scale(28),
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: context.scale(10)),
-                  Text.rich(
-                    TextSpan(
-                      style: TextStyle(
-                        fontSize: context.scale(14),
-                        color: AppColors.textSecondary,
-                        height: 1.7,
-                      ),
-                      children: [
-                        const TextSpan(text: 'أرسلنا رمزاً مكوّناً من 6 أرقام إلى '),
-                        TextSpan(
-                          text: phone,
-                          style: const TextStyle(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        foregroundColor: AppColors.primary,
-                      ),
-                      child: const Text('تعديل رقم الهاتف'),
-                    ),
-                  ),
-                  SizedBox(height: context.scale(24)),
-                  OtpInput(
-                    key: _otpKey,
-                    hasError: errorMessage != null,
-                    onChanged: (value) {
-                      setState(() => _code = value);
-                      ref.read(phoneAuthControllerProvider.notifier).clearError();
-                    },
-                    onCompleted: (_) => _verify(),
-                  ),
-                  if (errorMessage != null) ...[
-                    SizedBox(height: context.scale(12)),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.error_outline,
-                          size: 16,
-                          color: Colors.red.shade600,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            errorMessage,
-                            style: TextStyle(
-                              color: Colors.red.shade600,
-                              fontSize: context.scale(13),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  SizedBox(height: context.scale(24)),
-                  _ResendSection(
-                    canResend: canResend,
-                    countdown: _formattedCountdown,
-                    onResend: _resend,
-                  ),
-                  SizedBox(height: context.scale(32)),
-                  ElevatedButton(
-                    onPressed: _code.length == 6 && !state.isLoading
-                        ? _verify
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.navy,
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: AppColors.navy.withValues(
-                        alpha: 0.35,
-                      ),
-                    ),
-                    child: state.isLoading
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.4,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text('تحقق'),
-                  ),
-                  SizedBox(height: context.scale(24)),
-                ],
+    return AuthScaffold(
+      onBack: () => Navigator.of(context).pop(),
+      hero: const AuthBadge(icon: Icons.sms_outlined),
+      title: 'تحقق من رقمك',
+      subtitleWidget: Text.rich(
+        TextSpan(
+          style: const TextStyle(
+            fontSize: 15,
+            color: AppColors.textSecondary,
+            height: 1.6,
+          ),
+          children: [
+            const TextSpan(text: 'أرسلنا رمزاً من 6 أرقام إلى '),
+            // عزل الرقم باتجاه LTR كي لا تنقلب «+» داخل الجملة العربية.
+            TextSpan(
+              text: '\u2066$phone\u2069',
+              style: const TextStyle(
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w700,
               ),
+            ),
+          ],
+        ),
+      ),
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.edit_outlined, size: 17),
+            label: const Text('تعديل رقم الهاتف'),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
             ),
           ),
         ),
-      ),
+        const SizedBox(height: 12),
+        OtpInput(
+          key: _otpKey,
+          hasError: errorMessage != null,
+          onChanged: (value) {
+            setState(() => _code = value);
+            ref.read(phoneAuthControllerProvider.notifier).clearError();
+          },
+          onCompleted: (_) => _verify(),
+        ),
+        if (errorMessage != null) ...[
+          const SizedBox(height: 14),
+          AuthErrorBanner(message: errorMessage),
+        ],
+        const SizedBox(height: 22),
+        Center(
+          child: _ResendSection(
+            canResend: canResend,
+            countdown: _formattedCountdown,
+            onResend: _resend,
+          ),
+        ),
+        const SizedBox(height: 26),
+        LoadingButton(
+          label: 'تحقق',
+          loading: state.isLoading,
+          onPressed: _code.length == 6 ? _verify : null,
+        ),
+      ],
     );
   }
 }
@@ -229,31 +174,39 @@ class _ResendSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (canResend) {
-      return TextButton(
+      return TextButton.icon(
         onPressed: onResend,
-        style: TextButton.styleFrom(foregroundColor: AppColors.primary),
-        child: const Text('إعادة إرسال الرمز'),
+        icon: const Icon(Icons.refresh_rounded, size: 18),
+        label: const Text('إعادة إرسال الرمز'),
       );
     }
 
-    return Text.rich(
-      TextSpan(
-        style: TextStyle(
-          fontSize: context.scale(14),
-          color: AppColors.textSecondary,
-        ),
-        children: [
-          const TextSpan(text: 'إعادة الإرسال خلال '),
-          TextSpan(
-            text: countdown,
-            style: const TextStyle(
-              color: AppColors.primary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
+    // عدّاد في حبة سماوية بدل نص عائم.
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.water50,
+        borderRadius: BorderRadius.circular(999),
       ),
-      textAlign: TextAlign.center,
+      child: Text.rich(
+        TextSpan(
+          style: const TextStyle(
+            fontSize: 13.5,
+            color: AppColors.textSecondary,
+          ),
+          children: [
+            const TextSpan(text: 'إعادة الإرسال خلال '),
+            TextSpan(
+              text: countdown,
+              style: const TextStyle(
+                color: AppColors.primaryDark,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        textAlign: TextAlign.center,
+      ),
     );
   }
 }

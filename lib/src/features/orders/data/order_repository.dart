@@ -5,6 +5,10 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 
 import '../domain/order.dart';
 
+/// مدة صلاحية حجز التوصيل بلا نبض: بعدها يستطيع جهاز آخر استلام الطلب
+/// (مثلاً إن انطفأ جهاز المندوب أو أُغلق التطبيق فجأة).
+const kDeliveryLockTtl = Duration(minutes: 3);
+
 abstract class OrderRepository {
   Future<String> place(Order order);
 
@@ -27,7 +31,19 @@ abstract class OrderRepository {
   /// يحرّر حجز التوصيل إن كان هذا الجهاز هو الحاجز.
   Future<void> releaseDelivery(String orderId, String deviceId);
 
-  Future<void> cancel(String orderId);
+  /// نبض الجهاز الحاجز: يُبقي الحجز حيّاً حتى لو كان المندوب واقفاً.
+  /// حجز بلا نبض لأكثر من [kDeliveryLockTtl] يُعتبر منتهياً.
+  Future<void> heartbeat(String orderId);
+
+  /// في الجولة المجمّعة: عدد التوصيلات قبل هذا الطلب (لعرضه للعميل).
+  Future<void> updateTripPosition(String orderId, int stopsBefore);
+
+  /// يلغي الطلب مع تسجيل من ألغاه وسببه في سجل الحالات.
+  /// [by]: customer أو station أو system.
+  Future<void> cancel(String orderId, {required String by, String? reason});
+
+  /// ينهي الطلب كـ«تم التوصيل» مع تسجيل من أكّد: customer أو station.
+  Future<void> markDelivered(String orderId, {required String by});
 
   Future<void> update(String orderId, Order order);
 
@@ -46,8 +62,26 @@ class FirestoreOrderRepository implements OrderRepository {
 
   @override
   Future<String> place(Order order) async {
-    final doc = await _orders.add(order.toMap());
+    final doc = await _orders.add({
+      ...order.toMap(),
+      // وقت الخادم للترتيب والفلترة بدل ساعة جهاز العميل.
+      'serverCreatedAt': FieldValue.serverTimestamp(),
+    });
     return doc.id;
+  }
+
+  /// تغيير حالة مع توقيت وسجل وحقول إضافية في كتابة واحدة.
+  Future<void> _changeStatus(String orderId, OrderStatus status,
+      [Map<String, dynamic> extra = const {}]) {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    return _orders.doc(orderId).update({
+      'status': status.name,
+      'statusUpdatedAt': nowIso,
+      'statusHistory': FieldValue.arrayUnion([
+        {'status': status.name, 'at': nowIso},
+      ]),
+      ...extra,
+    });
   }
 
   // نرتّب في التطبيق بدل orderBy في الاستعلام، فلا نحتاج فهرساً مركّباً
@@ -88,6 +122,10 @@ class FirestoreOrderRepository implements OrderRepository {
   Future<void> updateDriverLocation(String orderId, double lat, double lng) {
     return _orders.doc(orderId).update({
       'driverLocation': {'lat': lat, 'lng': lng},
+      // وقت الخادم لآخر موقع: يكشف للعميل انقطاع إشارة المندوب، ويُعدّ نبضاً
+      // يُبقي الحجز حيّاً.
+      'driverLocationAt': FieldValue.serverTimestamp(),
+      'driverDeviceAt': FieldValue.serverTimestamp(),
     });
   }
 
@@ -96,11 +134,35 @@ class FirestoreOrderRepository implements OrderRepository {
     final ref = _orders.doc(orderId);
     return _firestore.runTransaction<bool>((tx) async {
       final snap = await tx.get(ref);
-      final current = (snap.data()?['driverDeviceId'] as String?) ?? '';
-      if (current.isNotEmpty && current != deviceId) return false;
-      tx.set(ref, {'driverDeviceId': deviceId}, SetOptions(merge: true));
+      final data = snap.data() ?? const <String, dynamic>{};
+      final current = (data['driverDeviceId'] as String?) ?? '';
+      final at = (data['driverDeviceAt'] as Timestamp?)?.toDate();
+      // الحجز ساري فقط إن كان من جهاز آخر وتلقّى نبضاً مؤخراً.
+      final stale =
+          at == null || DateTime.now().difference(at) > kDeliveryLockTtl;
+      if (current.isNotEmpty && current != deviceId && !stale) return false;
+      tx.set(
+        ref,
+        {
+          'driverDeviceId': deviceId,
+          'driverDeviceAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
       return true;
     });
+  }
+
+  @override
+  Future<void> heartbeat(String orderId) {
+    return _orders
+        .doc(orderId)
+        .update({'driverDeviceAt': FieldValue.serverTimestamp()});
+  }
+
+  @override
+  Future<void> updateTripPosition(String orderId, int stopsBefore) {
+    return _orders.doc(orderId).update({'tripStopsBefore': stopsBefore});
   }
 
   @override
@@ -116,8 +178,17 @@ class FirestoreOrderRepository implements OrderRepository {
   }
 
   @override
-  Future<void> cancel(String orderId) {
-    return _orders.doc(orderId).update({'status': OrderStatus.cancelled.name});
+  Future<void> cancel(String orderId, {required String by, String? reason}) {
+    return _changeStatus(orderId, OrderStatus.cancelled, {
+      'cancelledBy': by,
+      if (reason != null && reason.isNotEmpty) 'cancelReason': reason,
+    });
+  }
+
+  @override
+  Future<void> markDelivered(String orderId, {required String by}) {
+    return _changeStatus(
+        orderId, OrderStatus.delivered, {'deliveredBy': by});
   }
 
   @override
@@ -126,17 +197,9 @@ class FirestoreOrderRepository implements OrderRepository {
   }
 
   @override
-  Future<void> updateStatus(String orderId, OrderStatus status) {
-    final nowIso = DateTime.now().toUtc().toIso8601String();
-    return _orders.doc(orderId).update({
-      'status': status.name,
-      'statusUpdatedAt': nowIso,
+  Future<void> updateStatus(String orderId, OrderStatus status) =>
       // نُلحق الحدث بسجل الحالات ليبقى تاريخ الطلب كاملاً.
-      'statusHistory': FieldValue.arrayUnion([
-        {'status': status.name, 'at': nowIso},
-      ]),
-    });
-  }
+      _changeStatus(orderId, status);
 }
 
 /// نسخة في الذاكرة لتشغيل الواجهة بدون Firebase.
@@ -198,8 +261,19 @@ class DevOrderRepository implements OrderRepository {
       String orderId, double lat, double lng) async {
     final index = _orders.indexWhere((o) => o.id == orderId);
     if (index == -1) return;
-    _orders[index] =
-        _orders[index].copyWith(driverLat: lat, driverLng: lng);
+    _orders[index] = _orders[index].copyWith(
+        driverLat: lat, driverLng: lng, driverLocationAt: DateTime.now());
+    _emit();
+  }
+
+  @override
+  Future<void> heartbeat(String orderId) async {}
+
+  @override
+  Future<void> updateTripPosition(String orderId, int stopsBefore) async {
+    final index = _orders.indexWhere((o) => o.id == orderId);
+    if (index == -1) return;
+    _orders[index] = _orders[index].copyWith(tripStopsBefore: stopsBefore);
     _emit();
   }
 
@@ -211,14 +285,36 @@ class DevOrderRepository implements OrderRepository {
   Future<void> releaseDelivery(String orderId, String deviceId) async {}
 
   @override
-  Future<void> cancel(String orderId) async {
+  Future<void> cancel(String orderId,
+      {required String by, String? reason}) async {
     final index = _orders.indexWhere((o) => o.id == orderId);
     if (index == -1) return;
-    final old = _orders[index];
-    _orders[index] = Order.fromMap(orderId, {
-      ...old.toMap(),
-      'status': OrderStatus.cancelled.name,
-    });
+    final current = _orders[index];
+    _orders[index] = current.copyWith(
+      status: OrderStatus.cancelled,
+      cancelledBy: by,
+      cancelReason: reason,
+      statusHistory: [
+        ...current.statusHistory,
+        OrderStatusEvent(status: OrderStatus.cancelled, at: DateTime.now()),
+      ],
+    );
+    _emit();
+  }
+
+  @override
+  Future<void> markDelivered(String orderId, {required String by}) async {
+    final index = _orders.indexWhere((o) => o.id == orderId);
+    if (index == -1) return;
+    final current = _orders[index];
+    _orders[index] = current.copyWith(
+      status: OrderStatus.delivered,
+      deliveredBy: by,
+      statusHistory: [
+        ...current.statusHistory,
+        OrderStatusEvent(status: OrderStatus.delivered, at: DateTime.now()),
+      ],
+    );
     _emit();
   }
 
@@ -318,10 +414,17 @@ class DevOrderRepository implements OrderRepository {
 
     final list = <Order>[];
     var i = 0;
-    for (var n = 0; n < 12; n++) list.add(make(i++, 0, 0)); // آخر 24 ساعة
-    for (var n = 0; n < 40; n++) list.add(make(i++, 1, 7)); // آخر أسبوع
-    for (var n = 0; n < 100; n++) list.add(make(i++, 8, 30)); // آخر شهر
-    for (var n = 0; n < 120; n++) list.add(make(i++, 31, 365)); // آخر سنة
+    // آخر 24 ساعة، آخر أسبوع، آخر شهر، آخر سنة.
+    for (final (count, from, to) in const [
+      (12, 0, 0),
+      (40, 1, 7),
+      (100, 8, 30),
+      (120, 31, 365),
+    ]) {
+      for (var n = 0; n < count; n++) {
+        list.add(make(i++, from, to));
+      }
+    }
     return list;
   }
 }

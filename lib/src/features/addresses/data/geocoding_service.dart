@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../../../core/map/map_config.dart';
 import '../../profile/domain/jordan_places.dart';
 
 /// نتيجة عكس الترميز الجغرافي: تفاصيل العنوان المستنبطة من الإحداثيات.
@@ -38,19 +39,24 @@ class GeocodingService {
   const GeocodingService();
 
   Future<ReverseGeocodeResult?> reverse(double lat, double lng) async {
-    final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
-      'format': 'jsonv2',
-      'lat': '$lat',
-      'lon': '$lng',
-      'zoom': '18',
-      'addressdetails': '1',
-      'accept-language': 'ar',
-    });
+    // الخادم من MapConfig (Nominatim العام افتراضياً، أو مزوّد متوافق بمفتاح).
+    final uri = Uri.parse('${MapConfig.geocodingBaseUrl}/reverse').replace(
+      queryParameters: {
+        'format': 'json',
+        'lat': '$lat',
+        'lon': '$lng',
+        'zoom': '18',
+        'addressdetails': '1',
+        'accept-language': 'ar',
+        if (MapConfig.geocodingApiKey.isNotEmpty)
+          'key': MapConfig.geocodingApiKey,
+      },
+    );
 
     try {
-      final res = await http.get(uri, headers: {
+      final res = await http.get(uri, headers: const {
         // مطلوب من سياسة Nominatim: معرّف تطبيق حقيقي.
-        'User-Agent': 'GhaithApp/1.0 (water delivery; contact support@ghaith.app)',
+        'User-Agent': MapConfig.userAgent,
       }).timeout(const Duration(seconds: 12));
 
       if (res.statusCode != 200) return null;

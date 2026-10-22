@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ui/app_dialogs.dart';
 import '../../../core/storage/image_upload_field.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
@@ -75,8 +76,6 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.navy),
         title: Text(_isEditing ? 'تعديل المنتج' : 'إضافة منتج جديد',
             style: const TextStyle(
@@ -150,7 +149,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             const SizedBox(height: 4),
             const Text(
               'تُحسب عند الإضافة عند باب العمارة وليس عند باب المنزل.',
-              style: TextStyle(color: Colors.grey, fontSize: 10),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 10),
             ),
           ],
           if (_isEditing) ...[
@@ -159,9 +158,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
               child: TextButton.icon(
                 onPressed: busy ? null : _delete,
                 icon: Icon(Icons.delete_outline,
-                    color: Colors.red.shade400, size: 18),
+                    color: AppColors.danger, size: 18),
                 label: Text('حذف المنتج',
-                    style: TextStyle(color: Colors.red.shade400)),
+                    style: TextStyle(color: AppColors.danger)),
               ),
             ),
           ],
@@ -207,11 +206,11 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade300),
+          borderSide: BorderSide(color: AppColors.border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade300),
+          borderSide: BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -227,7 +226,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade300),
+        border: Border.all(color: AppColors.border),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<ProductCategory>(
@@ -253,7 +252,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(color: AppColors.border),
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
@@ -289,7 +288,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             child: Text(label,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    color: selected ? Colors.white : Colors.grey,
+                    color: selected ? Colors.white : AppColors.textSecondary,
                     fontWeight: FontWeight.bold,
                     fontSize: 12)),
           ),
@@ -304,7 +303,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: Colors.grey.shade300),
+            border: Border.all(color: AppColors.border),
           ),
           child: Row(
             children: [
@@ -334,7 +333,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       child: Row(
         children: [
           Switch(
-              value: value, activeColor: AppColors.primary, onChanged: onChanged),
+              value: value, onChanged: onChanged),
           const Spacer(),
           Text(label,
               style: const TextStyle(
@@ -440,22 +439,14 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   }
 
   Future<void> _delete() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('حذف المنتج؟'),
-        content: Text('سيُحذف «${widget.product!.name}» نهائياً.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('تراجع')),
-          TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('حذف')),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'حذف المنتج؟',
+      message: 'سيُحذف «${widget.product!.name}» نهائياً.',
+      confirmLabel: 'حذف',
+      icon: Icons.delete_outline_rounded,
     );
-    if (!(confirmed ?? false)) return;
+    if (!confirmed) return;
     final ok =
         await ref.read(productAdminProvider.notifier).delete(widget.product!.id);
     if (!mounted) return;

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/responsive/responsive.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_tokens.dart';
 
-/// بطاقة الرسمة التوضيحية. تعرض عنصراً بديلاً إذا لم تُضَف الصورة بعد.
+/// بطاقة الرسمة التوضيحية (4:3) بزوايا ناعمة وظل أزرق خفيف.
+/// تعرض بديلاً مائياً إذا لم تُضَف الصورة بعد.
 class OnboardingImage extends StatelessWidget {
   const OnboardingImage({super.key, required this.asset});
 
@@ -12,17 +13,18 @@ class OnboardingImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AspectRatio(
-      aspectRatio: 1,
+      aspectRatio: 4 / 3,
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.cardSurface,
-          borderRadius: BorderRadius.circular(context.scale(24)),
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: AppShadows.lg,
         ),
         clipBehavior: Clip.antiAlias,
         child: Image.asset(
           asset,
           fit: BoxFit.cover,
-          errorBuilder: (context, error, stack) => const _MissingAssetPlaceholder(),
+          errorBuilder: (_, _, _) => const _MissingAssetPlaceholder(),
         ),
       ),
     );
@@ -34,11 +36,10 @@ class _MissingAssetPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Icon(
-        Icons.water_drop_outlined,
-        size: 64,
-        color: AppColors.dotInactive,
+    return const DecoratedBox(
+      decoration: BoxDecoration(gradient: AppGradients.water),
+      child: Center(
+        child: Icon(Icons.water_drop_rounded, size: 72, color: Colors.white),
       ),
     );
   }

@@ -35,8 +35,8 @@ class OwnerFinanceScreen extends ConsumerWidget {
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: fin.debt > 0
-                    ? [Colors.red.shade400, Colors.red.shade700]
-                    : [Colors.green.shade400, Colors.green.shade700],
+                    ? [AppColors.danger, AppColors.dangerInk]
+                    : [AppColors.success, AppColors.successInk],
               ),
               borderRadius: BorderRadius.circular(18),
             ),
@@ -84,15 +84,15 @@ class OwnerFinanceScreen extends ConsumerWidget {
           Row(
             children: [
               _stat('محصّلة', _m(fin.collected), Icons.check_circle,
-                  color: Colors.green),
+                  color: AppColors.successInk),
               const SizedBox(width: 12),
               _stat('متبقّية', _m(fin.debt), Icons.schedule,
-                  color: fin.debt > 0 ? Colors.red : Colors.grey),
+                  color: fin.debt > 0 ? AppColors.danger : AppColors.textSecondary),
             ],
           ),
           const SizedBox(height: 24),
           const Text('سجل التحصيلات',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
           const SizedBox(height: 10),
           settlements.when(
             loading: () =>
@@ -142,8 +142,8 @@ class OwnerFinanceScreen extends ConsumerWidget {
                               ),
                               Text('- ${_m(s.amount)}',
                                   style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.green)),
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.successInk)),
                             ],
                           ),
                         ),
@@ -171,7 +171,7 @@ class OwnerFinanceScreen extends ConsumerWidget {
               const SizedBox(height: 8),
               Text(value,
                   style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w800)),
+                      fontSize: 18, fontWeight: FontWeight.w700)),
               Text(label,
                   style: const TextStyle(
                       color: AppColors.textSecondary, fontSize: 12)),

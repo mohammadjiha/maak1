@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../profile/domain/jordan_place_match.dart';
+
 @immutable
 class Station {
   const Station({
@@ -27,12 +29,26 @@ class Station {
     this.phone = '',
     this.ownerId = '',
     this.blocked = false,
+    this.reviewStatus = '',
+    this.reviewNote = '',
+    this.district = '',
+    this.address = '',
   });
 
   final String id;
   final String name;
+
+  /// المحافظة (من القوائم الرسمية، مثل العميل تماماً).
   final String city;
+
+  /// المنطقة/التجمّع داخل اللواء.
   final String region;
+
+  /// اللواء داخل المحافظة.
+  final String district;
+
+  /// العنوان التفصيلي كما يكتبه صاحب المحطة: الشارع، رقم المبنى، علامة مميزة.
+  final String address;
   final double latitude;
   final double longitude;
   final double rating;
@@ -68,7 +84,18 @@ class Station {
   /// محظورة من الإدارة — تُخفى عن العملاء.
   final bool blocked;
 
+  /// نتيجة مراجعة الإدارة لطلب التوثيق: '' أو need_docs أو rejected أو
+  /// approved، مع ملاحظة المشرف. تُقرأ فقط (لا يكتبها التطبيق في toMap).
+  final String reviewStatus;
+  final String reviewNote;
+
   bool get hasWorkingHours => opensAt.isNotEmpty && closesAt.isNotEmpty;
+
+  /// العنوان كاملاً من الأدق للأعم: التفصيلي ← المنطقة ← اللواء ← المحافظة.
+  String get fullAddress => joinPlaceParts([address, region, district, city]);
+
+  /// المنطقة والمحافظة فقط (سطر مختصر للبطاقات).
+  String get shortAddress => joinPlaceParts([region, city]);
 
   /// حُدّد للمحطة موقع دقيق على الخريطة.
   bool get hasLocation => latitude != 0 && longitude != 0;
@@ -77,6 +104,7 @@ class Station {
   bool get isInfoComplete =>
       name.trim().isNotEmpty &&
       city.trim().isNotEmpty &&
+      district.trim().isNotEmpty &&
       region.trim().isNotEmpty &&
       phone.trim().isNotEmpty &&
       hasWorkingHours &&
@@ -93,6 +121,8 @@ class Station {
       name: map['name'] as String? ?? '',
       city: map['city'] as String? ?? '',
       region: map['region'] as String? ?? '',
+      district: map['district'] as String? ?? '',
+      address: map['address'] as String? ?? '',
       latitude: (location?['lat'] as num?)?.toDouble() ?? 0,
       longitude: (location?['lng'] as num?)?.toDouble() ?? 0,
       rating: (map['rating'] as num?)?.toDouble() ?? 0,
@@ -111,6 +141,8 @@ class Station {
       phone: map['phone'] as String? ?? '',
       ownerId: map['ownerId'] as String? ?? '',
       blocked: map['blocked'] as bool? ?? false,
+      reviewStatus: map['reviewStatus'] as String? ?? '',
+      reviewNote: map['reviewNote'] as String? ?? '',
     );
   }
 
@@ -119,6 +151,8 @@ class Station {
         'name': name,
         'city': city,
         'region': region,
+        'district': district,
+        'address': address,
         'location': {'lat': latitude, 'lng': longitude},
         'rating': rating,
         'ratingCount': ratingCount,
@@ -142,6 +176,8 @@ class Station {
     String? name,
     String? city,
     String? region,
+    String? district,
+    String? address,
     double? latitude,
     double? longitude,
     double? rating,
@@ -164,6 +200,8 @@ class Station {
       name: name ?? this.name,
       city: city ?? this.city,
       region: region ?? this.region,
+      district: district ?? this.district,
+      address: address ?? this.address,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       rating: rating ?? this.rating,
@@ -182,6 +220,8 @@ class Station {
       phone: phone ?? this.phone,
       ownerId: ownerId,
       blocked: blocked ?? this.blocked,
+      reviewStatus: reviewStatus,
+      reviewNote: reviewNote,
     );
   }
 

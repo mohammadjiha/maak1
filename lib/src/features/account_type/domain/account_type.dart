@@ -5,13 +5,13 @@ enum AccountType {
   customer(
     id: 'customer',
     title: 'عميل',
-    description: 'اطلب المياه من المحطات القريبة وتابع التوصيل بكل سهولة.',
+    description: 'اطلب المياه من أقرب محطة وتابع التوصيل على الخريطة.',
     icon: Icons.person_outline,
   ),
   stationOwner(
     id: 'station_owner',
     title: 'صاحب محطة',
-    description: 'استقبل الطلبات وأدر منتجاتك ومبيعاتك بكفاءة واحترافية.',
+    description: 'استقبل الطلبات، أدر منتجاتك، وتابع مبيعاتك ومحفظتك.',
     icon: Icons.storefront_outlined,
   );
 

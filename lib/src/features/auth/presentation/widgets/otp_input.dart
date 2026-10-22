@@ -155,18 +155,30 @@ class _OtpBox extends StatelessWidget {
           style: TextStyle(
             fontSize: context.scale(22),
             fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+            color: hasError ? AppColors.dangerInk : AppColors.navy,
           ),
+          cursorColor: AppColors.primary,
           decoration: InputDecoration(
             counterText: '',
             filled: true,
-            fillColor: AppColors.surface,
+            // الخانة الممتلئة تأخذ لوناً سماوياً فيظهر التقدّم بصرياً.
+            fillColor: hasError
+                ? AppColors.dangerSoft
+                : filled
+                    ? AppColors.water50
+                    : AppColors.surface,
             contentPadding: EdgeInsets.zero,
             enabledBorder: _border(
-              hasError ? Colors.red.shade400 : AppColors.border,
+              hasError
+                  ? AppColors.danger
+                  : filled
+                      ? AppColors.water200
+                      : AppColors.border,
             ),
-            focusedBorder: _border(AppColors.primary, width: 1.6),
-            border: _border(filled ? AppColors.primary : AppColors.border),
+            focusedBorder: _border(
+                hasError ? AppColors.danger : AppColors.primary,
+                width: 1.8),
+            border: _border(AppColors.border),
           ),
         ),
       ),
@@ -175,7 +187,7 @@ class _OtpBox extends StatelessWidget {
 
   OutlineInputBorder _border(Color color, {double width = 1.2}) {
     return OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: color, width: width),
     );
   }

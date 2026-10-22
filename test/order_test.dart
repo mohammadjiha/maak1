@@ -88,11 +88,33 @@ void main() {
       final repository = DevOrderRepository();
       final id = await repository.place(_order);
 
-      await repository.cancel(id);
+      await repository.cancel(id, by: 'customer', reason: 'ألغاه العميل');
       final orders = await repository.watchForCustomer('u1').first;
 
       expect(orders.length, 1);
       expect(orders.first.status, OrderStatus.cancelled);
+      // يُسجَّل من ألغى ولماذا، ويُضاف الإلغاء لسجل الحالات.
+      expect(orders.first.cancelledBy, 'customer');
+      expect(orders.first.cancelReason, 'ألغاه العميل');
+      expect(orders.first.statusHistory.last.status, OrderStatus.cancelled);
+    });
+
+    test('المحطة تؤكّد التسليم فيُسجَّل أنها من أكّدت', () async {
+      final repository = DevOrderRepository();
+      final id = await repository.place(_order);
+
+      await repository.markDelivered(id, by: 'station');
+      final orders = await repository.watchForCustomer('u1').first;
+
+      expect(orders.first.status, OrderStatus.delivered);
+      expect(orders.first.deliveredBy, 'station');
+    });
+  });
+
+  group('generateOrderNumber', () {
+    test('بصيغة GH-يوم-رموز وبلا أحرف ملتبسة', () {
+      final n = generateOrderNumber(DateTime(2026, 10, 9));
+      expect(n, matches(RegExp(r'^GH-261009-[A-HJ-NP-Z2-9]{4}$')));
     });
   });
 }

@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/responsive/responsive.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/ui/ds.dart';
 import '../../application/cart_providers.dart';
 import '../../application/station_providers.dart';
 import '../../domain/product.dart';
 import '../product_details_screen.dart';
 
-/// بطاقة منتج مع عدّاد الكمية.
+/// بطاقة منتج: صورة مائية، الاسم والوصف، السعر بالكحلي، ثم زر «+»
+/// يتحوّل إلى عدّاد كمية عند الإضافة.
 class ProductTile extends ConsumerWidget {
   const ProductTile({
     super.key,
@@ -28,10 +30,20 @@ class ProductTile extends ConsumerWidget {
     final notifier = ref.read(cartProvider(stationId).notifier);
 
     final station = ref.watch(stationProvider(stationId)).value;
+    // لا إضافة للسلة والمحطة مغلقة (يوضّح ذلك شريط أعلى الصفحة).
+    final closed = station != null && !station.isOpen;
+
+    void setQty(int value) {
+      HapticFeedback.selectionClick();
+      notifier.setQuantity(product, value);
+    }
 
     return Opacity(
-      opacity: product.isAvailable ? 1 : 0.5,
-      child: GestureDetector(
+      opacity: product.isAvailable ? 1 : 0.55,
+      child: AppCard(
+        padding: const EdgeInsets.all(12),
+        // إبراز خفيف للمنتج الموجود في السلة.
+        borderColor: quantity > 0 ? AppColors.water200 : null,
         onTap: () {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -43,68 +55,89 @@ class ProductTile extends ConsumerWidget {
             ),
           );
         },
-        child: Container(
-          padding: EdgeInsets.all(context.scale(12)),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Thumbnail(imageUrl: product.imageUrl),
+            WaterThumb(imageUrl: product.imageUrl, size: 72),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          product.name,
-                          style: TextStyle(
-                            fontSize: context.scale(14),
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                      if (product.isAvailable)
-                        const _Tag(label: 'متوفر', color: Colors.green)
-                      else
-                        const _Tag(label: 'غير متوفر', color: Colors.grey),
-                    ],
+                  Text(
+                    product.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                      height: 1.35,
+                    ),
                   ),
                   if (product.description.isNotEmpty) ...[
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       product.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: AppColors.textSecondary,
                         height: 1.5,
                       ),
                     ),
                   ],
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
-                      Text(
-                        '${product.price.toStringAsFixed(2)} د.أ',
-                        style: TextStyle(
-                          fontSize: context.scale(14),
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.primaryDark,
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: product.price.toStringAsFixed(2),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.navy,
+                                ),
+                              ),
+                              const TextSpan(
+                                text: ' د.أ',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      if (product.isAvailable)
-                        _QuantityStepper(
-                          quantity: quantity,
-                          onChanged: (value) =>
-                              notifier.setQuantity(product, value),
+                      if (!product.isAvailable)
+                        const StatusBadge(
+                            label: 'غير متوفر', tone: BadgeTone.neutral)
+                      else if (closed)
+                        const Text(
+                          'متاح عند فتح المحطة',
+                          style: TextStyle(
+                              fontSize: 11.5, color: AppColors.textSecondary),
+                        )
+                      else
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 180),
+                          transitionBuilder: (c, a) =>
+                              ScaleTransition(scale: a, child: c),
+                          child: quantity == 0
+                              ? _AddButton(
+                                  key: const ValueKey('add'),
+                                  onTap: () => setQty(1),
+                                )
+                              : _QuantityStepper(
+                                  key: const ValueKey('stepper'),
+                                  quantity: quantity,
+                                  onChanged: setQty,
+                                ),
                         ),
                     ],
                   ),
@@ -114,75 +147,44 @@ class ProductTile extends ConsumerWidget {
           ],
         ),
       ),
-    ),
     );
   }
 }
 
-class _Thumbnail extends StatelessWidget {
-  const _Thumbnail({required this.imageUrl});
+/// زر إضافة مربّع أزرق (بهدف لمس 44).
+class _AddButton extends StatelessWidget {
+  const _AddButton({super.key, required this.onTap});
 
-  final String imageUrl;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final size = context.scale(64);
-    final placeholder = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: AppColors.cardSurface,
+    return Tooltip(
+      message: 'إضافة للسلة',
+      child: Material(
+        color: AppColors.primary,
         borderRadius: BorderRadius.circular(12),
-      ),
-      child: const Icon(
-        Icons.water_drop_outlined,
-        color: AppColors.dotInactive,
-      ),
-    );
-
-    if (imageUrl.isEmpty) return placeholder;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Image.network(
-        imageUrl,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stack) => placeholder,
-      ),
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          color: color,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: const SizedBox(
+            width: 44,
+            height: 40,
+            child: Icon(Icons.add_rounded, color: Colors.white, size: 22),
+          ),
         ),
       ),
     );
   }
 }
 
+/// عدّاد كمية: خلفية سماوية، ناقص أبيض، زائد أزرق ممتلئ.
 class _QuantityStepper extends StatelessWidget {
-  const _QuantityStepper({required this.quantity, required this.onChanged});
+  const _QuantityStepper({
+    super.key,
+    required this.quantity,
+    required this.onChanged,
+  });
 
   final int quantity;
   final ValueChanged<int> onChanged;
@@ -190,31 +192,37 @@ class _QuantityStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: AppColors.cardSurface,
-        borderRadius: BorderRadius.circular(10),
+        color: AppColors.water50,
+        borderRadius: BorderRadius.circular(13),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           _StepButton(
-            icon: Icons.remove,
-            // لا ننقص تحت الصفر.
-            onTap: quantity == 0 ? null : () => onChanged(quantity - 1),
+            icon: quantity == 1
+                ? Icons.delete_outline_rounded
+                : Icons.remove_rounded,
+            tooltip: quantity == 1 ? 'إزالة' : 'إنقاص',
+            onTap: () => onChanged(quantity - 1),
           ),
           SizedBox(
-            width: 32,
+            width: 30,
             child: Text(
               '$quantity',
               textAlign: TextAlign.center,
               style: const TextStyle(
+                fontSize: 15,
                 fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                color: AppColors.navy,
               ),
             ),
           ),
           _StepButton(
-            icon: Icons.add,
+            icon: Icons.add_rounded,
+            tooltip: 'زيادة',
+            filled: true,
             onTap: () => onChanged(quantity + 1),
           ),
         ],
@@ -224,22 +232,37 @@ class _QuantityStepper extends StatelessWidget {
 }
 
 class _StepButton extends StatelessWidget {
-  const _StepButton({required this.icon, required this.onTap});
+  const _StepButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.filled = false,
+  });
 
   final IconData icon;
-  final VoidCallback? onTap;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Icon(
-          icon,
-          size: 18,
-          color: onTap == null ? AppColors.dotInactive : AppColors.primary,
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: filled ? AppColors.primary : AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 38,
+            height: 36,
+            child: Icon(
+              icon,
+              size: 19,
+              color: filled ? Colors.white : AppColors.primaryDark,
+            ),
+          ),
         ),
       ),
     );

@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../orders/domain/order.dart';
 import '../../reports/application/reports_providers.dart';
-import '../../stations/application/station_owner_providers.dart';
 
 /// نسبة العمولة الافتراضية للمنصّة (مطابقة للوحة الأدمن).
 const kDefaultCommissionRate = 0.10;

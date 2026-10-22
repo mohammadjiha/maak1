@@ -2,19 +2,21 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/app_top_bar.dart';
+import '../../../core/ui/app_errors.dart';
+import '../../../core/ui/ds.dart';
+import '../../account_type/application/account_type_providers.dart';
+import '../../account_type/domain/account_type.dart';
 import '../../legal/legal_screen.dart';
 import '../application/phone_auth_controller.dart';
 import '../domain/auth_mode.dart';
 import 'email_login_screen.dart';
-import 'forgot_password_screen.dart';
 import 'otp_screen.dart';
+import 'widgets/auth_scaffold.dart';
 import 'widgets/phone_field.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key, this.mode = AuthMode.signIn});
+  const LoginScreen({super.key, this.mode = AuthMode.auto});
 
   final AuthMode mode;
 
@@ -64,133 +66,119 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final state = ref.watch(phoneAuthControllerProvider);
     final isLoading = state.isLoading;
     final isSignUp = widget.mode == AuthMode.signUp;
+    final isAuto = widget.mode == AuthMode.auto;
+    final accountType = ref.watch(accountTypeProvider);
 
-    return Scaffold(
-      body: SafeArea(
-        child: ResponsiveCenter(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: context.pagePadding),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppTopBar(
-                    onBack: Navigator.of(context).canPop()
-                        ? () => Navigator.of(context).pop()
-                        : null,
-                  ),
-                  SizedBox(height: context.scale(24)),
-                  Center(
-                    child: Image.asset(
-                      'assets/images/logo.png',
-                      width: context.scale(110),
-                      height: context.scale(110),
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stack) => Icon(
-                        Icons.water_drop,
-                        size: context.scale(90),
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: context.scale(20)),
-                  Text(
-                    isSignUp ? 'إنشاء حساب جديد' : 'تسجيل الدخول',
-                    style: TextStyle(
-                      fontSize: context.scale(28),
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: context.scale(8)),
-                  Text(
-                    isSignUp
-                        ? 'أدخل رقم هاتفك وسنرسل لك رمز تحقق لتفعيل حسابك.'
-                        : 'أدخل رقم هاتفك لإرسال رمز التحقق.',
-                    style: TextStyle(
-                      fontSize: context.scale(15),
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  SizedBox(height: context.scale(32)),
-                  Text(
-                    'رقم الهاتف',
-                    style: TextStyle(
-                      fontSize: context.scale(14),
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: context.scale(8)),
-                  PhoneField(
-                    controller: _phoneController,
-                    country: _country,
-                    onCountryChanged: (value) =>
-                        setState(() => _country = value),
-                    errorText: _validationError ??
-                        (state.hasError ? '${state.error}' : null),
-                    onSubmitted: _submit,
-                  ),
-                  SizedBox(height: context.scale(24)),
-                  ElevatedButton(
-                    onPressed: isLoading ? null : _submit,
-                    child: isLoading
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.4,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text('إرسال رمز التحقق'),
-                  ),
-                  // الاسترجاع يسأل عن طريقة التسجيل، فالرابط مفيد هنا أيضاً
-                  // لمن أنشأ حسابه بالبريد ووصل لشاشة الهاتف.
-                  if (!isSignUp)
-                    TextButton(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ForgotPasswordScreen(),
-                        ),
-                      ),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.primary,
-                      ),
-                      child: const Text('نسيت كلمة المرور؟'),
-                    ),
-                  SizedBox(height: context.scale(8)),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => EmailLoginScreen(mode: widget.mode),
-                      ),
-                    ),
-                    child: Text(
-                      isSignUp
-                          ? 'إنشاء حساب بالبريد الإلكتروني'
-                          : 'الدخول بالبريد الإلكتروني',
-                    ),
-                  ),
-                  _ModeSwitch(
-                    isSignUp: isSignUp,
-                    onSwitch: () => Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(
-                        builder: (_) => LoginScreen(
-                          mode: isSignUp ? AuthMode.signIn : AuthMode.signUp,
-                        ),
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: context.scale(8)),
-                  const _TermsText(),
-                  SizedBox(height: context.scale(24)),
-                ],
+    return AuthScaffold(
+      onBack: Navigator.of(context).canPop()
+          ? () => Navigator.of(context).pop()
+          : null,
+      // تذكير بنوع الحساب المختار في الشاشة السابقة.
+      trailing: accountType == null
+          ? null
+          : StatusBadge(
+              label: accountType == AccountType.stationOwner
+                  ? 'حساب صاحب محطة'
+                  : 'حساب عميل',
+              icon: accountType == AccountType.stationOwner
+                  ? Icons.storefront_rounded
+                  : Icons.person_rounded,
+            ),
+      hero: const AuthBadge(icon: Icons.smartphone_rounded),
+      title: isAuto
+          ? 'أدخل رقم هاتفك'
+          : isSignUp
+              ? 'إنشاء حساب جديد'
+              : 'تسجيل الدخول',
+      subtitle: isAuto
+          ? 'بنرسلك رمز تحقق برسالة نصية. رقمك مسجّل؟ بندخّلك مباشرة، وإذا جديد بنكمّل إنشاء حسابك.'
+          : isSignUp
+              ? 'أدخل رقم هاتفك وسنرسل لك رمز تحقق لتفعيل حسابك.'
+              : 'أدخل رقم هاتفك لإرسال رمز التحقق.',
+      children: [
+        const Text(
+          'رقم الهاتف',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        PhoneField(
+          controller: _phoneController,
+          country: _country,
+          onCountryChanged: (value) => setState(() => _country = value),
+          errorText: _validationError ??
+              (state.hasError ? friendlyError(state.error) : null),
+          onSubmitted: _submit,
+        ),
+        const SizedBox(height: 20),
+        LoadingButton(
+          label: 'إرسال رمز التحقق',
+          loading: isLoading,
+          onPressed: _submit,
+        ),
+        const SizedBox(height: 18),
+        const _OrDivider(),
+        const SizedBox(height: 14),
+        // «نسيت كلمة المرور» تخصّ البريد فقط (الهاتف بلا كلمة سر)،
+        // وموجودة في شاشة البريد.
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => EmailLoginScreen(
+                mode: isAuto ? AuthMode.signIn : widget.mode,
               ),
             ),
           ),
+          icon: const Icon(Icons.alternate_email_rounded, size: 19),
+          label: Text(
+            isAuto
+                ? 'المتابعة بالبريد الإلكتروني'
+                : isSignUp
+                    ? 'إنشاء حساب بالبريد الإلكتروني'
+                    : 'الدخول بالبريد الإلكتروني',
+          ),
         ),
-      ),
+        if (!isAuto) ...[
+          const SizedBox(height: 4),
+          _ModeSwitch(
+            isSignUp: isSignUp,
+            onSwitch: () => Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (_) => LoginScreen(
+                  mode: isSignUp ? AuthMode.signIn : AuthMode.signUp,
+                ),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+        const _TermsText(),
+      ],
+    );
+  }
+}
+
+/// فاصل «أو» بين طريقتي الدخول.
+class _OrDivider extends StatelessWidget {
+  const _OrDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      children: [
+        Expanded(child: Divider()),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12),
+          child: Text(
+            'أو',
+            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          ),
+        ),
+        Expanded(child: Divider()),
+      ],
     );
   }
 }
@@ -209,14 +197,13 @@ class _ModeSwitch extends StatelessWidget {
       children: [
         Text(
           isSignUp ? 'لديك حساب بالفعل؟' : 'ليس لديك حساب؟',
-          style: TextStyle(
-            fontSize: context.scale(13),
+          style: const TextStyle(
+            fontSize: 13.5,
             color: AppColors.textSecondary,
           ),
         ),
         TextButton(
           onPressed: onSwitch,
-          style: TextButton.styleFrom(foregroundColor: AppColors.primary),
           child: Text(isSignUp ? 'تسجيل الدخول' : 'إنشاء حساب'),
         ),
       ],
@@ -229,10 +216,10 @@ class _TermsText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final linkStyle = TextStyle(
-      fontSize: context.scale(12),
+    const linkStyle = TextStyle(
+      fontSize: 12.5,
       color: AppColors.primary,
-      decoration: TextDecoration.underline,
+      fontWeight: FontWeight.w600,
     );
 
     void openLegal(Widget screen) {
@@ -241,8 +228,8 @@ class _TermsText extends StatelessWidget {
 
     return Text.rich(
       TextSpan(
-        style: TextStyle(
-          fontSize: context.scale(12),
+        style: const TextStyle(
+          fontSize: 12.5,
           color: AppColors.textSecondary,
           height: 1.7,
         ),

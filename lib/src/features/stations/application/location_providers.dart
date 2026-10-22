@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/location/location_service.dart';
+import '../../addresses/application/address_providers.dart';
 import '../../profile/application/profile_providers.dart';
 import '../../profile/domain/jordan_places.dart';
 
@@ -39,9 +40,17 @@ class DeviceLocationNotifier extends AsyncNotifier<Coordinates?> {
 }
 
 /// نقطة الإسناد لحساب المسافات وتوسيط الخريطة، بالترتيب:
-/// موقع الجهاز الآن ← الموقع المحفوظ وقت التسجيل ← مركز مدينة المستخدم.
-/// لا نفترض عمّان لمن سجّل من مدينة أخرى.
+/// عنوان التوصيل المختار (دبوسه على الخريطة) ← موقع الجهاز الآن ← الموقع
+/// المحفوظ وقت التسجيل ← مركز محافظة المستخدم.
+///
+/// عنوان التوصيل أولاً: هو المكان الذي تصل إليه المياه، فالمحطات «القريبة»
+/// تُحسب منه هو — نفس العنوان الظاهر في الرأس وفي السلة وفي الطلب.
 final userLocationProvider = Provider<Coordinates>((ref) {
+  final address = ref.watch(selectedAddressProvider);
+  if (address != null && address.hasCoordinates) {
+    return (lat: address.latitude!, lng: address.longitude!);
+  }
+
   final device = ref.watch(deviceLocationProvider).value;
   if (device != null) return device;
 
@@ -57,7 +66,9 @@ final userLocationProvider = Provider<Coordinates>((ref) {
   return _lastResortCenter;
 });
 
-/// هل نعرض للمستخدم أن الموقع الحيّ غير متاح؟
+/// هل المسافات محسوبة من موقع الجهاز الحيّ (لا من عنوان توصيل محفوظ)؟
 final usingLiveLocationProvider = Provider<bool>((ref) {
+  final address = ref.watch(selectedAddressProvider);
+  if (address != null && address.hasCoordinates) return false;
   return ref.watch(deviceLocationProvider).value != null;
 });

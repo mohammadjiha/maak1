@@ -6,6 +6,7 @@ import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_dialogs.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/app_errors.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
@@ -73,8 +74,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
     if (!ok) return;
     await ref
-        .read(hiddenItemsProvider('blocked_threads').notifier)
-        .hide(widget.threadPath);
+        .read(hiddenItemsControllerProvider.notifier)
+        .hide('blocked_threads', widget.threadPath);
     if (!mounted) return;
     showAppSnack(context, 'تم حظر المحادثة', type: SnackType.success);
     Navigator.of(context).pop();
@@ -101,9 +102,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         elevation: 1,
-        shadowColor: Colors.black12,
+        shadowColor: const Color(0x1A0F4C81),
         iconTheme: const IconThemeData(color: AppColors.navy),
         title: Row(
           children: [
@@ -189,10 +190,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             child: messagesAsync.when(
               loading: () =>
                   const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(
-                child: Text('تعذّر تحميل الرسائل\n$e',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.grey)),
+              error: (e, _) => AppErrorView(
+                error: e,
+                title: 'تعذّر تحميل الرسائل',
+                onRetry: () =>
+                    ref.invalidate(chatMessagesProvider(widget.threadPath)),
               ),
               data: (messages) {
                 if (messages.isEmpty) return const _EmptyChat();
@@ -230,10 +232,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.security, size: 13, color: Colors.red),
+              const Icon(Icons.security, size: 13, color: AppColors.danger),
               const SizedBox(width: 4),
               Text('تجنّب مشاركة معلومات الدفع داخل المحادثة.',
-                  style: TextStyle(color: Colors.grey.shade700, fontSize: 11)),
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 11)),
             ],
           ),
           const SizedBox(height: 10),
@@ -382,13 +384,13 @@ class _EmptyChat extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.chat_bubble_outline, size: 48, color: Colors.grey),
+          Icon(Icons.chat_bubble_outline, size: 48, color: AppColors.textTertiary),
           SizedBox(height: 12),
           Text('ابدأ المحادثة',
               style: TextStyle(fontWeight: FontWeight.w700)),
           SizedBox(height: 6),
           Text('اكتب رسالتك الأولى بالأسفل',
-              style: TextStyle(fontSize: 12, color: Colors.grey)),
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
         ],
       ),
     );

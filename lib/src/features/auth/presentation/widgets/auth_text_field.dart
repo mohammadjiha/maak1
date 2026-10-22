@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 
+/// حقل نصي بعنوان فوقه — يعتمد شكل الحقل من الثيم (أبيض، حواف 14،
+/// إطار أزرق عند التركيز، أحمر عند الخطأ).
 class AuthTextField extends StatelessWidget {
   const AuthTextField({
     super.key,
@@ -12,8 +14,11 @@ class AuthTextField extends StatelessWidget {
     this.obscure = false,
     this.onToggleObscure,
     this.errorText,
+    this.helperText,
     this.autofillHints,
     this.onSubmitted,
+    this.prefixIcon,
+    this.textInputAction,
   });
 
   final String label;
@@ -23,8 +28,11 @@ class AuthTextField extends StatelessWidget {
   final bool obscure;
   final VoidCallback? onToggleObscure;
   final String? errorText;
+  final String? helperText;
   final List<String>? autofillHints;
   final VoidCallback? onSubmitted;
+  final IconData? prefixIcon;
+  final TextInputAction? textInputAction;
 
   @override
   Widget build(BuildContext context) {
@@ -45,39 +53,30 @@ class AuthTextField extends StatelessWidget {
           keyboardType: keyboardType,
           obscureText: obscure,
           autofillHints: autofillHints,
+          textInputAction: textInputAction,
           onSubmitted: (_) => onSubmitted?.call(),
           decoration: InputDecoration(
             hintText: hint,
             errorText: errorText,
-            filled: true,
-            fillColor: AppColors.surface,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 16,
-            ),
+            helperText: helperText,
+            prefixIcon: prefixIcon == null
+                ? null
+                : Icon(prefixIcon, size: 20, color: AppColors.textSecondary),
             suffixIcon: onToggleObscure == null
                 ? null
                 : IconButton(
                     onPressed: onToggleObscure,
                     tooltip: obscure ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور',
                     icon: Icon(
-                      obscure ? Icons.visibility_off : Icons.visibility,
+                      obscure
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
                       color: AppColors.textSecondary,
                     ),
                   ),
-            enabledBorder: _border(AppColors.border),
-            focusedBorder: _border(AppColors.primary, width: 1.6),
-            border: _border(AppColors.border),
           ),
         ),
       ],
-    );
-  }
-
-  OutlineInputBorder _border(Color color, {double width = 1.2}) {
-    return OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: color, width: width),
     );
   }
 }

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/app_top_bar.dart';
+import '../../../core/ui/ds.dart';
 import '../application/email_auth_controller.dart';
 import 'login_screen.dart';
+import 'widgets/auth_scaffold.dart';
 import 'widgets/auth_text_field.dart';
 
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
@@ -48,204 +48,127 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     setState(() => _sent = true);
   }
 
+  void _back() {
+    // الرجوع من نموذج البريد يعيد لاختيار الطريقة أولاً.
+    if (_method != _RecoveryMethod.undecided && !_sent) {
+      setState(() => _method = _RecoveryMethod.undecided);
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(emailAuthControllerProvider);
 
-    return Scaffold(
-      body: SafeArea(
-        child: ResponsiveCenter(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: context.pagePadding),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppTopBar(
-                    onBack: () {
-                      // الرجوع من نموذج البريد يعيد لاختيار الطريقة أولاً.
-                      if (_method != _RecoveryMethod.undecided && !_sent) {
-                        setState(() => _method = _RecoveryMethod.undecided);
-                      } else {
-                        Navigator.of(context).pop();
-                      }
-                    },
-                  ),
-                  SizedBox(height: context.scale(32)),
-                  if (_sent)
-                    ..._successContent(context)
-                  else if (_method == _RecoveryMethod.undecided)
-                    ..._methodChoice(context)
-                  else if (_method == _RecoveryMethod.phone)
-                    ..._phoneContent(context)
-                  else
-                    ..._formContent(context, state),
-                  SizedBox(height: context.scale(24)),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    // زر الرجوع في النظام يتبع نفس منطق زر الشاشة.
+    return PopScope(
+      canPop: _method == _RecoveryMethod.undecided || _sent,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: _sent
+          ? _success()
+          : switch (_method) {
+              _RecoveryMethod.undecided => _methodChoice(),
+              _RecoveryMethod.phone => _phoneContent(),
+              _RecoveryMethod.email => _formContent(state),
+            },
     );
   }
 
-  List<Widget> _methodChoice(BuildContext context) {
-    return [
-      Text(
-        'نسيت كلمة المرور؟',
-        style: TextStyle(
-          fontSize: context.scale(26),
-          fontWeight: FontWeight.w800,
-          color: AppColors.textPrimary,
+  Widget _methodChoice() {
+    return AuthScaffold(
+      onBack: _back,
+      hero: const AuthBadge(icon: Icons.lock_reset_rounded),
+      title: 'نسيت كلمة المرور؟',
+      subtitle: 'كيف أنشأت حسابك؟ سنستخدم نفس الطريقة لاستعادة الدخول.',
+      children: [
+        _MethodCard(
+          icon: Icons.alternate_email_rounded,
+          title: 'بالبريد الإلكتروني',
+          description: 'نرسل لك رابطاً على بريدك لتعيين كلمة مرور جديدة.',
+          onTap: () => setState(() => _method = _RecoveryMethod.email),
         ),
-      ),
-      SizedBox(height: context.scale(8)),
-      Text(
-        'كيف أنشأت حسابك؟ سنستخدم نفس الطريقة لاستعادة الدخول.',
-        style: TextStyle(
-          fontSize: context.scale(15),
-          color: AppColors.textSecondary,
-          height: 1.7,
+        const SizedBox(height: 12),
+        _MethodCard(
+          icon: Icons.smartphone_rounded,
+          title: 'برقم الهاتف',
+          description: 'ندخلك برمز تحقق يصل برسالة، دون كلمة مرور.',
+          onTap: () => setState(() => _method = _RecoveryMethod.phone),
         ),
-      ),
-      SizedBox(height: context.scale(28)),
-      _MethodCard(
-        icon: Icons.alternate_email,
-        title: 'بالبريد الإلكتروني',
-        description: 'نرسل لك رابطاً على بريدك لتعيين كلمة مرور جديدة.',
-        onTap: () => setState(() => _method = _RecoveryMethod.email),
-      ),
-      SizedBox(height: context.scale(14)),
-      _MethodCard(
-        icon: Icons.phone_iphone,
-        title: 'برقم الهاتف',
-        description: 'ندخلك برمز تحقق يصل برسالة، دون كلمة مرور.',
-        onTap: () => setState(() => _method = _RecoveryMethod.phone),
-      ),
-    ];
+      ],
+    );
   }
 
-  List<Widget> _phoneContent(BuildContext context) {
-    return [
-      const Icon(Icons.phone_iphone, size: 64, color: AppColors.primary),
-      SizedBox(height: context.scale(20)),
-      Text(
-        'حسابك لا يحتاج كلمة مرور',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: context.scale(22),
-          fontWeight: FontWeight.w800,
-          color: AppColors.textPrimary,
+  Widget _phoneContent() {
+    return AuthScaffold(
+      onBack: _back,
+      centerHeader: true,
+      hero: const AuthBadge(icon: Icons.smartphone_rounded),
+      title: 'حسابك لا يحتاج كلمة مرور',
+      subtitle: 'الحسابات المسجّلة برقم الهاتف تدخل برمز تحقق يصلك برسالة في '
+          'كل مرة، فلا يوجد ما يُستعاد.',
+      children: [
+        ElevatedButton(
+          onPressed: () => Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const LoginScreen()),
+          ),
+          child: const Text('الدخول برمز التحقق'),
         ),
-      ),
-      SizedBox(height: context.scale(12)),
-      Text(
-        'الحسابات المسجّلة برقم الهاتف تدخل برمز تحقق يصلك برسالة في كل مرة، '
-        'فلا يوجد ما يُستعاد.',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: context.scale(15),
-          color: AppColors.textSecondary,
-          height: 1.7,
-        ),
-      ),
-      SizedBox(height: context.scale(32)),
-      ElevatedButton(
-        onPressed: () => Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const LoginScreen()),
-        ),
-        child: const Text('الدخول برمز التحقق'),
-      ),
-    ];
+      ],
+    );
   }
 
-  List<Widget> _formContent(BuildContext context, AsyncValue<void> state) {
-    return [
-      Text(
-        'نسيت كلمة المرور؟',
-        style: TextStyle(
-          fontSize: context.scale(26),
-          fontWeight: FontWeight.w800,
-          color: AppColors.textPrimary,
+  Widget _formContent(AsyncValue<void> state) {
+    return AuthScaffold(
+      onBack: _back,
+      hero: const AuthBadge(icon: Icons.lock_reset_rounded),
+      title: 'نسيت كلمة المرور؟',
+      subtitle:
+          'أدخل بريدك الإلكتروني وسنرسل لك رابطاً لإعادة تعيين كلمة المرور.',
+      children: [
+        AuthTextField(
+          label: 'البريد الإلكتروني',
+          hint: 'name@example.com',
+          controller: _emailController,
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          prefixIcon: Icons.mail_outline_rounded,
+          errorText: _emailError ?? (state.hasError ? '${state.error}' : null),
+          onSubmitted: _submit,
         ),
-      ),
-      SizedBox(height: context.scale(8)),
-      Text(
-        'أدخل بريدك الإلكتروني وسنرسل لك رابطاً لإعادة تعيين كلمة المرور.',
-        style: TextStyle(
-          fontSize: context.scale(15),
-          color: AppColors.textSecondary,
-          height: 1.7,
+        const SizedBox(height: 22),
+        LoadingButton(
+          label: 'إرسال رابط الاستعادة',
+          loading: state.isLoading,
+          onPressed: _submit,
         ),
-      ),
-      SizedBox(height: context.scale(28)),
-      AuthTextField(
-        label: 'البريد الإلكتروني',
-        hint: 'name@example.com',
-        controller: _emailController,
-        keyboardType: TextInputType.emailAddress,
-        autofillHints: const [AutofillHints.email],
-        errorText: _emailError ?? (state.hasError ? '${state.error}' : null),
-        onSubmitted: _submit,
-      ),
-      SizedBox(height: context.scale(24)),
-      ElevatedButton(
-        onPressed: state.isLoading ? null : _submit,
-        child: state.isLoading
-            ? const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.4,
-                  color: Colors.white,
-                ),
-              )
-            : const Text('إرسال رابط الاستعادة'),
-      ),
-    ];
+      ],
+    );
   }
 
-  List<Widget> _successContent(BuildContext context) {
-    return [
-      SizedBox(height: context.scale(24)),
-      const Icon(
-        Icons.mark_email_read_outlined,
-        size: 72,
-        color: AppColors.primary,
-      ),
-      SizedBox(height: context.scale(24)),
-      Text(
-        'تحقّق من بريدك',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: context.scale(24),
-          fontWeight: FontWeight.w800,
-          color: AppColors.textPrimary,
+  Widget _success() {
+    return AuthScaffold(
+      onBack: _back,
+      centerHeader: true,
+      hero: const AuthBadge(icon: Icons.mark_email_read_outlined),
+      title: 'تحقّق من بريدك',
+      subtitle:
+          'أرسلنا رابط إعادة تعيين كلمة المرور إلى ${_emailController.text.trim()}. '
+          'إن لم تجد الرسالة، تفقّد مجلد البريد المزعج.',
+      children: [
+        ElevatedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('العودة لتسجيل الدخول'),
         ),
-      ),
-      SizedBox(height: context.scale(12)),
-      Text(
-        'أرسلنا رابط إعادة تعيين كلمة المرور إلى ${_emailController.text.trim()}. '
-        'إن لم تجد الرسالة، تفقّد مجلد البريد المزعج.',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: context.scale(15),
-          color: AppColors.textSecondary,
-          height: 1.7,
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: () => setState(() => _sent = false),
+          child: const Text('إرسال إلى بريد آخر'),
         ),
-      ),
-      SizedBox(height: context.scale(32)),
-      ElevatedButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('العودة لتسجيل الدخول'),
-      ),
-      SizedBox(height: context.scale(8)),
-      TextButton(
-        onPressed: () => setState(() => _sent = false),
-        child: const Text('إرسال إلى بريد آخر'),
-      ),
-    ];
+      ],
+    );
   }
 }
 
@@ -265,58 +188,48 @@ class _MethodCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return AppCard(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: EdgeInsets.all(context.scale(16)),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: context.scale(44),
-              height: context.scale(44),
-              decoration: BoxDecoration(
-                color: AppColors.cardSurface,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: AppColors.primary),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppColors.water50,
+              borderRadius: BorderRadius.circular(14),
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: context.scale(16),
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
+            child: Icon(icon, color: AppColors.primary),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    description,
-                    style: TextStyle(
-                      fontSize: context.scale(12),
-                      color: AppColors.textSecondary,
-                      height: 1.6,
-                    ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  description,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                    height: 1.55,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const Icon(
-              Icons.chevron_left,
-              color: AppColors.textSecondary,
-            ),
-          ],
-        ),
+          ),
+          const Icon(Icons.chevron_left_rounded,
+              color: AppColors.textTertiary),
+        ],
       ),
     );
   }

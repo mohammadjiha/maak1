@@ -11,8 +11,11 @@ import 'package:maak/src/features/auth/presentation/widgets/phone_field.dart';
 import 'package:maak/src/features/onboarding/application/onboarding_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Widget _wrap(Widget child) {
+/// شاشة الدخول تعرض نوع الحساب المختار (محفوظ في SharedPreferences)،
+/// فنمرّر نسخة وهمية منها كما في التطبيق.
+Widget _wrap(Widget child, SharedPreferences prefs) {
   return ProviderScope(
+    overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
     child: MaterialApp(
       locale: const Locale('ar'),
       home: Directionality(textDirection: TextDirection.rtl, child: child),
@@ -191,7 +194,9 @@ void main() {
   });
 
   testWidgets('شاشة الدخول تُظهر خطأ عند رقم غير مكتمل', (tester) async {
-    await tester.pumpWidget(_wrap(const LoginScreen()));
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_wrap(const LoginScreen(), prefs));
 
     await tester.enterText(find.byType(TextField), '7912');
     await tester.tap(find.text('إرسال رمز التحقق'));

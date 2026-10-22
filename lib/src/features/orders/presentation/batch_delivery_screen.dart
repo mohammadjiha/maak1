@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../core/map/app_map_layers.dart';
 import '../../../core/device/device_id.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -39,6 +41,17 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
   late List<String> _ids; // الترتيب اليدوي الحيّ.
   final Set<String> _locked = {}; // الطلبات المحجوزة لهذا الجهاز.
 
+  /// نبض دوري يُبقي حجز كل طلبات الجولة حيّاً ولو توقّف المندوب.
+  Timer? _heartbeat;
+
+  /// آخر «عدد توصيلات قبلك» كُتب لكل طلب — لا نكتب إلا عند التغيّر.
+  final Map<String, int> _sentPositions = {};
+
+  /// طلبات نبّهنا المندوب بالاقتراب منها (مرة لكل طلب).
+  final Set<String> _nearNotified = {};
+
+  static const _nearKm = 0.15;
+
   @override
   void initState() {
     super.initState();
@@ -48,7 +61,9 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
 
   @override
   void dispose() {
+    _heartbeat?.cancel();
     _sub?.cancel();
+    _resetPositions();
     _releaseAll();
     _map.dispose();
     super.dispose();
@@ -78,7 +93,43 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     }
     if (!mounted) return;
     setState(() => _started = true);
+    _heartbeat = Timer.periodic(const Duration(minutes: 1), (_) {
+      final repo = ref.read(orderRepositoryProvider);
+      for (final id in _locked) {
+        repo.heartbeat(id);
+      }
+    });
     _startSharing();
+  }
+
+  /// يكتب لكل عميل كم توصيلة قبله حسب الترتيب اليدوي الحالي، فيرى في
+  /// التتبّع «قبلك N توصيلات» بدل وقت وصول مضلِّل.
+  void _syncTripPositions(List<Order> orders) {
+    final repo = ref.read(orderRepositoryProvider);
+    var before = 0;
+    for (final o in orders) {
+      if (o.status != OrderStatus.onTheWay || !_locked.contains(o.id)) continue;
+      if (_sentPositions[o.id] != before) {
+        _sentPositions[o.id] = before;
+        repo.updateTripPosition(o.id, before);
+      }
+      before++;
+    }
+  }
+
+  /// عند مغادرة الجولة: لا نترك عند العملاء ترتيباً قديماً.
+  void _resetPositions() {
+    final repo = ref.read(orderRepositoryProvider);
+    for (final e in _sentPositions.entries) {
+      if (e.value != 0) repo.updateTripPosition(e.key, 0);
+    }
+    _sentPositions.clear();
+  }
+
+  double? _distanceTo(Order o) {
+    if (_myPos == null) return null;
+    const d = Distance();
+    return d.as(LengthUnit.Kilometer, _myPos!, _customerOf(o));
   }
 
   Future<void> _startSharing() async {
@@ -98,6 +149,11 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
       for (final o in _liveOrders()) {
         if (o.status == OrderStatus.onTheWay && _locked.contains(o.id)) {
           repo.updateDriverLocation(o.id, pos.latitude, pos.longitude);
+          // تنبيه لمسي عند الاقتراب من أي محطة توقّف.
+          final d = _distanceTo(o);
+          if (d != null && d <= _nearKm && _nearNotified.add(o.id)) {
+            HapticFeedback.heavyImpact();
+          }
         }
       }
       if (mounted) setState(() {});
@@ -160,6 +216,12 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     final driver = _myPos ??
         (orders.isNotEmpty ? _customerOf(orders.first) : const LatLng(31.95, 35.92));
 
+    // ترتيب العملاء في الجولة يتحدّث مع أي إعادة ترتيب أو وصول.
+    if (_started) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => mounted ? _syncTripPositions(orders) : null);
+    }
+
     // ينتهي عند عدم بقاء أي طلب نشط.
     if (_started && active.isEmpty && orders.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -175,8 +237,6 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.navy),
         title: Text('جولة توصيل (${active.length})',
             style: const TextStyle(
@@ -193,12 +253,7 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
               mapController: _map,
               options: MapOptions(initialCenter: driver, initialZoom: 13),
               children: [
-                TileLayer(
-                  urlTemplate:
-                      'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                  retinaMode: RetinaMode.isHighDensity(context),
-                  userAgentPackageName: 'com.maak.maak',
-                ),
+                const AppTileLayer(),
                 MarkerLayer(markers: [
                   Marker(
                     point: driver,
@@ -217,7 +272,7 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
                         decoration: BoxDecoration(
                           color: orders[i].status == OrderStatus.onTheWay
                               ? AppColors.navy
-                              : Colors.green,
+                              : AppColors.successInk,
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white, width: 2),
                         ),
@@ -229,6 +284,7 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
                       ),
                     ),
                 ]),
+                const AppMapAttribution(),
               ],
             ),
           ),
@@ -238,7 +294,7 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
               decoration: const BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-                boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 10)],
+                boxShadow: [BoxShadow(color: Color(0x1A0F4C81), blurRadius: 10)],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -251,7 +307,7 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
                           width: 9,
                           height: 9,
                           decoration: BoxDecoration(
-                              color: _sharing ? Colors.green : Colors.grey,
+                              color: _sharing ? AppColors.successInk : AppColors.textSecondary,
                               shape: BoxShape.circle),
                         ),
                         const SizedBox(width: 6),
@@ -270,9 +326,9 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
                     child: ReorderableListView.builder(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       itemCount: orders.length,
-                      onReorder: (oldI, newI) {
+                      // onReorderItem يعطي الموضع الجديد مصحّحاً بعد الإزالة.
+                      onReorderItem: (oldI, newI) {
                         setState(() {
-                          if (newI > oldI) newI -= 1;
                           final id = _ids.removeAt(oldI);
                           _ids.insert(newI, id);
                         });
@@ -291,21 +347,29 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
 
   Widget _stopTile(Order o, int i) {
     final done = o.status != OrderStatus.onTheWay;
+    final dist = done ? null : _distanceTo(o);
+    // قريب من هذا العميل: نبرز التوقّف ليؤكّد المندوب الوصول.
+    final near = dist != null && dist <= _nearKm;
     return Container(
       key: ValueKey(o.id),
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: done ? Colors.green.withValues(alpha: 0.06) : AppColors.surface,
+        color: done
+            ? AppColors.successSoft
+            : near
+                ? AppColors.successSoft
+                : AppColors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-            color: done ? Colors.green.shade200 : AppColors.border),
+            color: done || near ? AppColors.success.withValues(alpha: 0.4) : AppColors.border,
+            width: near ? 1.6 : 1),
       ),
       child: Row(
         children: [
           CircleAvatar(
             radius: 14,
-            backgroundColor: done ? Colors.green : AppColors.navy,
+            backgroundColor: done ? AppColors.successInk : AppColors.navy,
             child: done
                 ? const Icon(Icons.check, color: Colors.white, size: 16)
                 : Text('${i + 1}',
@@ -323,20 +387,39 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text(o.addressSummary,
+                Text(
+                    dist == null
+                        ? o.addressSummary
+                        : near
+                            ? 'وصلت تقريباً — أكّد الوصول'
+                            : '${dist.toStringAsFixed(1)} كم · ${o.addressSummary}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, fontSize: 12)),
+                    style: TextStyle(
+                        color: near
+                            ? AppColors.successInk
+                            : AppColors.textSecondary,
+                        fontWeight: near ? FontWeight.w700 : FontWeight.normal,
+                        fontSize: 12)),
               ],
             ),
           ),
           if (done)
             Text(o.status.label,
                 style: const TextStyle(
-                    color: Colors.green,
+                    color: AppColors.successInk,
                     fontSize: 12,
                     fontWeight: FontWeight.bold))
+          else if (near)
+            ElevatedButton(
+              onPressed: () => _markArrived(o),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.successInk,
+                foregroundColor: Colors.white,
+                visualDensity: VisualDensity.compact,
+              ),
+              child: const Text('وصلت'),
+            )
           else
             OutlinedButton(
               onPressed: () => _markArrived(o),

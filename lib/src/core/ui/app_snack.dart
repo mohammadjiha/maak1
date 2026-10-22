@@ -7,11 +7,35 @@ enum SnackType { success, error, info }
 
 /// تنبيه منبثق موحّد بستايل التطبيق: بطاقة عائمة بحواف دائرية، أيقونة ملوّنة،
 /// ونص واضح — بدل شريط SnackBar الافتراضي.
+///
+/// [actionLabel] و[onAction] يضيفان زراً (مثل «تراجع») داخل التنبيه.
 void showAppSnack(
   BuildContext context,
   String message, {
   SnackType type = SnackType.info,
   Duration duration = const Duration(seconds: 3),
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
+  showAppSnackOn(
+    ScaffoldMessenger.of(context),
+    message,
+    type: type,
+    duration: duration,
+    actionLabel: actionLabel,
+    onAction: onAction,
+  );
+}
+
+/// نفس [showAppSnack] لكن على [ScaffoldMessengerState] محفوظ مسبقاً — يفيد
+/// بعد عملية async قد تُزيل الويدجت الذي بدأها من الشجرة.
+void showAppSnackOn(
+  ScaffoldMessengerState messenger,
+  String message, {
+  SnackType type = SnackType.info,
+  Duration duration = const Duration(seconds: 3),
+  String? actionLabel,
+  VoidCallback? onAction,
 }) {
   final (IconData icon, Color color) = switch (type) {
     SnackType.success => (Icons.check_circle_rounded, const Color(0xFF2E9E5B)),
@@ -19,7 +43,6 @@ void showAppSnack(
     SnackType.info => (Icons.info_rounded, AppColors.primary),
   };
 
-  final messenger = ScaffoldMessenger.of(context);
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
@@ -59,6 +82,22 @@ void showAppSnack(
                   ),
                 ),
               ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () {
+                    messenger.hideCurrentSnackBar();
+                    onAction();
+                  },
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  child: Text(actionLabel),
+                ),
+              ],
             ],
           ),
         ),

@@ -4,9 +4,12 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/notifications/push_service.dart';
+import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/account_type/presentation/account_type_screen.dart';
 import 'features/account_type/domain/account_type.dart';
+import 'features/admin/application/admin_providers.dart';
+import 'features/admin/presentation/admin_home.dart';
 import 'features/admin/presentation/admin_web_gate.dart';
 import 'features/auth/application/auth_providers.dart';
 import 'features/home/presentation/customer_shell.dart';
@@ -70,6 +73,13 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
         ref.read(pushServiceProvider).saveTokenForUser(uid);
       }
     });
+    // المشرف: توكنه في adminTokens ليصله إشعار كل رسالة دعم جديدة.
+    ref.listen(isAdminProvider, (previous, next) {
+      final uid = ref.read(authStateProvider).value;
+      if (next.value == true && uid != null && !kIsWeb) {
+        ref.read(pushServiceProvider).saveTokenForAdmin(uid);
+      }
+    });
 
     // الويب = لوحة المشرف فقط (لا عميل ولا صاحب محطة ولا تعريف).
     if (kIsWeb) return const AdminWebGate();
@@ -87,8 +97,14 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
           error: (error, stack) => const AccountTypeScreen(),
           data: (userId) {
             if (userId == null) return const AccountTypeScreen();
-            // الجوال: عميل/صاحب محطة فقط (الأدمن على الويب).
-            return _profileFlow();
+            // المشرف العام (وثيقة admins/{uid}) يدخل لوحة الإدارة مباشرة —
+            // نفس الصلاحيات المفروضة في قواعد Firestore، لا شيء من جهة التطبيق.
+            return ref.watch(isAdminProvider).when(
+                  loading: () => const SplashScreen(),
+                  error: (_, _) => _profileFlow(),
+                  data: (isAdmin) =>
+                      isAdmin ? const AdminHome() : _profileFlow(),
+                );
           },
         );
   }
@@ -100,10 +116,70 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
           error: (error, stack) => _ProfileLoadError(error: error),
           data: (profile) => profile == null
               ? const ProfileCompletionScreen()
-              : profile.accountType == AccountType.stationOwner
-                  ? const OwnerGate()
-                  : const CustomerShell(),
+              // حساب أوقفه المشرف (حظر/تعطيل) لا يدخل التطبيق.
+              : profile.isSuspended
+                  ? _SuspendedAccount(blocked: profile.blocked)
+                  : profile.accountType == AccountType.stationOwner
+                      ? const OwnerGate()
+                      : const CustomerShell(),
         );
+  }
+}
+
+/// حساب موقوف من الإدارة: رسالة واضحة + خروج.
+class _SuspendedAccount extends ConsumerWidget {
+  const _SuspendedAccount({required this.blocked});
+  final bool blocked;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 104,
+                  height: 104,
+                  decoration: const BoxDecoration(
+                    color: AppColors.dangerSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.block_rounded,
+                      size: 46, color: AppColors.danger),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                blocked ? 'تم حظر حسابك' : 'حسابك معطّل مؤقتاً',
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'أوقفت إدارة غيث هذا الحساب. إذا تعتقد أن هذا خطأ، تواصل معنا '
+                'عبر بريد الدعم.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary, height: 1.6),
+              ),
+              const SizedBox(height: 24),
+              OutlinedButton.icon(
+                onPressed: () => ref.read(authRepositoryProvider).signOut(),
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text('تسجيل الخروج'),
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -121,25 +197,39 @@ class _ProfileLoadError extends ConsumerWidget {
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.cloud_off, size: 64, color: Colors.grey),
+              Center(
+                child: Container(
+                  width: 104,
+                  height: 104,
+                  decoration: const BoxDecoration(
+                    color: AppColors.water50,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.cloud_off_rounded,
+                      size: 46, color: AppColors.primary),
+                ),
+              ),
               const SizedBox(height: 20),
               const Text(
                 'تعذّر تحميل بياناتك',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               const Text(
                 'تحقّق من اتصالك بالإنترنت ثم أعد المحاولة.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey),
+                style: TextStyle(color: AppColors.textSecondary, height: 1.6),
               ),
               const SizedBox(height: 24),
-              ElevatedButton(
+              ElevatedButton.icon(
                 onPressed: () => ref.invalidate(currentProfileProvider),
-                child: const Text('إعادة المحاولة'),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('إعادة المحاولة'),
               ),
+              const SizedBox(height: 4),
               TextButton(
                 onPressed: () => ref.read(authRepositoryProvider).signOut(),
                 child: const Text('تسجيل الخروج'),
@@ -149,7 +239,8 @@ class _ProfileLoadError extends ConsumerWidget {
                 Text(
                   '$error',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  style: const TextStyle(
+                      fontSize: 11, color: AppColors.textSecondary),
                 ),
               ],
             ],

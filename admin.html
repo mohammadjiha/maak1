@@ -190,10 +190,43 @@ const db = firebase.firestore();
 
 const COMMISSION = 0.10;
 const $ = id => document.getElementById(id);
+
+// ---------- العناوين: نفس القوائم الرسمية المستخدمة في التطبيق ----------
+// محافظة ← لواء ← منطقة (مولّدة من lib/src/features/profile/domain/jordan_places.dart).
+const JORDAN_PLACES = {"العاصمة":{"قصبة عمان":["العبدلي","راس العين","المدينه","زهران","اليرموك","بدر"],"ماركا":["طارق","ماركا","النصر","بسمان"],"القويسمة":["القويسمة والجويدة وابو علندا والرجيب","خريبة السوق وجاوا واليادودة","ام قصير والمقابلين"],"الجامعة":["الجبيهة","صويلح","تلاع العلي وخلدا وام السماق","اسكان ابو نصير","شفا بدران"],"وادي السير":["وادي السير","بدر الجديدة","مرج الحمام","البصة","عراق الامير","ابو السوس","البحاث","الالمانية والقصبات","الرجاحة","الثغرة","الحامدية","وادي الشتاء","الطبقة","الدبة","ام نجاصة","الفحص","النعير","الدير"],"سحاب":["سحاب"],"الجيزة":["الجيزة","ضبعة","الزميلة","الخالدية","الخريم","خان الزبيب","الذرة","حمام الطلاق","حمام الشموط","ام الرصاص","الرامة","الرميل","طور الحشاش","سالية","الدامخي","الياهون","عليان","رجم عقاب","جميل","الثريا","المشيرفة","رجم فهيد","ابو حليليفة","المصيطبة","البحيرات(منشية السواريه)"],"الموقر":["الموقر","النقيرة","الفيصلية","مغاير مهنا","الذهيبة الشرقية","المنشية","ام بطمة","الحاتمية","غزالة","روضة الحسين النموذجية","الحنيفية","الفالج(الرابية)","الزميلات","المطبة (المصطبه)","الجناب","رجم الشامي الغربي","سالم","الهاشمية","رجم الشامي الشرقي","الذهيبة الغربية","اللسين","الماجدية (زباره)","الكتيفه"],"ناعور":["ناعور","العدسية","المنشية وام القطين","تركي","ادبيان","المنصورة","ام السماق","بصة ناعور","سيل حسبان","العامرية","بلعاس","زبود","ابو نقلة","العجاجرة","العويلية","ام البساتين","السامك","ام العساكر","ام الكندم","ام البرك","ماسوح","حسبان","الروضة","المشقر","العال","منشية حسبان","كرمة حسبان"]},"البلقاء":{"قصبة السلط":["اليزيدية","وادي الناقه","ام خروبه","وادي الصحن","وادي الحور","السلط","الصبيحي","بيوضه الشرقية","سيحان","عليقون","بيوضه الغربيه","بيوضه الشماليه","خشفه","جريش","العزب","قصيب","البويب","الحقاوه","ميسرا","الضريسات","علان","زي","الرميمين","ام جوزه","الوسية","سوميا","المشيرفة","يرقا","عيرا"],"الشونة الجنوبية":["الشونة الجنوبية","الشونة الجديدة (السكنه)","الكرامة","الروضة","الرامة","الكفرين","جوفة الكفرين","سويمة"],"دير علا":["دير علا","الطوال الجنوبي","معدي","ضرار","مثلث العارضة","داميا","الطوال الشمالي","خزمة","الدباب","الرويحة","ابو الزيغان","ظهرة الرمل","البلاونة","غور كبد","ميسرة فنوش","مثلث المصري"],"عين الباشا":["عين الباشا","صافوط","ام الدنانير","قرية ابو نصير","موبص","الشويحي الغربي","السليحي","سلحوب","ام نجاصة","السحلولية","الرمان","ابو حامد","الجعيدية","البقعة","الحنو","ام سنديانه"],"ماحص والفحيص":["الفحيص","ماحص"]},"الزرقاء":{"قصبة الزرقاء":["الطافح","الركبان","خو","مدينة الشرق","الزرقاء","بيرين","ام رمانه","الكمشة","العالوك","صروت","مرحب","رجم الشوك","الناصرية","المكمان","المسرة الشرقية","المسرة الغربية","الماخذات","الخلة","مقام عيسى","عين صابر","البيرة","الرياض","السحارة","العويلية","وادي الصوان","ام الفطاير","عين الحوايا","ام خشيبة","ام البيار","الضليل","قصر الحلابات الشرقي","قصر الحلابات الغربي","الدهيثم","سايح ذياب","مزارع الحلابات","مخيم الإمارات (مريجيب الفهود)","الازرق الشمالي","الازرق الجنوبي","العمري","عين البيضاء","قاعدة سلاح الجو (موفق السلطي)","مخيم الأزرق (المخيزن الغربية)"],"الرصيفة":["الرصيفة","ابو صياح"],"الهاشمية":["الهاشمية","السخنة","ابو الزيغان","دوقره","عين النمره","غريسه","ام الصليح","القنية","ضبعان","طواحين العدوان","الحصب","الرحيل"]},"مادبا":{"قصبة مادبا":["المأمونية","الفيحاء","الواحة (مريجمة الحامد)","الهلالية (الفالحه)","حوية البلاونه","الجبيل","الخطابية","الخالدية (ابو ازقل)","مادبا","جرينه","غرناطه","العريش","الوسية","ابو ردينة","ماعين","منشية ماعين","حمامات ماعين","زرقاء ماعين","عين الذيب","الفيصلية","صياغة","عيون موسى","اللبة","المخيط"],"ذيبان":["ذيبان","الصفا","المشرفة","العالية","فلحه","ام شجيره الشرقية","ام شجيرة الغربية","الريحانه (ام شجره)","عراعر","الذهيبه الغربية","المثلوثه","النهضه (ام زباره)","المنشية","برزه","القاسمية","الشقيق","القبيبه","الحنو والسكرانة","ذهيبة الشرقية","وادي الموجب","مقعد بن نصرالله","العريض","البقيع (القباعي)","الهاشمية(ام حصاص)","عطروز","المحمدية","الزهراء","النامية","القريات","مكاور","الدير","بلوطه","الجديدة","الزينه","النصيب","الجروان (العامره)","مليح","لب","دليلة الحمايدة","الواله","نزهة الوالة","الغدير","الراشدية","الحياض","الهيدان","الخالدية","اللسن والربط","المنسف (المخرعه)","العلاقي"]},"إربد":{"قصبة اربد":["حواره","كفر يوبا","بيت راس","بشرى","المغير","علعال","سال","حكما","سوم","زحر","بيت يافا","فوعره","دوقره","ججين","كفر جايز","مرو","تقبل","كفر رحتا","اسعره","جمحه","ناطفه","هام","ام الجدايل","حور","اربد"],"الرمثا":["الرمثا","الطرة","الشجرة","عمراوة","البويضة","الذنيبة"],"الكوره":["دير ابي سعيد","جديتا","كفر الماء","الاشرفية","كفر عوان","كفر ابيل","سموع","تبنه","بيت ايدس","كفر راكب","جفين","جنين الصفا","زمال","كفر كيفيا","ابو القين","الرقه","الصوان","الرهوه","خربة الحاوي","ارخيم","اسكايين"],"بني كنانة":["سما الروسان","كفر سوم","حاتم","سحم","ملكا","حرثا","خرجا","ام قيس","سمر","حريما","يبلا","الرفيد","المنصورة","المخيبة التحتا","عقربا","حبراص","الحمة الاردنية (المخيبة الفوقا )","عزريت","ابو اللوقس","المزيريب","العشة","برشتا","اليرموك","الخريبة","ابدر","القصفة","السيلة","الزوية"],"الاغوار الشمالية":["الشونة الشمالية","المشارع","كريمه","وادي الريان","الشيخ حسين","المنشية","وقاص","العدسية","طبقة فحل","الباقوره","وادي العرب","ابو سيدو","سليخات","ابو هابيل","الزمالية","المرزة","ابو زياد","ماجد","الساخنة","القرن","كركمة","سبيره","الفضيين"],"بني عبيد":["الحصن","النعيمة","الصريح","ايدون","كتم","شطنا","عالية","مخيم الشهيد عزمي المفتي(الحصن)"],"المزار الشمالي":["المزار الشمالي","دير يوسف","ارحابا","عنبة","حبكا","جحفية","زوبيا","صمد","حوفا المزار","الزعترة","الابراهيمية (سراس)","الرحمة"],"الطيبة":["الطيبة","صما","دير السعنة","مخربا","مندح","زبدة الوسطية","ابسر ابو علي"],"الوسطية":["كفر اسد","قميم","حوفا الوسطية","قم","كفر عان","الخراج","صيدور"]},"المفرق":{"قصبة المفرق":["ايدون","ام النعام الشرقيه","ام النعام الغربيه","حيان المشرف","المزه","الغدير الابيض","بويضة الحوامده","طيب اسم","رجم سبع الشمالي","الابرار","ثغرة الجب","المفرق","بلعما","الزنية","حيان الرويبض الغربي","الخربة السمراء(روضة الامير محمد)","المزرعة","النزهة","البستان","خريسان","منشية العليان (الخان)","النمرة","المراجم","حمنانة القديمة","ام صويوينه","حمنانة الجديدة","الظاهرية","الشريفية","حيان الرويبض الشرقي","ارحاب","الدجنية","هويشان","المعمرية","ام خروبة","بويضة العليمات(بيوضه الشرقية)","البويضة الغربية","حمامة العليمات","حمامة العموش","الدقمسة","نادرة","المدور","ام بطيمة","دحل","الصهاة","حميد","الكرم","عين بني حسن","الزعفرانة","المنيفة","ابو السوس","ام حصماصة","خطلة","خراب المطوي","عين النبي","القدم","منشية بني حسن","دير ورق","ام اللولو"],"البادية الشمالية":["الصفاوي","المنارة","الصالحية","الحميدية","الاشرفية","البشرية","بني هاشم(حمراء السحيم)","رحبة ركاد","روضة الامير حمزة(حليوة المسارحة)","نايفة","زملة الامير غازي","السعادة","البستانة","عالية الشويعر","الهاشمية الشرقية","منشية خليفة","قاعدة الامير حسن الجوية","صبحا","الدفيانة","سبع اصير","كوم الرف","منشية القبلان","الفيصلية","الحرارة","ام الجمال","روضة بسمة","الكوم الاحمر","العاقب","عمرة وعميرة","السعيدية","رسم الحصان","الزهور","الرحمات","دير الكهف","الرفاعيات","روضة الامير علي بن الحسين(ابو الفرث)","الجبية","دير القن","مثناة راجل","قاسم","الجدعا","تل رماح","ارينبة النعيمات","مدور القن","الثلاج","خشاع القن","المنصورة","مريجب","ام حسين","المنيصة","ام القطين","خشاع سليتين","المكيفتة","المعزولة","منشية القنو","غدير الناقة","الحسينية","العوده"],"البادية الشمالية الغربية":["الزعتري","الباعج","ام السرب","المنصورة","الزبيدية","النهضة","منشية السلطة","المفردات","حويجة","روضة الرويعي","الفحيلية","المشرف","روضة ابو الهيال","صره","مخيم الزعتري","سما السرحان","مغير السرحان","رباع السرحان","جابر السرحان","منشية الكعيبر","سميا السرحان","زملة الطرقي","المطلة","الحرفوشية","حوشا","الحمراء","فاع","الحرش","بريقا","الاكيدر","الخناصري","السويلمه","المشيرفه","الدندنيه","الدرزيه","الخالدية الجديدة","المبروكة","المشرفة","الخالدية القديمة"],"الرويشد":["الرويشد","منشية الغياث","صالحية النعيم","الروضة (روضة البندان)","الفيضة","جسر الرويشد"]},"جرش":{"قصبة جرش":["سوف","ساكب","كفر خل","الكتة","ريمون","بليلا","قفقفا","نحلة","دير الليات","الحدادة","مقبلة","الكفير","زقريط","الجبارات","عصفور","الرشايدة","ام رامح","عنيبة","جبا","ام الزيتون","النبي هود","الحسينيات","ام قنطرة","نجدة","العبارة","جملا","قريع","دبين","الرياشي","الحازية","عمامة","الشيخ مفرج","الجنيدية(المشيرفه الشرقية)","الفيحاء(المشيرفه الوسطى)","المشيرفة الغربية","مخيم سوف","مخيم غزة","منشية هاشم","جرش","المصطبة","مرصع","جبة","تلعة الرز","الرحمانية","الراية","برما","المنصورة (الخشيبة)","الجزازة","المجدل","عليمون","همتا","الفوارة","الهونة"]},"عجلون":{"قصبة عجلون":["عنجره","عين جنا","الهاشمية","الوهادنه","حلاوه","دير الصمادية الشمالي","خشيبه الفوقا","الجبل الاخضر","الشكاره","الفاخره","محنا","اشتفينا","الطياره","ام الينابيع","الساخنه","الحنش","خربة السوق","الزراعه","كفر الدره","ام الخشب","خلة سالم","الزعتره","لستب","الصفصافه","دير الصماديه الجنوبي","الصوان","خلة وردة","عجلون","صخره","عبين","عبلين","سامتا","رأس منيف","دير البرك","عرجان","باعون","راسون","اوصره","صنعار","المرجم","عصيم","بئر الدالية"],"كفرنجة":["كفرنجة","راجب","بلاص","السفينة","الحرث","ثغرة زبيد","البركة","ام الرمل","العقدة","كعب الملول"]},"الكرك":{"قصبة الكرك":["ادر","الشهابيه","منشية ابو حمور","الجديده","راكين","العدنانيه","الثنيه","بتير","الغوير","مدين","سمرا","مرود","بذان","البقيع","زحوم","المشيرفه","عينون","موميا","وادي ابن حماد","سكا","الراشديه","الوسيه","الماْمونيه","الصالحيه","المحموديه","ام رمانه","العزيزيه","العبدليه","اللجون","قريفله","الحويه","كمنه","المريغه","الزغريه","بردى","الكرك"],"المزار الجنوبي":["المزار الجنوبي","مؤته","الطيبه","ذات راس","محي","العراق","مجرا","سول","الهاشميه الجنوبيه","العمقه","العينا","شقيرا الغربيه","شقيرا الشرقيه","الشريفه","الدبه","الحارثيه","اجحرا","ام الينابيع","الحامديه","ام الخنازير","الجوزه","الحدبه","العيسويه","ام الغزلان","جوير","منشية المزار","الدباكه","النعيمة","الظاهرية","الطالبية","مجيدل","الحسينيه","ام حماط","العمريه","الخالديه","الفيصليه","القادرية"],"القصر":["القصر","الربه","السماكيه","الياروت","دمنه","حمود","شيحان","الروضه","الرشايده","مغير","ريحا","مسعر","ابو ترابه","الجدعا","الموجب","العاليه"],"الاغوار الجنوبية":["غور الصافي","غور فيفا","المعمورة","السلماني","الغويبة","غور المزرعة","غور الحديثة","غور الذراع","غور عسال","بليدة المزرعة","بليدة الحديثة"],"عي":["عي","كثربا","جوزا"],"فقوع":["فقوع","صرفا","امرع","الزهراء","شحتور","مجدولين"],"القطرانة":["القطرانة","سد السلطاني","الوادي الابيض"]},"الطفيلة":{"قصبة الطفيلة":["العين البيضا","العيص","عيمه","صنفحه","النمته","ابو بنا","شيظم","ارحاب","اضباعة","مجادل","صويميع","عفرا","عابور","تلعة حسين","البربيطة","اللعبان","الحرير","ازحيقة","زبدة","الصيرة","جسر الشهداء","نوخة","عرفه","عابل","المعطن","ارويم","الطفيلة"],"بصيرا":["بصيرا","القادسية","غرندل","الرشادية","ام سراب","ضانا","لحظة","قرقور"],"الحسا":["الحسا","الجرف"]},"معان":{"قصبة معان":["دبة الكرم","الطاحونة","محطة الجرذانة","سطح معان","معان","ايل","روضة الامير راشد(القاع)","بسطه","الفرذخ","اوهيده","بير ابو دنه","الصدقة","بير البيطار","الجفر","المدورة","الشيدية","بطن الغول","المريغة","النقب","قرين","ابو اللسن","سويمره","طاسان","القاسمية","الثغره","الفيصلية","النقب الغربي","الحياض","اذرح","المنشية","الجرباء الكبيرة","المحمدية","الطميعة","الجرباء الصغيرة","بير ابو العلق","الاشعري"],"البتراء":["وادي موسى","الطيبة","الراجف","دلاغه","ام صيحون","البيضا","الحي","المديرج","عين امون","الذروه","الرسيس","خربة ام الطليان"],"الشوبك":["الشوبك","الزبيرية","المثلث","المنصوره","المقارعيه","الجهير","بئر الدباغات","بير خداد","حواله","الحداده","الفيصلية(مضيبيع)","الزيتونه","ابو مخطوب","الجايه","شماخ"],"الحسينية":["الحسينية","الهاشمية","عنيزه"]},"العقبة":{"لواء قصبة العقبة":["العقبة","الدره","المزفر","تتن","الريشة","القريقرة","رحمة","بئر مذكور","قطر","فينان","غرندل","المقرح","طابا"],"لواء القويرة":["القويرة","الراشدية","رم","الحميمة الجديدة","دبة حانوت","الشاكرية","الصالحية","العسلية","عين الهوارة","الحميمة","الديسة","الطويسة","منيشير","الطويل","الغال"]}};
+const esc = v => String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mapLink = (lat,lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+const joinParts = parts => [...new Set(parts.map(x=>String(x||'').trim()).filter(Boolean))].join('، ');
+// عنوان المحطة كاملاً: التفصيلي ← المنطقة ← اللواء ← المحافظة.
+const stationAddress = s => joinParts([s.address, s.region, s.district, s.city]);
+// عنوان عميل محفوظ كما يراه المندوب.
+function addressText(a){
+  const detail = [a.street, a.building&&('مبنى '+a.building), a.floor&&('الطابق '+a.floor), a.apartment&&('شقة '+a.apartment)].filter(Boolean).join('، ');
+  return [detail, joinParts([a.region, a.district, a.city])].filter(Boolean).join(' — ');
+}
+// قوائم منسدلة مترابطة (محافظة/لواء/منطقة) لنماذج التعديل.
+function placeSelects(prefix, city, district, region){
+  const opt = (v,sel) => `<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(v)}</option>`;
+  const govs = Object.keys(JORDAN_PLACES);
+  const dists = city && JORDAN_PLACES[city] ? Object.keys(JORDAN_PLACES[city]) : [];
+  const regs = city && district && JORDAN_PLACES[city] && JORDAN_PLACES[city][district] ? JORDAN_PLACES[city][district] : [];
+  const lbl = t => `<label style="display:block;font-size:12px;color:var(--muted);margin:10px 0 4px">${t}</label>`;
+  const keep = (v,list) => v && !list.includes(v) ? `<option value="${esc(v)}" selected>${esc(v)} (قيمة قديمة)</option>` : '';
+  return `${lbl('المحافظة')}<select class="edit-inp" id="${prefix}-city" onchange="placeChanged('${prefix}','city')"><option value="">— اختر —</option>${keep(city,govs)}${govs.map(v=>opt(v,city)).join('')}</select>
+    ${lbl('اللواء')}<select class="edit-inp" id="${prefix}-district" onchange="placeChanged('${prefix}','district')"><option value="">— اختر —</option>${keep(district,dists)}${dists.map(v=>opt(v,district)).join('')}</select>
+    ${lbl('المنطقة')}<select class="edit-inp" id="${prefix}-region"><option value="">— اختر —</option>${keep(region,regs)}${regs.map(v=>opt(v,region)).join('')}</select>`;
+}
+window.placeChanged = (prefix, level) => {
+  const c=$(prefix+'-city'), d=$(prefix+'-district'), r=$(prefix+'-region');
+  const fill = (el, list) => { el.innerHTML = '<option value="">— اختر —</option>' + list.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join(''); };
+  if(level==='city'){ fill(d, c.value && JORDAN_PLACES[c.value] ? Object.keys(JORDAN_PLACES[c.value]) : []); fill(r, []); }
+  else { fill(r, c.value && d.value && JORDAN_PLACES[c.value] && JORDAN_PLACES[c.value][d.value] ? JORDAN_PLACES[c.value][d.value] : []); }
+};
 const money = n => (Number(n)||0).toLocaleString('ar-JO',{maximumFractionDigits:1}) + ' د.أ';
 
 let STATIONS = [], ORDERS = [], USERS = {}, stationFilter = 'all';
 let PLANS = [], SUBS = [], USERS_LIST = [], TICKETS = [], SETTLEMENTS = [], WALLETS = [], REVIEWS = [], ANNOUNCEMENTS = [];
+let WALLET_REQS = [];
 let commissionConfig = {rule:'monthly', threshold:500};
 let platformConfig = {commissionRate:10, supportPhone:'', supportEmail:'', cities:'', minOrderGallons:1};
 let userFilters = {q:'', city:'all', status:'all'};
@@ -290,6 +323,11 @@ function startListeners(){
   }, ()=>{});
   db.collection('wallets').onSnapshot(s => {
     WALLETS = s.docs.map(d => ({id:d.id, ...d.data()})); render();
+  }, ()=>{});
+  db.collection('walletRequests').onSnapshot(s => {
+    WALLET_REQS = s.docs.map(d => ({id:d.id, ...d.data()}))
+      .sort((a,b)=>((b.createdAt&&b.createdAt.seconds)||0)-((a.createdAt&&a.createdAt.seconds)||0));
+    render();
   }, ()=>{});
   db.collectionGroup('reviews').onSnapshot(s => {
     REVIEWS = s.docs.map(d => ({id:d.id, stationId:d.ref.parent.parent.id, ...d.data()})); render();
@@ -643,8 +681,12 @@ function renderOrderDetail(){
     </div>
     <div class="d-sec"><div class="t">👤 العميل</div>
       ${row('الاسم', o.customerName||'—')}
-      ${row('الهاتف', o.customerPhone?`<a dir="ltr" href="tel:${o.customerPhone}">${o.customerPhone}</a>`:'—')}
-      ${row('العنوان', o.address||o.addressText||'—')}
+      ${(()=>{const ph=o.addressPhone||o.customerPhone||''; return row('الهاتف', ph?`<a dir="ltr" href="tel:${esc(ph)}">${esc(ph)}</a>`:'—');})()}
+      ${row('العنوان', esc([o.addressLabel, o.addressSummary||o.address||o.addressText].filter(Boolean).join(' — '))||'—')}
+      ${o.addressLandmark?row('علامة مميزة', esc(o.addressLandmark)):''}
+      ${o.floorNumber?row('الطابق', esc(o.floorNumber)):''}
+      ${row('موقع التوصيل', o.location&&o.location.lat&&o.location.lng?`<a href="${mapLink(o.location.lat,o.location.lng)}" target="_blank">فتح على الخريطة</a>`:'بدون دبوس')}
+      ${o.note?row('ملاحظة', esc(o.note)):''}
     </div>
     <div class="d-sec"><div class="t">🧾 الأصناف</div>${items}
       ${row('الإجمالي', `<b>${money(o.total)}</b>`)}
@@ -662,25 +704,85 @@ window.setOrderStatus = (id,v) => db.collection('orders').doc(id).set(
   .catch(e=>alert('تعذّر التحديث: '+e.message));
 
 // ---------- المدفوعات والمحافظ ----------
+// المديونية يكتبها التطبيق في dues.currentDebt (ونقرأ debt القديم احتياطاً).
+const walletDebt = w => Number((w.dues && w.dues.currentDebt) ?? w.debt ?? 0) || 0;
+
+// موافقة على طلب إيداع/سحب: تُطبَّق ذرّياً على المحفظة وسجل عملياتها.
+window.approveWalletReq = async (id) => {
+  const r = WALLET_REQS.find(x=>x.id===id); if(!r) return;
+  const label = r.type==='withdraw' ? 'سحب' : 'إيداع';
+  if(!confirm(`تأكيد ${label} ${money(r.amount)} لهذا المستخدم؟`)) return;
+  const reqRef = db.collection('walletRequests').doc(id);
+  const walletRef = db.collection('wallets').doc(r.uid);
+  const txRef = walletRef.collection('transactions').doc();
+  try{
+    await db.runTransaction(async t => {
+      const [reqSnap, wSnap] = await Promise.all([t.get(reqRef), t.get(walletRef)]);
+      if(!reqSnap.exists || reqSnap.data().status!=='pending') throw new Error('الطلب لم يعد معلّقاً');
+      if(!wSnap.exists) throw new Error('المستخدم ليس لديه محفظة');
+      const amount = Number(reqSnap.data().amount)||0;
+      const balance = Number(wSnap.data().balance)||0;
+      const delta = reqSnap.data().type==='withdraw' ? -amount : amount;
+      if(balance + delta < 0) throw new Error('الرصيد غير كافٍ للسحب');
+      t.update(walletRef, {balance: balance + delta, lastTransactionAmount: delta,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()});
+      t.set(txRef, {type: reqSnap.data().type, amount, note: reqSnap.data().note || 'بموافقة الإدارة',
+        createdAt: new Date().toISOString()});
+      t.update(reqRef, {status:'approved', processedAt: firebase.firestore.FieldValue.serverTimestamp()});
+    });
+    alert('تمت الموافقة وتحديث الرصيد ✅');
+  }catch(e){ alert('تعذّرت الموافقة: '+e.message); }
+};
+window.rejectWalletReq = async (id) => {
+  if(!confirm('رفض هذا الطلب؟')) return;
+  try{ await db.collection('walletRequests').doc(id).update({status:'rejected',
+      processedAt: firebase.firestore.FieldValue.serverTimestamp()}); }
+  catch(e){ alert('تعذّر الرفض: '+e.message); }
+};
+
 function renderPayments(){
   const totalBal = WALLETS.reduce((s,w)=>s+(Number(w.balance)||0),0);
-  const totalDebt = WALLETS.reduce((s,w)=>s+(Number(w.debt)||0),0);
+  const totalDebt = WALLETS.reduce((s,w)=>s+walletDebt(w),0);
+  const pendingReqs = WALLET_REQS.filter(r=>r.status==='pending');
   const kpi=(v,l,ic,bg)=>`<div class="kpi"><div class="ic" style="background:${bg}22;color:${bg}">${ic}</div><div class="v">${v}</div><div class="l">${l}</div></div>`;
   const rows = WALLETS.map(w=>{
     const u=USERS[w.id]||{};
+    const debt = walletDebt(w);
     return `<tr>
       <td><b>${u.fullName||w.id.slice(0,6)}</b><div style="color:var(--muted);font-size:12px">${u.phone||''}</div></td>
       <td><b>${money(w.balance)}</b></td>
-      <td style="color:${(w.debt||0)>0?'var(--red)':'var(--muted)'}">${money(w.debt||0)}</td>
+      <td style="color:${debt>0?'var(--red)':'var(--muted)'}">${money(debt)}</td>
       <td style="color:var(--muted);font-size:13px">${w.updatedAt&&w.updatedAt.toDate?w.updatedAt.toDate().toLocaleDateString('ar-JO'):'—'}</td>
     </tr>`;
   }).join('') || '<tr><td colspan=4 class=loading>لا محافظ بعد</td></tr>';
+  const reqRows = pendingReqs.map(r=>{
+    const u=USERS[r.uid]||{};
+    const isW = r.type==='withdraw';
+    const when = r.createdAt&&r.createdAt.toDate ? r.createdAt.toDate().toLocaleString('ar-JO') : '—';
+    return `<tr>
+      <td><b>${u.fullName||(r.uid||'').slice(0,6)}</b><div style="color:var(--muted);font-size:12px">${u.phone||''}</div></td>
+      <td style="color:${isW?'var(--red)':'#2e9e5b'}"><b>${isW?'سحب':'إيداع'}</b></td>
+      <td><b>${money(r.amount)}</b></td>
+      <td style="color:var(--muted);font-size:13px">${when}</td>
+      <td style="white-space:nowrap">
+        <button class="btn" style="width:auto;padding:6px 12px" onclick="approveWalletReq('${r.id}')">موافقة</button>
+        <button class="btn" style="width:auto;padding:6px 12px;background:var(--red)" onclick="rejectWalletReq('${r.id}')">رفض</button>
+      </td>
+    </tr>`;
+  }).join('') || '<tr><td colspan=5 class=loading>لا طلبات معلّقة</td></tr>';
   $('sec-payments').innerHTML = `
     <h2>المدفوعات والمحافظ</h2>
     <div class="kpis">
       ${kpi(WALLETS.length,'محافظ نشطة','👛','#1e88e5')}
       ${kpi(money(totalBal),'إجمالي الأرصدة','💰','#2e9e5b')}
       ${kpi(money(totalDebt),'إجمالي المديونيات','⏰','#e53935')}
+      ${kpi(pendingReqs.length,'طلبات إيداع/سحب معلّقة','⏳','#f59e0b')}
+    </div>
+    <div class="panel">
+      <h3>طلبات الإيداع والسحب (بانتظار الموافقة)</h3>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 10px">تحقّق من وصول التحويل فعلياً قبل الموافقة على الإيداع.</p>
+      <table><thead><tr><th>المستخدم</th><th>النوع</th><th>المبلغ</th><th>التاريخ</th><th></th></tr></thead>
+      <tbody>${reqRows}</tbody></table>
     </div>
     <div class="panel">
       <h3>أرصدة المحافظ</h3>
@@ -712,7 +814,7 @@ function renderSettings(){
     <div class="panel" style="max-width:560px">
       <h3>الإعدادات العامة</h3>
       ${fld('set-comm','نسبة عمولة المنصّة الافتراضية (%)',p.commissionRate,'number')}
-      ${fld('set-min','أقل كمية للطلب (جالون)',p.minOrderGallons,'number')}
+      ${fld('set-min','أقل كمية للطلب (عدد القطع)',p.minOrderGallons,'number')}
       ${fld('set-phone','هاتف الدعم',p.supportPhone)}
       ${fld('set-email','بريد الدعم',p.supportEmail)}
       ${fld('set-cities','مدن التغطية (مفصولة بفاصلة)',p.cities)}
@@ -900,6 +1002,8 @@ function renderSupport(){
 window.openTicket = async (id) => {
   openTicketId = id;
   $('overlay').classList.remove('hidden');
+  // فتح المحادثة = قراءة رسائل العميل الجديدة.
+  db.collection('tickets').doc(id).set({supportUnread:false},{merge:true}).catch(()=>{});
   try{const m=await db.collection('tickets').doc(id).collection('messages').orderBy('createdAt').get();
     TK_MSGS[id]=m.docs.map(d=>d.data());}catch(e){TK_MSGS[id]=[];}
   // استماع لحظي لردود هذه التذكرة
@@ -966,12 +1070,16 @@ window.replyTicket = async (id) => {
   const el=document.getElementById('tk-reply'); const body=(el.value||'').trim();
   if(!body){ alert('اكتب رداً أولاً.'); return; }
   const me = auth.currentUser;
-  await db.collection('tickets').doc(id).collection('messages').add({
-    senderId: me?me.uid:'admin', senderName:'الدعم الفني', body,
-    createdAt: firebase.firestore.FieldValue.serverTimestamp()});
-  await db.collection('tickets').doc(id).set(
-    {status:'waiting', updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
-  el.value='';
+  // نفس حقول التطبيق: role + ملخّص آخر رسالة + «رد جديد» عند صاحب التذكرة.
+  const ts = firebase.firestore.FieldValue.serverTimestamp();
+  const batch = db.batch();
+  const tRef = db.collection('tickets').doc(id);
+  batch.set(tRef.collection('messages').doc(), {
+    senderId: me?me.uid:'admin', senderName:'الدعم الفني', body, role:'support', createdAt: ts});
+  batch.set(tRef, {status:'waiting', lastMessage: body, lastSenderRole:'support',
+    lastMessageAt: ts, updatedAt: ts, customerUnread: true, supportUnread: false}, {merge:true});
+  try{ await batch.commit(); el.value=''; }
+  catch(e){ alert('تعذّر إرسال الرد: '+e.message); }
 };
 
 // ---------- إدارة العملاء / المستخدمون ----------
@@ -1085,8 +1193,10 @@ function renderUserDetail(){
   const stt = USER_ST[userStatus(u)];
   const addrs = (USER_ADDR[openUserId]||[]).map(a=>`
     <div class="d-order"><div><b>${a.label||a.title||'عنوان'}</b>
-      <div style="color:var(--muted);font-size:12px">${a.details||a.address||[a.city,a.region,a.street].filter(Boolean).join('، ')||''}</div></div>
-      <span>📍</span></div>`).join('') || '<span style="color:var(--muted)">لا عناوين محفوظة</span>';
+      <div style="color:var(--muted);font-size:12px">${esc(addressText(a)||a.details||a.address||'')}</div>
+      ${a.landmark?`<div style="color:var(--muted);font-size:12px">علامة: ${esc(a.landmark)}</div>`:''}
+      ${a.phone?`<div style="color:var(--muted);font-size:12px">هاتف: <span dir="ltr">${esc(a.phone)}</span></div>`:''}</div>
+      ${a.location&&a.location.lat&&a.location.lng?`<a href="${mapLink(a.location.lat,a.location.lng)}" target="_blank" title="فتح على الخريطة">📍</a>`:'<span title="بدون دبوس">⚠️</span>'}</div>`).join('') || '<span style="color:var(--muted)">لا عناوين محفوظة</span>';
   const recentOrders = os.slice(0,5).map(o=>{
     const st=STATIONS.find(x=>x.id===o.stationId);
     return `<div class="d-order"><div><b>طلب #${o.orderNumber||o.id.slice(0,4)}</b>
@@ -1129,9 +1239,10 @@ window.editUser = (id) => {
   const u=USERS[id]||{};
   const name=prompt('اسم العميل:', u.fullName||''); if(name===null) return;
   const phone=prompt('رقم الجوال:', u.phone||''); if(phone===null) return;
-  const city=prompt('المدينة:', u.city||''); if(city===null) return;
+  // المحافظة/اللواء/المنطقة تُختار من قوائم التطبيق فقط (لا كتابة حرّة)
+  // كي يبقى المكان موحّداً بين التطبيق ولوحة الويب.
   db.collection('users').doc(id).set(
-    {fullName:name.trim(), phone:phone.trim(), city:city.trim()},{merge:true})
+    {fullName:name.trim(), phone:phone.trim()},{merge:true})
     .then(()=>alert('تم الحفظ.')).catch(e=>alert('تعذّر الحفظ: '+e.message));
 };
 
@@ -1358,7 +1469,7 @@ function renderKycReview(s){
   const kv = (k,v)=>`<div class="d-row"><span class="k">${k}</span><span>${v||'<span style="color:#c00">غير مرفوع</span>'}</span></div>`;
 
   const owner = [
-    kv('اسم المالك', o.name?`<b>${o.name}</b>`:''),
+    kv('اسم المالك', (o.fullName||o.name)?`<b>${esc(o.fullName||o.name)}</b>`:''),
     kv('رقم الجوال', o.phone?`<a dir="ltr" href="tel:${o.phone}">${o.phone}</a>`:''),
     kv('البريد الإلكتروني', o.email?`<span dir="ltr">${o.email}</span>`:''),
   ].join('');
@@ -1371,11 +1482,14 @@ function renderKycReview(s){
   ].join('');
 
   const hasLoc = loc.lat && loc.lng;
-  const mapLink = hasLoc?`https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lng}#map=16/${loc.lat}/${loc.lng}`:'#';
+  const locLink = hasLoc?mapLink(loc.lat,loc.lng):'#';
   const location = `
-    ${kv('العنوان', [s.city,s.region].filter(Boolean).join(' - '))}
+    ${kv('المحافظة', esc(s.city))}
+    ${kv('اللواء', esc(s.district))}
+    ${kv('المنطقة', esc(s.region))}
+    ${kv('العنوان التفصيلي', esc(s.address))}
     ${kv('الإحداثيات', hasLoc?`<span dir="ltr">${(+loc.lat).toFixed(5)}, ${(+loc.lng).toFixed(5)}</span>`:'')}
-    ${hasLoc?`<a href="${mapLink}" target="_blank" style="color:var(--primary)">📍 فتح الموقع على الخريطة</a>`:''}`;
+    ${hasLoc?`<a href="${locLink}" target="_blank" style="color:var(--primary)">📍 فتح الموقع على الخريطة</a>`:''}`;
 
   const imgs = [s.imageUrl,s.logoUrl].filter(Boolean)
     .map(u=>`<img src="${u}" style="width:110px;height:80px;object-fit:cover;border-radius:10px;margin-left:8px">`).join('')
@@ -1500,7 +1614,7 @@ function renderDetail(){
 
   // بيانات التواصل حسب المتوفر
   const contact = [];
-  if(owner.name)  contact.push(row('المالك', `<b>${owner.name}</b>`));
+  if(owner.fullName||owner.name)  contact.push(row('المالك', `<b>${esc(owner.fullName||owner.name)}</b>`));
   if(owner.phone) contact.push(row('رقم الجوال', `<a href="tel:${owner.phone}" dir="ltr">${owner.phone}</a>`));
   if(owner.email) contact.push(row('البريد الإلكتروني', `<a href="mailto:${owner.email}" dir="ltr">${owner.email}</a>`));
   if(!contact.length) contact.push(`<div class="d-row"><span class="k">لا تتوفر بيانات مالك مسجّلة</span></div>`);
@@ -1534,6 +1648,13 @@ function renderDetail(){
       <button class="${s.isVerified?'on':''}" onclick="setVerified('${s.id}',${!s.isVerified})"><span class="i">✔️</span>${s.isVerified?'موثّقة':'توثيق'}</button>
     </div>
     <div class="d-sec"><div class="t">📇 بيانات التواصل</div>${contact.join('')}</div>
+    <div class="d-sec"><div class="t">📍 العنوان والموقع</div>
+      ${row('المحافظة', esc(s.city)||'—')}
+      ${row('اللواء', esc(s.district)||'—')}
+      ${row('المنطقة', esc(s.region)||'—')}
+      ${row('العنوان التفصيلي', esc(s.address)||'—')}
+      ${(()=>{const l=s.location||{}; return row('الموقع', l.lat&&l.lng?`<a href="${mapLink(l.lat,l.lng)}" target="_blank" dir="ltr">${(+l.lat).toFixed(5)}, ${(+l.lng).toFixed(5)}</a>`:'<span style="color:#c00">غير محدّد — لا تظهر للعملاء</span>');})()}
+    </div>
     <div class="d-sec"><div class="t">📈 أداء المبيعات (7 أيام)</div><div class="spark">${spark}</div></div>
     <div class="d-sec"><div class="t">🧾 آخر الطلبات</div>${recent}</div>
     <div class="d-foot">
@@ -1556,8 +1677,8 @@ function renderEditForm(s){
     </div>
     <div class="d-sec">
       ${fld('ed-name','اسم المحطة',s.name)}
-      ${fld('ed-city','المدينة',s.city)}
-      ${fld('ed-region','الحي / المنطقة',s.region)}
+      ${placeSelects('ed', s.city, s.district, s.region)}
+      ${fld('ed-address','العنوان التفصيلي (الشارع، المبنى، علامة مميزة)',s.address)}
       ${fld('ed-phone','رقم الجوال',s.phone,'tel','+9627...')}
       <label style="display:block;font-size:12px;color:var(--muted);margin:10px 0 4px">نبذة تعريفية</label>
       <textarea class="edit-inp" id="ed-desc" rows="3">${(s.description||'')}</textarea>
@@ -1592,8 +1713,7 @@ window.saveStationEdit = async (id) => {
   const int = v => Math.round(num(v));
   const data = {
     name: $('ed-name').value.trim(),
-    city: $('ed-city').value.trim(),
-    region: $('ed-region').value.trim(),
+    address: $('ed-address').value.trim(),
     phone: $('ed-phone').value.trim(),
     description: $('ed-desc').value.trim(),
     opensAt: $('ed-open').value,
@@ -1606,6 +1726,11 @@ window.saveStationEdit = async (id) => {
   };
   // لا نكتب الموقع إلا إذا كان صالحاً (غير صفري) كي لا نمحو موقع المحطة
   // عن طريق الخطأ فنُخفيها عن العملاء.
+  // المكان من القوائم الرسمية؛ ما لم يُختر يبقى كما هو.
+  const pc=$('ed-city').value, pd=$('ed-district').value, pr=$('ed-region').value;
+  if (pc) data.city = pc;
+  if (pd) data.district = pd;
+  if (pr) data.region = pr;
   const lat = num($('ed-lat').value), lng = num($('ed-lng').value);
   if (lat !== 0 && lng !== 0) data.location = { lat, lng };
   try{

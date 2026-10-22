@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/ds.dart';
+import '../../../core/ui/paged_list.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/app_errors.dart';
 import '../../account_type/domain/account_type.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../profile/application/profile_providers.dart';
 import '../../stations/application/station_providers.dart';
 import '../application/ticket_providers.dart';
 import '../domain/ticket.dart';
+import 'widgets/support_chat.dart';
 
 Color priorityColor(TicketPriority p) => switch (p) {
       TicketPriority.high => Colors.red,
@@ -23,120 +28,242 @@ Color statusColor(TicketStatus s) => switch (s) {
       TicketStatus.resolved => Colors.green,
     };
 
-/// شاشة الشكاوى والدعم — تتكيّف حسب دور المستخدم (عميل/صاحب محطة).
-class SupportScreen extends ConsumerWidget {
+/// شاشة الدعم: محادثات المستخدم مع فريق الدعم (السوبر أدمن)، ولصاحب
+/// المحطة تبويب ثانٍ بشكاوى العملاء على محطته.
+class SupportScreen extends ConsumerStatefulWidget {
   const SupportScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SupportScreen> createState() => _SupportScreenState();
+}
+
+class _SupportScreenState extends ConsumerState<SupportScreen> {
+  int _tab = 0; // 0 محادثاتي مع الدعم، 1 شكاوى محطتي (لصاحب المحطة)
+
+  @override
+  Widget build(BuildContext context) {
     final profile = ref.watch(currentProfileProvider).value;
     final isOwner = profile?.accountType == AccountType.stationOwner;
-    final tickets = ref.watch(isOwner ? ownerTicketsProvider : myTicketsProvider);
+    final tab = isOwner ? _tab : 0;
+    final tickets =
+        ref.watch(tab == 1 ? ownerTicketsProvider : myTicketsProvider);
+    final mine = ref.watch(myTicketsProvider).value ?? const <Ticket>[];
+    final complaints = ref.watch(ownerTicketsProvider).value ?? const <Ticket>[];
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('الشكاوى والدعم'),
-        centerTitle: true,
-      ),
-      floatingActionButton: isOwner
-          ? null
-          : FloatingActionButton.extended(
+      appBar: AppBar(title: const Text('المساعدة والدعم')),
+      floatingActionButton: tab == 0
+          ? FloatingActionButton.extended(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => const NewTicketScreen())),
-              icon: const Icon(Icons.add),
-              label: const Text('تذكرة جديدة'),
-            ),
+              icon: const Icon(Icons.add_comment_rounded),
+              label: const Text('راسل الدعم',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+            )
+          : null,
       body: tickets.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('تعذّر التحميل: $e')),
-        data: (list) {
-          if (list.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.support_agent,
-                      size: 64, color: Colors.grey),
-                  const SizedBox(height: 12),
-                  Text(isOwner
-                      ? 'لا توجد شكاوى على محطتك بعد'
-                      : 'لا توجد تذاكر — أنشئ تذكرة جديدة'),
-                ],
-              ),
-            );
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: list.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (_, i) => _TicketCard(ticket: list[i]),
+        error: (e, _) => AppErrorView(error: e),
+        data: (all) {
+          // التذاكر المحلولة يمكن حذفها من القائمة (تبقى محفوظة عند الدعم).
+          final hidden = ref.watch(hiddenItemsProvider('tickets'));
+          final list = all.where((t) => !hidden.contains(t.id)).toList();
+          final hiddenCtrl = ref.read(hiddenItemsControllerProvider.notifier);
+          return PagedList<Ticket>(
+            resetKey: tab,
+            items: list,
+            idOf: (t) => t.id,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            spacing: 10,
+            bottomExtra: tab == 0 ? 96 : 24,
+            header: [
+              if (isOwner) ...[
+                SegmentedTabs(
+                  labels: [
+                    'مع الدعم${_count(mine.where((t) => t.customerUnread).length)}',
+                    'شكاوى محطتي${_count(complaints.where((t) => t.status == TicketStatus.open).length)}',
+                  ],
+                  index: tab,
+                  onChanged: (i) => setState(() => _tab = i),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (tab == 0) const _SupportIntro(),
+            ],
+            empty: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: const BoxDecoration(
+                      color: AppColors.water50, shape: BoxShape.circle),
+                  child: const Icon(Icons.support_agent_rounded,
+                      size: 34, color: AppColors.primary),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  tab == 1
+                      ? 'لا توجد شكاوى على محطتك'
+                      : 'ما في محادثات مع الدعم بعد',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  tab == 1
+                      ? 'لما عميل يشتكي على محطتك بتوصلك هون.'
+                      : 'اضغط «راسل الدعم» وفريقنا بيرد عليك هون.',
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+            itemBuilder: (_, t) => _TicketCard(ticket: t, asOwner: tab == 1),
+            action: ListBulkAction<Ticket>(
+              canSelect: (t) => t.status == TicketStatus.resolved,
+              run: (items) =>
+                  hiddenCtrl.hideAll('tickets', items.map((t) => t.id)),
+              undo: (items) =>
+                  hiddenCtrl.unhideAll('tickets', items.map((t) => t.id)),
+              doneMessage: (n) =>
+                  n == 1 ? 'انحذفت التذكرة من قائمتك' : 'انحذفت $n تذاكر من قائمتك',
+            ),
           );
         },
+      ),
+    );
+  }
+
+  static String _count(int n) => n > 0 ? ' ($n)' : '';
+}
+
+/// تعريف قصير بالدعم أعلى قائمة المحادثات.
+class _SupportIntro extends StatelessWidget {
+  const _SupportIntro();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [AppColors.navy, AppColors.primaryDark],
+        ),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.support_agent_rounded, color: Colors.white, size: 30),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'فريق دعم غيث بيرد عليك مباشرة هون، وبيوصلك إشعار مع كل رد.',
+              style: TextStyle(color: Colors.white, height: 1.5, fontSize: 13),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class _TicketCard extends StatelessWidget {
-  const _TicketCard({required this.ticket});
+  const _TicketCard({required this.ticket, this.asOwner = false});
   final Ticket ticket;
+
+  /// بطاقة شكوى على محطة صاحب الحساب (لا محادثة مع الدعم).
+  final bool asOwner;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    // «رد جديد»: لصاحب التذكرة من الدعم/المحطة، ولصاحب المحطة من العميل.
+    final unread = asOwner
+        ? ticket.lastSenderRole == TicketRole.customer &&
+            ticket.status == TicketStatus.open
+        : ticket.customerUnread;
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      borderColor: unread ? AppColors.primary.withValues(alpha: 0.5) : null,
       onTap: () => Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => TicketDetailScreen(ticketId: ticket.id))),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppColors.water50,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(
+              asOwner ? Icons.report_gmailerrorred_rounded : Icons.forum_rounded,
+              color: ticketAccent(ticket),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('#${ticket.number}',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primary)),
-                const Spacer(),
-                _chip(ticket.status.label, statusColor(ticket.status)),
-                const SizedBox(width: 6),
-                _chip(ticket.priority.label, priorityColor(ticket.priority)),
+                Row(children: [
+                  Expanded(
+                    child: Text(ticket.subject,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontWeight:
+                                unread ? FontWeight.w800 : FontWeight.w700,
+                            fontSize: 14.5)),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(supportAgo(ticket.activityAt),
+                      style: const TextStyle(
+                          fontSize: 11, color: AppColors.textTertiary)),
+                ]),
+                const SizedBox(height: 3),
+                Text(
+                  supportPreview(ticket),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      color: unread
+                          ? AppColors.textPrimary
+                          : AppColors.textSecondary),
+                ),
+                const SizedBox(height: 6),
+                Row(children: [
+                  StatusBadge(
+                    label: ticket.status.label,
+                    tone: switch (ticket.status) {
+                      TicketStatus.resolved => BadgeTone.success,
+                      TicketStatus.waiting => BadgeTone.warning,
+                      _ => BadgeTone.water,
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  Text('#${ticket.number}',
+                      style: const TextStyle(
+                          fontSize: 11.5, color: AppColors.textTertiary)),
+                  const Spacer(),
+                  if (unread) const NewReplyBadge(),
+                ]),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(ticket.subject,
-                style: const TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 4),
-            Text(
-              '${ticket.department}${ticket.stationName.isNotEmpty ? ' · ${ticket.stationName}' : ''}',
-              style: const TextStyle(
-                  color: AppColors.textSecondary, fontSize: 12),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
-
-  Widget _chip(String t, Color c) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-        decoration: BoxDecoration(
-            color: c.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(20)),
-        child: Text(t,
-            style: TextStyle(
-                color: c, fontSize: 11, fontWeight: FontWeight.w700)),
-      );
 }
 
-/// تفاصيل التذكرة + سلسلة الردود + مربّع الرد (وأزرار الحالة لصاحب المحطة).
+/// محادثة التذكرة: صاحب التذكرة يراسل الدعم مباشرة (أو صاحب المحطة يرد
+/// على شكوى محطته). الرسائل لحظية من الطرفين.
 class TicketDetailScreen extends ConsumerStatefulWidget {
   const TicketDetailScreen({super.key, required this.ticketId});
   final String ticketId;
@@ -149,6 +276,7 @@ class TicketDetailScreen extends ConsumerStatefulWidget {
 class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
   final _reply = TextEditingController();
   bool _sending = false;
+  bool _markedRead = false;
 
   @override
   void dispose() {
@@ -156,93 +284,92 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _send({TicketStatus? status}) async {
+  Future<void> _send(Ticket t, {TicketStatus? status}) async {
     final text = _reply.text.trim();
     if (text.isEmpty && status == null) return;
+    final uid = ref.read(authStateProvider).value;
+    // صاحب المحطة يرد على شكوى محطته؛ غير ذلك صاحب التذكرة يكلّم الدعم.
+    final role = uid != null && uid == t.ownerId && uid != t.customerId
+        ? TicketRole.owner
+        : TicketRole.customer;
     setState(() => _sending = true);
     final ok = await ref.read(ticketActionsProvider.notifier).reply(
           widget.ticketId,
-          text.isEmpty ? '(تحديث الحالة)' : text,
+          text.isEmpty ? 'غيّرت حالة الشكوى إلى «${status!.label}»' : text,
+          role: role,
           newStatus: status,
         );
-    if (mounted) {
-      setState(() => _sending = false);
-      if (ok) _reply.clear();
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (ok) {
+      _reply.clear();
+    } else {
+      showAppSnack(context, 'ما وصلت الرسالة، تأكد من الإنترنت وجرّب مرة ثانية.',
+          type: SnackType.error);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final ticketAsync = ref.watch(ticketProvider(widget.ticketId));
-    final messages = ref.watch(ticketMessagesProvider(widget.ticketId));
-    final profile = ref.watch(currentProfileProvider).value;
-    final isOwner = profile?.accountType == AccountType.stationOwner;
+    final messages =
+        ref.watch(ticketMessagesProvider(widget.ticketId)).value ?? const [];
     final uid = ref.watch(authStateProvider).value;
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('تفاصيل التذكرة'), centerTitle: true),
+      appBar: AppBar(
+        title: Column(
+          children: [
+            const Text('الدعم الفني'),
+            Text(
+              ticketAsync.value?.status.label ?? '',
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+      ),
       body: ticketAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('$e')),
+        error: (e, _) => AppErrorView(error: e),
         data: (t) {
-          if (t == null) return const Center(child: Text('التذكرة غير موجودة'));
+          if (t == null) {
+            return const Center(child: Text('التذكرة غير موجودة'));
+          }
+          final isOwnerView = uid == t.ownerId && uid != t.customerId;
+          // فتح المحادثة = قراءة الردود الجديدة.
+          if (!isOwnerView && t.customerUnread && !_markedRead) {
+            _markedRead = true;
+            ref.read(ticketActionsProvider.notifier).markRead(t.id);
+          }
+          if (!t.customerUnread) _markedRead = false;
+
           return Column(
             children: [
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    _header(t),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('تفاصيل الشكوى',
-                              style:
-                                  TextStyle(fontWeight: FontWeight.w800)),
-                          const SizedBox(height: 6),
-                          Text(t.body,
-                              style: const TextStyle(height: 1.6)),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text('سجل المحادثة',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 8),
-                    messages.when(
-                      loading: () => const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Center(child: CircularProgressIndicator()),
-                      ),
-                      error: (e, _) => Text('$e'),
-                      data: (msgs) => msgs.isEmpty
-                          ? const Text('لا ردود بعد.',
-                              style:
-                                  TextStyle(color: AppColors.textSecondary))
-                          : Column(
-                              children: [
-                                for (final m in msgs)
-                                  _bubble(m, m.senderId == uid),
-                              ],
-                            ),
-                    ),
-                    if (isOwner) ...[
-                      const SizedBox(height: 16),
-                      _statusRow(t),
-                    ],
-                  ],
+                child: SupportChatList(
+                  ticket: t,
+                  messages: messages,
+                  isMine: (m) => isOwnerView
+                      ? m.role == TicketRole.owner
+                      : m.role == TicketRole.customer,
+                  header: TicketSummaryCard(
+                    ticket: t,
+                    trailing: isOwnerView ? null : StatusBadge(label: t.status.label),
+                  ),
                 ),
               ),
-              _replyBar(),
+              if (isOwnerView) _ownerStatusRow(t),
+              SupportReplyBar(
+                controller: _reply,
+                sending: _sending,
+                onSend: () => _send(t),
+                hint: isOwnerView ? 'رد على العميل…' : 'اكتب رسالتك للدعم…',
+                footer: isOwnerView ? null : supportFooterFor(t),
+              ),
             ],
           );
         },
@@ -250,118 +377,27 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
     );
   }
 
-  Widget _header(Ticket t) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text('#${t.number}',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primary)),
-                const Spacer(),
-                _tag(t.status.label, statusColor(t.status)),
-                const SizedBox(width: 6),
-                _tag(t.priority.label, priorityColor(t.priority)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(t.subject,
-                style: const TextStyle(
-                    fontWeight: FontWeight.w800, fontSize: 16)),
-            const SizedBox(height: 4),
-            Text('${t.department}${t.stationName.isNotEmpty ? ' · ${t.stationName}' : ''}',
-                style: const TextStyle(
-                    color: AppColors.textSecondary, fontSize: 12)),
-          ],
-        ),
-      );
-
-  Widget _statusRow(Ticket t) => Wrap(
-        spacing: 8,
-        children: [
-          for (final s in TicketStatus.values)
-            ChoiceChip(
-              label: Text(s.label),
-              selected: t.status == s,
-              onSelected: (_) => _send(status: s),
-            ),
-        ],
-      );
-
-  Widget _bubble(TicketMessage m, bool mine) => Align(
-        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.all(12),
-          constraints: const BoxConstraints(maxWidth: 280),
-          decoration: BoxDecoration(
-            color: mine ? AppColors.primary : AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(m.senderName,
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: mine ? Colors.white70 : AppColors.textSecondary)),
-              const SizedBox(height: 3),
-              Text(m.body,
-                  style: TextStyle(
-                      color: mine ? Colors.white : AppColors.textPrimary)),
-            ],
-          ),
-        ),
-      );
-
-  Widget _replyBar() => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(10),
+  /// صاحب المحطة يغيّر حالة الشكوى على محطته.
+  Widget _ownerStatusRow(Ticket t) => Container(
+        color: AppColors.surface,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _reply,
-                  decoration: InputDecoration(
-                    hintText: 'اكتب ردك…',
-                    filled: true,
-                    fillColor: AppColors.surface,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                        borderSide: BorderSide.none),
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 12),
+              for (final s in TicketStatus.values)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: ChoiceChip(
+                    label: Text(s.label),
+                    selected: t.status == s,
+                    onSelected:
+                        t.status == s ? null : (_) => _send(t, status: s),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                onPressed: _sending ? null : () => _send(),
-                icon: const Icon(Icons.send),
-              ),
             ],
           ),
         ),
-      );
-
-  Widget _tag(String t, Color c) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-        decoration: BoxDecoration(
-            color: c.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(20)),
-        child: Text(t,
-            style: TextStyle(
-                color: c, fontSize: 11, fontWeight: FontWeight.w700)),
       );
 }
 
@@ -391,10 +427,13 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
   Widget build(BuildContext context) {
     final stations = ref.watch(visibleStationsProvider);
     final busy = ref.watch(createTicketProvider).isLoading;
+    // صاحب المحطة يراسل دعم المنصّة نفسه، فلا يختار محطة.
+    final isOwner = ref.watch(currentProfileProvider).value?.accountType ==
+        AccountType.stationOwner;
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('تذكرة جديدة'), centerTitle: true),
+      appBar: AppBar(title: const Text('راسل الدعم')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -414,18 +453,20 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
             ],
             onChanged: (v) => setState(() => _department = v!),
           ),
-          const SizedBox(height: 14),
-          _label('المحطة (اختياري)'),
-          DropdownButtonFormField<String>(
-            initialValue: _stationId,
-            decoration: _dec('اختر المحطة المعنيّة'),
-            items: [
-              const DropdownMenuItem(value: null, child: Text('دعم عام')),
-              for (final s in stations)
-                DropdownMenuItem(value: s.id, child: Text(s.name)),
-            ],
-            onChanged: (v) => setState(() => _stationId = v),
-          ),
+          if (!isOwner) ...[
+            const SizedBox(height: 14),
+            _label('المحطة (اختياري)'),
+            DropdownButtonFormField<String>(
+              initialValue: _stationId,
+              decoration: _dec('اختر المحطة المعنيّة'),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('دعم عام')),
+                for (final s in stations)
+                  DropdownMenuItem(value: s.id, child: Text(s.name)),
+              ],
+              onChanged: (v) => setState(() => _stationId = v),
+            ),
+          ],
           const SizedBox(height: 14),
           _label('الأولوية'),
           Wrap(
@@ -485,7 +526,8 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
     if (!mounted) return;
     if (ok) {
       Navigator.of(context).pop();
-      showAppSnack(context, 'تم إرسال التذكرة ✅', type: SnackType.success);
+      showAppSnack(context, 'وصلت رسالتك لفريق الدعم، وبيوصلك إشعار لما يردّوا.',
+          type: SnackType.success);
     } else {
       showAppSnack(context, 'تعذّر الإرسال، حاول ثانية.', type: SnackType.error);
     }

@@ -4,42 +4,71 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/auth/application/auth_providers.dart';
 import '../../features/onboarding/application/onboarding_providers.dart';
 
-/// مجموعة معرّفات «مخفيّة» محلياً لكل مستخدم ضمن مساحة اسم معيّنة
-/// (مثل: payments, messages, announcements). تُستخدم لإخفاء عناصر مشتقّة
-/// من مصدر لا يملك المستخدم حذفه فعلياً (كطلباته أو إعلانات المشرف)، دون
-/// المساس بالبيانات في Firebase.
-final hiddenItemsProvider =
-    NotifierProvider.family<HiddenItemsNotifier, Set<String>, String>(
-  HiddenItemsNotifier.new,
-);
+/// إخفاء عناصر محلياً لكل مستخدم ضمن «مساحات أسماء» (payments, messages,
+/// announcements, blocked_users, blocked_threads...). يُستخدم لإخفاء عناصر
+/// مشتقّة من مصدر لا يملك المستخدم حذفه فعلياً، دون المساس ببيانات Firebase.
+///
+/// القراءة عبر [hiddenItemsProvider]‏(namespace) والتعديل عبر
+/// [hiddenItemsControllerProvider].
+/// طلبات أخفاها العميل من «طلباتي».
+const kHiddenCustomerOrders = 'orders';
 
-class HiddenItemsNotifier extends FamilyNotifier<Set<String>, String> {
+/// طلبات أخفاها صاحب المحطة من أرشيف طلباته.
+const kHiddenStationOrders = 'station_orders';
+
+final hiddenItemsControllerProvider =
+    NotifierProvider<HiddenItemsController, int>(HiddenItemsController.new);
+
+class HiddenItemsController extends Notifier<int> {
   SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
-  late String _key;
+  String _uid = 'anon';
 
   @override
-  Set<String> build(String namespace) {
-    final uid = ref.watch(authStateProvider).value ?? 'anon';
-    _key = 'hidden_${namespace}_$uid';
-    return (_prefs.getStringList(_key) ?? const <String>[]).toSet();
+  int build() {
+    // عند تبديل الحساب يتغيّر المفتاح فتُعاد القراءة.
+    _uid = ref.watch(authStateProvider).value ?? 'anon';
+    return 0; // عدّاد إصدار: يتغيّر عند أي تعديل ليُعيد بناء القرّاء.
   }
 
-  Future<void> hide(String id) async {
-    if (state.contains(id)) return;
-    final next = {...state, id};
-    state = next;
-    await _prefs.setStringList(_key, next.toList());
+  String _key(String ns) => 'hidden_${ns}_$_uid';
+
+  Set<String> read(String ns) =>
+      (_prefs.getStringList(_key(ns)) ?? const <String>[]).toSet();
+
+  Future<void> hide(String ns, String id) async {
+    final set = read(ns)..add(id);
+    await _prefs.setStringList(_key(ns), set.toList());
+    state++;
   }
 
-  Future<void> unhide(String id) async {
-    if (!state.contains(id)) return;
-    final next = {...state}..remove(id);
-    state = next;
-    await _prefs.setStringList(_key, next.toList());
+  Future<void> unhide(String ns, String id) async {
+    final set = read(ns)..remove(id);
+    await _prefs.setStringList(_key(ns), set.toList());
+    state++;
   }
 
-  Future<void> clear() async {
-    state = const {};
-    await _prefs.remove(_key);
+  /// إخفاء عدة عناصر بكتابة واحدة (للتحديد المتعدد).
+  Future<void> hideAll(String ns, Iterable<String> ids) async {
+    final set = read(ns)..addAll(ids);
+    await _prefs.setStringList(_key(ns), set.toList());
+    state++;
+  }
+
+  Future<void> unhideAll(String ns, Iterable<String> ids) async {
+    final set = read(ns)..removeAll(ids);
+    await _prefs.setStringList(_key(ns), set.toList());
+    state++;
+  }
+
+  Future<void> clear(String ns) async {
+    await _prefs.remove(_key(ns));
+    state++;
   }
 }
+
+/// مجموعة المعرّفات المخفيّة ضمن مساحة اسم معيّنة. تُعاد القراءة تلقائياً
+/// عند أي تعديل أو تبديل حساب.
+final hiddenItemsProvider = Provider.family<Set<String>, String>((ref, ns) {
+  ref.watch(hiddenItemsControllerProvider); // إعادة البناء عند التغيير
+  return ref.read(hiddenItemsControllerProvider.notifier).read(ns);
+});

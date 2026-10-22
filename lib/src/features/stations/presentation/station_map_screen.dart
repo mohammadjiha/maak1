@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/map/app_map_layers.dart';
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
@@ -67,7 +68,7 @@ class _StationMapScreenState extends ConsumerState<StationMapScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.location_off, size: 56, color: Colors.grey),
+                Icon(Icons.location_off, size: 56, color: AppColors.textTertiary),
                 SizedBox(height: 12),
                 Text('لم يحدّد صاحب المحطة موقعها بعد',
                     textAlign: TextAlign.center,
@@ -90,12 +91,7 @@ class _StationMapScreenState extends ConsumerState<StationMapScreen> {
             mapController: _controller,
             options: MapOptions(initialCenter: _dest, initialZoom: 14),
             children: [
-              TileLayer(
-                urlTemplate:
-                    'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                retinaMode: RetinaMode.isHighDensity(context),
-                userAgentPackageName: 'com.maak.maak',
-              ),
+              const AppTileLayer(),
               if (_route.length >= 2)
                 PolylineLayer(
                   polylines: [
@@ -129,6 +125,7 @@ class _StationMapScreenState extends ConsumerState<StationMapScreen> {
                       color: AppColors.navy, size: 44),
                 ),
               ]),
+              const AppMapAttribution(),
             ],
           ),
           // بطاقة معلومات المحطة أعلى الخريطة.
@@ -142,7 +139,7 @@ class _StationMapScreenState extends ConsumerState<StationMapScreen> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(14),
                 boxShadow: const [
-                  BoxShadow(color: Colors.black12, blurRadius: 10),
+                  BoxShadow(color: Color(0x1A0F4C81), blurRadius: 10),
                 ],
               ),
               child: Row(
@@ -157,8 +154,8 @@ class _StationMapScreenState extends ConsumerState<StationMapScreen> {
                             style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.navy)),
-                        if (station.region.isNotEmpty)
-                          Text(station.region,
+                        if (station.fullAddress.isNotEmpty)
+                          Text(station.fullAddress,
                               style: const TextStyle(
                                   color: AppColors.textSecondary,
                                   fontSize: 12)),

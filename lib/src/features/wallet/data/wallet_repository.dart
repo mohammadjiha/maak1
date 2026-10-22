@@ -12,10 +12,22 @@ abstract class WalletRepository {
   Future<WalletAccount?> fetch(String uid);
 
   /// يطبّق عملية (إيداع/سحب): يعدّل الرصيد ويضيف العملية للسجل.
+  /// في الإنتاج لا يُستدعى من التطبيق — الرصيد يعدّله المشرف فقط.
   Future<void> applyTransaction(String uid, WalletTransaction tx);
 
+  /// هل تحتاج العمليات موافقة الإدارة؟ (في Firebase نعم، في وضع التطوير لا).
+  bool get requiresApproval;
+
+  /// يرسل طلب إيداع/سحب. في Firebase يُنشئ طلباً معلّقاً يراجعه المشرف؛
+  /// في وضع التطوير يُطبَّق مباشرة.
+  Future<void> requestTransaction(String uid, WalletTransaction tx);
+
+  /// طلبات المستخدم المعلّقة (بانتظار مراجعة الإدارة).
+  Stream<List<WalletRequest>> watchPendingRequests(String uid);
+
   /// يتابع سجل عمليات المحفظة، الأحدث أولاً.
-  Stream<List<WalletTransaction>> watchTransactions(String uid);
+  /// سجل العمليات، الأحدث أولاً. [limit] يحدّ الجلب من الخادم (تحميل تدريجي).
+  Stream<List<WalletTransaction>> watchTransactions(String uid, {int? limit});
 }
 
 class FirestoreWalletRepository implements WalletRepository {
@@ -66,13 +78,73 @@ class FirestoreWalletRepository implements WalletRepository {
   }
 
   @override
-  Stream<List<WalletTransaction>> watchTransactions(String uid) {
-    return _txCol(uid).orderBy('createdAt', descending: true).snapshots().map(
+  Stream<List<WalletTransaction>> watchTransactions(String uid, {int? limit}) {
+    Query<Map<String, dynamic>> q =
+        _txCol(uid).orderBy('createdAt', descending: true);
+    if (limit != null) q = q.limit(limit);
+    return q.snapshots().map(
           (snapshot) => snapshot.docs
               .map((doc) => WalletTransaction.fromMap(doc.id, doc.data()))
               .toList(),
         );
   }
+
+  @override
+  bool get requiresApproval => true;
+
+  @override
+  Future<void> requestTransaction(String uid, WalletTransaction tx) async {
+    if (tx.type == TxType.withdraw) {
+      final account = await fetch(uid);
+      if ((account?.balance ?? 0) < tx.amount) {
+        throw Exception('الرصيد غير كافٍ لطلب هذا السحب.');
+      }
+    }
+    await _firestore.collection('walletRequests').add({
+      'uid': uid,
+      'type': tx.type.id,
+      'amount': tx.amount,
+      'note': tx.note,
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  @override
+  Stream<List<WalletRequest>> watchPendingRequests(String uid) {
+    // استعلام بحقل واحد (بلا فهرس مركّب) ثم تصفية الحالة على الجهاز.
+    return _firestore
+        .collection('walletRequests')
+        .where('uid', isEqualTo: uid)
+        .snapshots()
+        .map((s) => s.docs
+            .map((d) => WalletRequest.fromMap(d.id, d.data()))
+            .where((r) => r.status == 'pending')
+            .toList());
+  }
+}
+
+/// طلب إيداع/سحب بانتظار مراجعة الإدارة.
+class WalletRequest {
+  const WalletRequest({
+    required this.id,
+    required this.type,
+    required this.amount,
+    required this.status,
+  });
+
+  final String id;
+  final TxType type;
+  final double amount;
+  final String status;
+
+  factory WalletRequest.fromMap(String id, Map<String, dynamic> map) =>
+      WalletRequest(
+        id: id,
+        type: TxType.fromId(map['type'] as String?),
+        amount: (map['amount'] as num?)?.toDouble() ?? 0,
+        status: map['status'] as String? ?? 'pending',
+      );
 }
 
 /// نسخة تطوير قابلة للتعديل في الذاكرة، لتشغيل الواجهة بدون Firebase.
@@ -133,10 +205,24 @@ class DevWalletRepository implements WalletRepository {
   }
 
   @override
-  Stream<List<WalletTransaction>> watchTransactions(String uid) async* {
-    yield List.unmodifiable(_txFor(uid));
-    yield* _txControllerFor(uid).stream;
+  Stream<List<WalletTransaction>> watchTransactions(String uid,
+      {int? limit}) async* {
+    List<WalletTransaction> cut(List<WalletTransaction> l) =>
+        List.unmodifiable(limit == null ? l : l.take(limit));
+    yield cut(_txFor(uid));
+    yield* _txControllerFor(uid).stream.map(cut);
   }
+
+  @override
+  bool get requiresApproval => false;
+
+  @override
+  Future<void> requestTransaction(String uid, WalletTransaction tx) =>
+      applyTransaction(uid, tx);
+
+  @override
+  Stream<List<WalletRequest>> watchPendingRequests(String uid) =>
+      Stream.value(const <WalletRequest>[]);
 
   WalletAccount _demo(String uid) {
     final now = DateTime.now();

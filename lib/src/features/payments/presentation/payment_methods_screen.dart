@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ui/app_dialogs.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/app_errors.dart';
+import '../../../core/ui/skeletons.dart';
 import '../application/payment_providers.dart';
 import '../domain/payment_method_entry.dart';
 
@@ -19,8 +22,6 @@ class PaymentMethodsScreen extends ConsumerWidget {
         title: const Text('طرق الدفع',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         centerTitle: true,
-        backgroundColor: Colors.white,
-        elevation: 0,
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddSheet(context, ref),
@@ -29,21 +30,14 @@ class PaymentMethodsScreen extends ConsumerWidget {
         label: const Text('إضافة', style: TextStyle(color: Colors.white)),
       ),
       body: methodsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('تعذّر تحميل طرق الدفع\n$e',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.grey)),
-          ),
-        ),
+        loading: () => const SkeletonList(count: 3),
+        error: (e, _) => AppErrorView(error: e, title: 'تعذّر تحميل طرق الدفع'),
         data: (methods) {
           if (methods.isEmpty) return const _Empty();
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
             itemCount: methods.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (_, i) => _MethodCard(method: methods[i]),
           );
         },
@@ -55,9 +49,7 @@ class PaymentMethodsScreen extends ConsumerWidget {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      showDragHandle: true,
       builder: (_) => const _AddPaymentSheet(),
     );
   }
@@ -77,12 +69,12 @@ class _MethodCard extends ConsumerWidget {
         border: Border.all(
             color: method.isDefault
                 ? AppColors.primary.withValues(alpha: 0.4)
-                : Colors.grey.shade200),
+                : AppColors.border),
       ),
       child: Row(
         children: [
           IconButton(
-            icon: Icon(Icons.delete_outline, color: Colors.red.shade400),
+            icon: Icon(Icons.delete_outline, color: AppColors.danger),
             onPressed: () => _confirmDelete(context, ref),
           ),
           if (!method.isDefault)
@@ -128,7 +120,7 @@ class _MethodCard extends ConsumerWidget {
                 if (method.details.isNotEmpty)
                   Text(method.details,
                       style: TextStyle(
-                          color: Colors.grey.shade600, fontSize: 12)),
+                          color: AppColors.textSecondary, fontSize: 12)),
               ],
             ),
           ),
@@ -144,22 +136,14 @@ class _MethodCard extends ConsumerWidget {
   }
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('حذف طريقة الدفع؟'),
-        content: Text('سيُحذف «${method.title}».'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('تراجع')),
-          TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('حذف')),
-        ],
-      ),
+    final ok = await confirmAction(
+      context,
+      title: 'حذف طريقة الدفع؟',
+      message: 'سيُحذف «${method.title}».',
+      confirmLabel: 'حذف',
+      icon: Icons.delete_outline_rounded,
     );
-    if (ok ?? false) {
+    if (ok) {
       await ref.read(paymentActionsProvider.notifier).delete(method.id);
     }
   }
@@ -210,7 +194,7 @@ class _AddPaymentSheetState extends ConsumerState<_AddPaymentSheet> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(color: AppColors.border),
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<PaymentKind>(
@@ -233,7 +217,7 @@ class _AddPaymentSheetState extends ConsumerState<_AddPaymentSheet> {
           ),
           const SizedBox(height: 12),
           _label('الاسم'),
-          _field(_title, hint: 'مثال: مدى / فيزا، أو محفظة Ma\'ak'),
+          _field(_title, hint: 'مثال: مدى / فيزا، أو محفظة غيث'),
           const SizedBox(height: 12),
           _label('التفاصيل (اختياري)'),
           _field(_details, hint: 'مثال: **** 4421'),
@@ -286,10 +270,10 @@ class _AddPaymentSheetState extends ConsumerState<_AddPaymentSheet> {
               const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Colors.grey.shade300)),
+              borderSide: BorderSide(color: AppColors.border)),
           enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Colors.grey.shade300)),
+              borderSide: BorderSide(color: AppColors.border)),
         ),
       );
 
@@ -317,13 +301,13 @@ class _Empty extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.credit_card_off_outlined, size: 56, color: Colors.grey),
+          Icon(Icons.credit_card_off_outlined, size: 56, color: AppColors.textTertiary),
           SizedBox(height: 12),
           Text('لا توجد طرق دفع محفوظة',
               style: TextStyle(fontWeight: FontWeight.w700)),
           SizedBox(height: 6),
           Text('أضف طريقة دفع بزر الإضافة',
-              style: TextStyle(fontSize: 12, color: Colors.grey)),
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
         ],
       ),
     );

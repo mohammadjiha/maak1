@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../../core/ui/app_errors.dart';
+import '../../../core/ui/skeletons.dart';
 import '../../addresses/application/address_providers.dart';
+import '../../addresses/domain/address.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../../stations/application/station_providers.dart';
 import '../../stations/domain/product.dart';
@@ -194,8 +197,8 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
             ],
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('خطأ في تحميل المنتجات: $e')),
+        loading: () => const SkeletonList(count: 3),
+        error: (e, _) => AppErrorView(error: e, title: 'تعذّر تحميل المنتجات'),
       ),
       bottomNavigationBar: _ConfirmBar(
         order: widget.order,
@@ -372,7 +375,7 @@ class _AddressCard extends StatelessWidget {
   });
 
   final Order order;
-  final dynamic newAddress; // using dynamic to avoid importing Address everywhere just for this
+  final Address? newAddress;
   final VoidCallback onTap;
 
   @override
@@ -657,7 +660,7 @@ class _ConfirmBar extends ConsumerWidget {
 
   final Order order;
   final List<OrderItem> items;
-  final dynamic newAddress;
+  final Address? newAddress;
   final String? floorNumber;
   final String notes;
   final PaymentMethod paymentMethod;
@@ -674,7 +677,10 @@ class _ConfirmBar extends ConsumerWidget {
       note: notes,
       addressLabel: newAddress?.label ?? order.addressLabel,
       addressSummary: newAddress?.summary ?? order.addressSummary,
-      addressPhone: newAddress?.phone ?? order.addressPhone,
+      // العنوان الجديد بلا رقم بديل يبقى على رقم الطلب الحالي (رقم الحساب).
+      addressPhone: newAddress?.contactPhone(order.addressPhone) ??
+          order.addressPhone,
+      addressLandmark: newAddress?.landmark ?? order.addressLandmark,
       latitude: newAddress?.latitude ?? order.latitude,
       longitude: newAddress?.longitude ?? order.longitude,
       paymentMethod: paymentMethod,
@@ -685,7 +691,9 @@ class _ConfirmBar extends ConsumerWidget {
     if (!context.mounted) return;
 
     if (!success) {
-      showAppSnack(context, 'تعذّر تحديث الطلب: ${ref.read(updateOrderProvider).error}', type: SnackType.error);
+      showAppSnack(context,
+          'تعذّر تحديث الطلب. ${friendlyError(ref.read(updateOrderProvider).error)}',
+          type: SnackType.error);
       return;
     }
 
@@ -773,22 +781,22 @@ class _PaymentMethodCard extends StatelessWidget {
           icon: Icons.point_of_sale,
           onTap: () => onChanged(PaymentMethod.pos),
         ),
-        const SizedBox(height: 8),
-        _MethodTile(
-          method: PaymentMethod.wallet,
-          selected: selectedMethod == PaymentMethod.wallet,
-          icon: Icons.account_balance_wallet,
-          onTap: () {},
-          disabled: true,
-          badge: 'قريباً',
-        ),
-        const SizedBox(height: 8),
-        _MethodTile(
-          method: PaymentMethod.online,
-          selected: selectedMethod == PaymentMethod.online,
-          icon: Icons.credit_card,
-          onTap: () {},
-          disabled: true,
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline,
+                  size: 14, color: AppColors.textSecondary),
+              SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'الدفع بالمحفظة والبطاقة أونلاين قريباً.',
+                  style: TextStyle(
+                      fontSize: 11, color: AppColors.textSecondary),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -801,28 +809,24 @@ class _MethodTile extends StatelessWidget {
     required this.selected,
     required this.icon,
     required this.onTap,
-    this.disabled = false,
-    this.badge,
   });
 
   final PaymentMethod method;
   final bool selected;
   final IconData icon;
   final VoidCallback onTap;
-  final bool disabled;
-  final String? badge;
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: disabled ? null : onTap,
+      onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           color: selected
               ? AppColors.primary.withValues(alpha: 0.05)
-              : (disabled ? Colors.grey.shade100 : AppColors.surface),
+              : AppColors.surface,
           border: Border.all(
             color: selected ? AppColors.primary : AppColors.border,
           ),
@@ -832,43 +836,21 @@ class _MethodTile extends StatelessWidget {
           children: [
             Icon(
               selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-              color: disabled
-                  ? Colors.grey.shade400
-                  : (selected ? AppColors.primary : Colors.grey.shade400),
+              color: selected ? AppColors.primary : Colors.grey.shade400,
               size: 20,
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 method.label,
-                style: TextStyle(
+                style: const TextStyle(
                   fontWeight: FontWeight.w600,
-                  color: disabled ? Colors.grey.shade500 : AppColors.textPrimary,
+                  color: AppColors.textPrimary,
                 ),
               ),
             ),
-            if (badge != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade100,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  badge!,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.blue.shade800,
-                  ),
-                ),
-              ),
             const SizedBox(width: 8),
-            Icon(
-              icon,
-              color: disabled ? Colors.grey.shade400 : AppColors.textSecondary,
-              size: 20,
-            ),
+            Icon(icon, color: AppColors.textSecondary, size: 20),
           ],
         ),
       ),

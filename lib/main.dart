@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -15,29 +16,21 @@ import 'src/features/onboarding/application/onboarding_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final prefs = await SharedPreferences.getInstance();
 
-  // تهيئة الإشعارات المحلية (تُتجاهل بهدوء على المنصّات غير المدعومة).
+  // نجهّز الإعدادات والإشعارات المحلية وFirebase بالتوازي بدل التتابع،
+  // ولا ننتظر أي نافذة إذن قبل أول شاشة: إقلاع أسرع.
   final notifications = NotificationsService();
-  await notifications.init();
-
-  // إن تعذّرت التهيئة نكمل بوضع التطوير بدل أن يتوقف التطبيق عن العمل.
-  var firebaseReady = false;
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-    firebaseReady = true;
-  } catch (error) {
-    debugPrint('تعذّرت تهيئة Firebase: $error');
-  }
+  final (prefs, firebaseReady, _) = await (
+    SharedPreferences.getInstance(),
+    _initFirebase(),
+    notifications.init(),
+  ).wait;
 
   // إشعارات الدفع (FCM) — على الجوال فقط (لوحة الأدمن على الويب لا تحتاجها).
   PushService? push;
   if (firebaseReady && !kIsWeb) {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
     push = PushService(notifications);
-    await push.init();
   }
 
   runApp(
@@ -51,4 +44,32 @@ Future<void> main() async {
       child: const MaakApp(),
     ),
   );
+
+  // الأذونات بعد ظهور التطبيق، فلا تبقى شاشة الإقلاع معلّقة على نافذة إذن.
+  WidgetsBinding.instance.addPostFrameCallback((_) async {
+    await notifications.requestPermissions();
+    await push?.init();
+  });
+}
+
+/// تهيئة Firebase مع كاش محلي دائم: القوائم تظهر فوراً من الجهاز ثم تتحدّث
+/// من الخادم. إن تعذّرت التهيئة نكمل بوضع التطوير بدل أن يتوقف التطبيق.
+Future<bool> _initFirebase() async {
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (error) {
+    debugPrint('تعذّرت تهيئة Firebase: $error');
+    return false;
+  }
+  try {
+    FirebaseFirestore.instance.settings = const Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: 200 * 1024 * 1024,
+    );
+  } catch (error) {
+    debugPrint('تعذّر ضبط كاش Firestore: $error');
+  }
+  return true;
 }

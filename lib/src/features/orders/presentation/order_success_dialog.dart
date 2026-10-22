@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/ui/ds.dart';
 import '../../home/presentation/customer_shell.dart';
+import '../../stations/application/station_providers.dart';
 import '../domain/order.dart';
 import 'order_tracking_screen.dart';
 
@@ -31,101 +34,93 @@ class OrderSuccessDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // رقم الطلب الثابت الموحّد عبر كل الشاشات.
     final displayId = order.displayNumber;
+    // وقت الوصول الفعلي الذي تعلنه المحطة، لا رقم ثابت.
+    final station = ref.watch(stationProvider(order.stationId)).value;
+    final eta = station != null && station.etaMinTo > 0
+        ? '‎${station.etaMinFrom}-${station.etaMinTo} دقيقة'
+        : 'حسب المحطة';
+
+    void close(int tab) {
+      ref.read(customerTabIndexProvider.notifier).select(tab);
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
 
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.background,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).padding.bottom, // Safe area bottom
+        bottom: MediaQuery.of(context).padding.bottom,
       ),
       child: SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // الهيدر (Ma'ak & Close)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    "Ma'ak",
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryDark,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () {
-                      ref.read(customerTabIndexProvider.notifier).state = 1; // My orders tab
-                      Navigator.of(context).popUntil((route) => route.isFirst);
-                    },
-                    icon: const Icon(Icons.close, color: AppColors.textPrimary),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              
-              // الأيقونة الدائرية
-              Container(
-                width: context.scale(120),
-                height: context.scale(120),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppColors.primary.withValues(alpha: 0.1),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: AppIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: 'إغلاق',
+                  onTap: () => close(1),
                 ),
-                child: Center(
+              ),
+              // علامة نجاح «تنبثق» داخل قطرة مائية.
+              Center(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.6, end: 1),
+                  duration: const Duration(milliseconds: 520),
+                  curve: Curves.elasticOut,
+                  builder: (_, v, child) =>
+                      Transform.scale(scale: v, child: child),
                   child: Container(
-                    width: context.scale(80),
-                    height: context.scale(80),
-                    decoration: BoxDecoration(
+                    width: context.scale(112),
+                    height: context.scale(112),
+                    decoration: const BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.primaryDark,
-                        width: 4,
-                      ),
+                      color: AppColors.water100,
                     ),
-                    child: const Icon(
-                      Icons.check,
-                      color: AppColors.primaryDark,
-                      size: 40,
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: context.scale(78),
+                      height: context.scale(78),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: AppGradients.hero,
+                        boxShadow: AppShadows.primaryGlow,
+                      ),
+                      child: const Icon(Icons.check_rounded,
+                          color: Colors.white, size: 42),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 24),
-              
-              // نصوص النجاح
+              const SizedBox(height: 20),
               Text(
-                'تم إرسال طلبك بنجاح',
+                'وصل طلبك للمحطة',
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: context.scale(22),
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
-                'ستقوم محطة ${order.stationName} بمراجعة طلبك الآن.',
-                style: TextStyle(
-                  fontSize: context.scale(14),
+                'محطة ${order.stationName} تراجع طلبك الآن، وبنبلّغك أول ما تقبله.',
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.6,
                   color: AppColors.textSecondary,
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
-              
-              // كرت التفاصيل
-              Container(
+              const SizedBox(height: 20),
+              AppCard(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
-                ),
                 child: Column(
                   children: [
                     _DetailRow(
@@ -138,17 +133,17 @@ class OrderSuccessDialog extends ConsumerWidget {
                       padding: EdgeInsets.symmetric(vertical: 12),
                       child: Divider(height: 1),
                     ),
-                    const _DetailRow(
-                      label: 'وقت الوصول المتوقع',
-                      value: '45-60 دقيقة',
-                      icon: Icons.access_time,
+                    _DetailRow(
+                      label: 'الوصول المتوقّع',
+                      value: eta,
+                      icon: Icons.schedule_rounded,
                     ),
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 12),
                       child: Divider(height: 1),
                     ),
                     _DetailRow(
-                      label: 'طريقة الدفع',
+                      label: 'الدفع',
                       value: order.paymentMethod.label,
                       icon: Icons.payments_outlined,
                     ),
@@ -160,78 +155,32 @@ class OrderSuccessDialog extends ConsumerWidget {
                       label: 'الإجمالي',
                       value: '${order.total.toStringAsFixed(2)} د.أ',
                       icon: Icons.account_balance_wallet_outlined,
-                      valueColor: AppColors.primaryDark,
+                      valueColor: AppColors.navy,
                       valueBold: true,
                       valueSize: 18,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
-              
-              // زخرفة النقاط
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _Dot(color: AppColors.primary.withValues(alpha: 0.5)),
-                  const SizedBox(width: 4),
-                  const _Dot(color: AppColors.primaryDark),
-                  const SizedBox(width: 4),
-                  _Dot(color: AppColors.primary.withValues(alpha: 0.5)),
-                ],
-              ),
-              const SizedBox(height: 24),
-              
-              // الأزرار
+              const SizedBox(height: 22),
               ElevatedButton.icon(
                 onPressed: () {
-                  ref.read(customerTabIndexProvider.notifier).state = 1; // Tab 1: Orders
-                  Navigator.of(context).popUntil((route) => route.isFirst);
-                  Navigator.of(context).push(
+                  // نلتقط الـNavigator قبل إغلاق الورقة كي لا نستخدم سياقاً زال.
+                  final nav = Navigator.of(context);
+                  close(1);
+                  nav.push(
                     MaterialPageRoute(
                       builder: (context) => OrderTrackingScreen(order: order),
                     ),
                   );
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  minimumSize: const Size.fromHeight(56),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: const Icon(Icons.local_shipping_outlined, color: Colors.white),
-                label: const Text(
-                  'تتبع الطلب',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
+                icon: const Icon(Icons.near_me_rounded),
+                label: const Text('تتبّع الطلب'),
               ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () {
-                  ref.read(customerTabIndexProvider.notifier).state = 0; // Tab 0: Home
-                  Navigator.of(context).popUntil((route) => route.isFirst);
-                },
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(56),
-                  side: const BorderSide(color: AppColors.primary),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: const Icon(Icons.home_outlined, color: AppColors.primaryDark),
-                label: const Text(
-                  'العودة للرئيسية',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryDark,
-                  ),
-                ),
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: () => close(0),
+                child: const Text('العودة للرئيسية'),
               ),
             ],
           ),
@@ -262,8 +211,8 @@ class _DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 20, color: AppColors.primary),
-        const SizedBox(width: 8),
+        Icon(icon, size: 19, color: AppColors.primary),
+        const SizedBox(width: 10),
         Text(
           label,
           style: const TextStyle(
@@ -272,31 +221,19 @@ class _DetailRow extends StatelessWidget {
           ),
         ),
         const Spacer(),
-        Text(
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
           value,
+          textAlign: TextAlign.end,
           style: TextStyle(
             fontSize: valueSize,
-            fontWeight: valueBold ? FontWeight.w800 : FontWeight.w600,
+            fontWeight: valueBold ? FontWeight.w700 : FontWeight.w600,
             color: valueColor ?? AppColors.textPrimary,
           ),
         ),
+        ),
       ],
-    );
-  }
-}
-
-class _Dot extends StatelessWidget {
-  const _Dot({required this.color});
-  final Color color;
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 6,
-      height: 6,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-      ),
     );
   }
 }

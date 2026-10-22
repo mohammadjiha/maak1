@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_tokens.dart';
 
 @immutable
 class Country {
@@ -10,6 +11,7 @@ class Country {
     required this.dialCode,
     required this.nationalDigits,
     required this.hint,
+    required this.flag,
   });
 
   final String name;
@@ -18,6 +20,7 @@ class Country {
   /// عدد الأرقام المطلوب بعد حذف الصفر الأول.
   final int nationalDigits;
   final String hint;
+  final String flag;
 }
 
 const supportedCountries = <Country>[
@@ -26,23 +29,27 @@ const supportedCountries = <Country>[
     dialCode: '+962',
     nationalDigits: 9,
     hint: '7X XXX XXXX',
+    flag: '🇯🇴',
   ),
   Country(
     name: 'السعودية',
     dialCode: '+966',
     nationalDigits: 9,
     hint: '5X XXX XXXX',
+    flag: '🇸🇦',
   ),
   Country(
     name: 'الإمارات',
     dialCode: '+971',
     nationalDigits: 9,
     hint: '5X XXX XXXX',
+    flag: '🇦🇪',
   ),
 ];
 
-/// حقل رقم الهاتف مع اختيار مفتاح الدولة.
-class PhoneField extends StatelessWidget {
+/// حقل رقم الهاتف مع اختيار مفتاح الدولة — بطاقة بيضاء بظل خفيف يتحوّل
+/// إطارها للأزرق عند التركيز وللأحمر عند الخطأ.
+class PhoneField extends StatefulWidget {
   const PhoneField({
     super.key,
     required this.controller,
@@ -50,6 +57,7 @@ class PhoneField extends StatelessWidget {
     required this.onCountryChanged,
     this.errorText,
     this.onSubmitted,
+    this.autofocus = false,
   });
 
   final TextEditingController controller;
@@ -57,42 +65,95 @@ class PhoneField extends StatelessWidget {
   final ValueChanged<Country> onCountryChanged;
   final String? errorText;
   final VoidCallback? onSubmitted;
+  final bool autofocus;
+
+  @override
+  State<PhoneField> createState() => _PhoneFieldState();
+}
+
+class _PhoneFieldState extends State<PhoneField> {
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final hasError = widget.errorText != null;
+    final focused = _focus.hasFocus;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: AppRadius.control,
             border: Border.all(
-              color: errorText != null ? Colors.red.shade400 : AppColors.border,
+              color: hasError
+                  ? AppColors.danger
+                  : focused
+                      ? AppColors.primary
+                      : AppColors.border,
+              width: hasError || focused ? 1.6 : 1.2,
             ),
+            boxShadow: focused ? AppShadows.sm : null,
           ),
           child: Row(
             children: [
-              _CountryPicker(value: country, onChanged: onCountryChanged),
+              _CountryPicker(
+                value: widget.country,
+                onChanged: widget.onCountryChanged,
+              ),
               Container(width: 1, height: 28, color: AppColors.border),
               Expanded(
                 child: TextField(
-                  controller: controller,
+                  controller: widget.controller,
+                  focusNode: _focus,
+                  autofocus: widget.autofocus,
                   keyboardType: TextInputType.phone,
                   textDirection: TextDirection.ltr,
                   textAlign: TextAlign.right,
+                  textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.telephoneNumber],
-                  onSubmitted: (_) => onSubmitted?.call(),
+                  onSubmitted: (_) => widget.onSubmitted?.call(),
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(country.nationalDigits + 1),
+                    LengthLimitingTextInputFormatter(
+                        widget.country.nationalDigits + 1),
                   ],
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.5,
+                    color: AppColors.textPrimary,
+                  ),
                   decoration: InputDecoration(
-                    hintText: country.hint,
+                    hintText: widget.country.hint,
+                    hintStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                      color: AppColors.textTertiary,
+                    ),
+                    filled: false,
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
                     contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 16,
+                      horizontal: 14,
+                      vertical: 17,
                     ),
                   ),
                 ),
@@ -100,12 +161,23 @@ class PhoneField extends StatelessWidget {
             ],
           ),
         ),
-        if (errorText != null)
+        if (hasError)
           Padding(
-            padding: const EdgeInsets.only(top: 8, right: 4),
-            child: Text(
-              errorText!,
-              style: TextStyle(color: Colors.red.shade600, fontSize: 13),
+            padding: const EdgeInsetsDirectional.only(top: 8, start: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.error_outline_rounded,
+                    size: 16, color: AppColors.danger),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    widget.errorText!,
+                    style: const TextStyle(
+                        color: AppColors.dangerInk, fontSize: 13, height: 1.5),
+                  ),
+                ),
+              ],
             ),
           ),
       ],
@@ -122,15 +194,37 @@ class _CountryPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsetsDirectional.only(start: 10, end: 4),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<Country>(
           value: value,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: AppRadius.control,
           dropdownColor: AppColors.surface,
+          icon: const Icon(Icons.keyboard_arrow_down_rounded,
+              color: AppColors.textSecondary),
           onChanged: (country) {
             if (country != null) onChanged(country);
           },
+          // في القائمة المفتوحة: العلم والاسم والمفتاح؛ في الحقل: العلم والمفتاح.
+          selectedItemBuilder: (_) => [
+            for (final country in supportedCountries)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(country.flag, style: const TextStyle(fontSize: 20)),
+                  const SizedBox(width: 6),
+                  Text(
+                    country.dialCode,
+                    textDirection: TextDirection.ltr,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+          ],
           items: [
             for (final country in supportedCountries)
               DropdownMenuItem(
@@ -138,12 +232,16 @@ class _CountryPicker extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Text(country.flag, style: const TextStyle(fontSize: 20)),
+                    const SizedBox(width: 8),
+                    Text(country.name),
+                    const SizedBox(width: 8),
                     Text(
                       country.dialCode,
                       textDirection: TextDirection.ltr,
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
+                        color: AppColors.textSecondary,
                       ),
                     ),
                   ],

@@ -14,12 +14,18 @@ class NotificationsService {
 
   bool _ready = false;
 
+  /// تهيئة سريعة بلا أي نافذة إذن، فلا تؤخّر ظهور أول شاشة.
+  /// الأذونات تُطلب لاحقاً عبر [requestPermissions].
   Future<void> init() async {
     if (_ready) return;
     try {
       const settings = InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        iOS: DarwinInitializationSettings(),
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
       );
       await _plugin.initialize(settings);
 
@@ -34,17 +40,27 @@ class NotificationsService {
           importance: Importance.high,
         ),
       );
-      await android?.requestNotificationsPermission();
-
-      await _plugin
-          .resolvePlatformSpecificImplementation<
-              IOSFlutterLocalNotificationsPlugin>()
-          ?.requestPermissions(alert: true, badge: true, sound: true);
-
       _ready = true;
     } catch (error) {
       // على المنصّات غير المدعومة (كالويب) نتجاهل بهدوء.
       debugPrint('تعذّرت تهيئة الإشعارات: $error');
+    }
+  }
+
+  /// يطلب إذن الإشعارات (أندرويد 13+ و iOS) — بعد ظهور التطبيق.
+  Future<void> requestPermissions() async {
+    if (!_ready) return;
+    try {
+      await _plugin
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestNotificationsPermission();
+      await _plugin
+          .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin>()
+          ?.requestPermissions(alert: true, badge: true, sound: true);
+    } catch (error) {
+      debugPrint('تعذّر طلب إذن الإشعارات: $error');
     }
   }
 

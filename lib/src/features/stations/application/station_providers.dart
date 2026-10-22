@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/paging/fetch_limit.dart';
 import '../../auth/application/auth_providers.dart';
 import '../data/station_repository.dart';
 import 'location_providers.dart';
@@ -55,7 +56,7 @@ final visibleStationsProvider = Provider<List<Station>>((ref) {
       ? located.toList()
       : located
           .where(
-            (s) => s.name.contains(query) || s.region.contains(query),
+            (s) => s.name.contains(query) || s.fullAddress.contains(query),
           )
           .toList();
 
@@ -109,6 +110,20 @@ final stationProductsProvider =
 final stationReviewsProvider =
     StreamProvider.family<List<Review>, String>((ref, stationId) {
   return ref.watch(stationRepositoryProvider).watchReviews(stationId);
+});
+
+String reviewsLimitKey(String stationId) => 'reviews_$stationId';
+
+/// آراء العملاء المعروضة في صفحة المحطة: تُجلب من الخادم 5 بـ5 كلما نزل
+/// العميل لآخر الصفحة.
+final stationReviewsPageProvider =
+    StreamProvider.autoDispose.family<FetchedPage<Review>, String>(
+        (ref, stationId) {
+  final limit = ref.watch(fetchLimitProvider(reviewsLimitKey(stationId)));
+  return ref
+      .watch(stationRepositoryProvider)
+      .watchReviews(stationId, limit: limit + 1)
+      .map((all) => FetchedPage(all, limit));
 });
 
 /// تصنيف المنتجات المعروض حالياً؛ null يعني "الكل".

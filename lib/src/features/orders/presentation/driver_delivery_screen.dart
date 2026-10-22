@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../core/map/app_map_layers.dart';
 import '../../../core/device/device_id.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/routing/route_service.dart';
@@ -37,6 +39,16 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
   /// قفل التوصيل: هل يملك هذا الجهاز حجز بثّ موقع هذا الطلب؟
   bool _hasLock = false;
   bool _lockChecked = false;
+  bool _claiming = false; // يمنع محاولات حجز متزامنة.
+
+  /// نبض كل دقيقة يُبقي الحجز حيّاً ولو كان المندوب واقفاً (لا تحديثات موقع).
+  Timer? _heartbeat;
+
+  /// نبّهنا المندوب أنه وصل تقريباً (مرة واحدة).
+  bool _nearNotified = false;
+
+  /// المسافة التي نعتبر عندها المندوب «وصل تقريباً».
+  static const _nearKm = 0.15;
 
   List<LatLng> _route = const [];
   LatLng? _routedFrom;
@@ -74,6 +86,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
 
   @override
   void dispose() {
+    _heartbeat?.cancel();
     _sub?.cancel();
     // نحرّر قفل التوصيل عند الخروج ليستطيع جهاز آخر متابعة الطلب لاحقاً.
     if (_hasLock) {
@@ -88,26 +101,38 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
   /// يحاول حجز التوصيل لهذا الجهاز؛ يبدأ البثّ فقط إن نجح الحجز وكان الطلب
   /// في نافذة «في الطريق» (لا نبثّ قبل الانطلاق أو بعد الوصول).
   Future<void> _claimThenShare() async {
+    if (_claiming || _hasLock) return; // حجز واحد يكفي.
     final status =
         ref.read(orderStreamProvider(order.id)).value?.status ?? order.status;
     if (status != OrderStatus.onTheWay) {
       setState(() => _lockChecked = true);
       return;
     }
+    _claiming = true;
     final deviceId = ref.read(deviceIdProvider);
     final ok =
         await ref.read(orderRepositoryProvider).claimDelivery(order.id, deviceId);
+    _claiming = false;
     if (!mounted) return;
     setState(() {
       _hasLock = ok;
       _lockChecked = true;
     });
-    if (ok) _startSharing();
+    if (ok) {
+      final repo = ref.read(orderRepositoryProvider);
+      // توصيل منفرد: لا توصيلات قبل هذا العميل (يمسح ترتيب جولة سابقة).
+      repo.updateTripPosition(order.id, 0);
+      _heartbeat?.cancel();
+      _heartbeat = Timer.periodic(
+          const Duration(minutes: 1), (_) => repo.heartbeat(order.id));
+      _startSharing();
+    }
   }
 
   /// يوقف البثّ ويحرّر قفل الطلب فوراً (يُستدعى عند مغادرة نافذة «في الطريق»).
   void _stopAndRelease() {
     if (!_sharing && !_hasLock) return;
+    _heartbeat?.cancel();
     _stopSharing();
     if (_hasLock) {
       ref
@@ -135,6 +160,12 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
       ref
           .read(orderRepositoryProvider)
           .updateDriverLocation(order.id, pos.latitude, pos.longitude);
+      // تنبيه لمسي مرة واحدة عند الاقتراب من بيت العميل.
+      final d = _distanceKm;
+      if (!_nearNotified && d != null && d <= _nearKm) {
+        _nearNotified = true;
+        HapticFeedback.heavyImpact();
+      }
       if (mounted) setState(() {});
     });
   }
@@ -183,11 +214,18 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // بمجرّد أن يغادر الطلب حالة «في الطريق» (وصل/تم/أُلغي) نوقف البثّ فوراً
-    // فلا يُشارَك موقع المندوب خارج نافذة التوصيل الفعلية.
+    // يتابع حالة الطلب لحظياً:
+    // - عند دخوله «في الطريق» (بما فيه لو فُتحت الشاشة قبل وصول تحديث الحالة)
+    //   يبدأ الحجز والبثّ تلقائياً.
+    // - وعند مغادرته «في الطريق» (وصل/تم/أُلغي) يوقف البثّ فوراً فلا يُشارَك
+    //   الموقع خارج نافذة التوصيل الفعلية.
     ref.listen<AsyncValue<Order?>>(orderStreamProvider(order.id), (_, next) {
       final s = next.value?.status;
-      if (s != null && s != OrderStatus.onTheWay) _stopAndRelease();
+      if (s == OrderStatus.onTheWay) {
+        if (!_sharing && !_hasLock) _claimThenShare();
+      } else if (s != null) {
+        _stopAndRelease();
+      }
     });
 
     final live = ref.watch(orderStreamProvider(order.id)).value ?? order;
@@ -205,14 +243,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.navy),
-        title: const Text('التوصيل المباشر',
-            style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
-                color: AppColors.navy)),
+        title: const Text('التوصيل المباشر'),
         centerTitle: true,
       ),
       body: Column(
@@ -220,12 +251,12 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
           if (_lockChecked && !_hasLock)
             Container(
               width: double.infinity,
-              color: Colors.orange.shade50,
+              color: AppColors.warningSoft,
               padding: const EdgeInsets.all(12),
               child: Row(
                 children: [
                   const Icon(Icons.lock_outline,
-                      color: Colors.orange, size: 20),
+                      color: AppColors.warning, size: 20),
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
@@ -245,12 +276,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
               mapController: _map,
               options: MapOptions(initialCenter: driver, initialZoom: 14),
               children: [
-                TileLayer(
-                  urlTemplate:
-                      'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                  retinaMode: RetinaMode.isHighDensity(context),
-                  userAgentPackageName: 'com.maak.maak',
-                ),
+                const AppTileLayer(),
                 PolylineLayer(polylines: [
                   Polyline(
                       points: routePoints,
@@ -273,6 +299,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
                         color: AppColors.primary, size: 38),
                   ),
                 ]),
+                const AppMapAttribution(),
               ],
             ),
           ),
@@ -284,13 +311,18 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
 
   Widget _panel(Order live, bool arrived, bool delivered) {
     final dist = _routeDistKm ?? _distanceKm;
+    // القرب بالخط المباشر (أدق من مسافة الطرق القديمة عند الاقتراب).
+    final near = (_distanceKm ?? double.infinity) <= _nearKm;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: const BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 10)],
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: [
+          BoxShadow(
+              color: Color(0x1F0F4C81), blurRadius: 28, offset: Offset(0, -6)),
+        ],
       ),
       child: SafeArea(
         top: false,
@@ -304,7 +336,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
                   width: 10,
                   height: 10,
                   decoration: BoxDecoration(
-                    color: _sharing ? Colors.green : Colors.grey,
+                    color: _sharing ? AppColors.successInk : AppColors.textSecondary,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -322,6 +354,30 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
               ],
             ),
             const SizedBox(height: 14),
+            // قريب من بيت العميل: نذكّره بتأكيد الوصول.
+            if (!delivered && !arrived && near) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.successSoft,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.near_me, color: AppColors.successInk, size: 18),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'وصلت تقريباً لبيت العميل — أكّد الوصول ليُنبَّه العميل.',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (delivered)
               _doneBox('تم تسليم الطلب')
             else if (arrived)
@@ -335,16 +391,19 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
                     final ok = await ref
                         .read(orderActionsProvider.notifier)
                         .markArrived(order.id);
-                    if (!context.mounted) return;
+                    if (!mounted) return;
                     if (ok) {
+                      _heartbeat?.cancel();
                       _stopSharing();
                       // نحرّر القفل بعد الوصول.
                       ref.read(orderRepositoryProvider).releaseDelivery(
                           order.id, ref.read(deviceIdProvider));
                     }
-                    showAppSnack(context, ok
-                              ? 'تم إعلام العميل بالوصول'
-                              : 'تعذّر التنفيذ, حاول مجدداً', type: SnackType.success);
+                    showAppSnack(
+                      context,
+                      ok ? 'تم إعلام العميل بالوصول' : 'تعذّر التنفيذ، حاول مجدداً',
+                      type: ok ? SnackType.success : SnackType.error,
+                    );
                   }
                       : null,
                   icon: const Icon(Icons.pin_drop, color: Colors.white),
@@ -352,7 +411,9 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
                       style: TextStyle(
                           color: Colors.white, fontWeight: FontWeight.bold)),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.navy,
+                    backgroundColor: near
+                        ? AppColors.successInk
+                        : AppColors.navy,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),

@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../../core/map/app_map_layers.dart';
 import '../../../../core/routing/route_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/station.dart';
@@ -112,15 +113,10 @@ class _StationsMapState extends ConsumerState<StationsMap> {
               flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
             ),
             // الضغط على أي مكان فارغ يُخفي بطاقة المحطة والمسار.
-            onTap: (_, __) => _clearSelection(),
+            onTap: (_, _) => _clearSelection(),
           ),
           children: [
-            TileLayer(
-              urlTemplate:
-                  'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-              retinaMode: RetinaMode.isHighDensity(context),
-              userAgentPackageName: 'com.maak.maak',
-            ),
+            const AppTileLayer(),
             // خط الطريق إلى المحطة المختارة (يتبع الطرق فعلياً).
             if (_route.length >= 2)
               PolylineLayer(
@@ -174,11 +170,13 @@ class _StationsMapState extends ConsumerState<StationsMap> {
               onClose: _clearSelection,
             ),
           ),
-        // الإسناد شرط في ترخيص OpenStreetMap و Carto.
-        Positioned(
-          bottom: 6,
-          left: 8,
-          child: const _Attribution(),
+        // الإسناد شرط في الترخيص. نضعه تحت أزرار الخريطة لأن أسفلها تغطّيه
+        // ورقة قائمة المحطات القابلة للسحب.
+        const Positioned.fill(
+          child: AppMapAttribution(
+            alignment: Alignment.topLeft,
+            padding: EdgeInsets.only(top: 220, left: 12),
+          ),
         ),
         Positioned(
           top: 12,
@@ -214,25 +212,6 @@ class _StationsMapState extends ConsumerState<StationsMap> {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _Attribution extends StatelessWidget {
-  const _Attribution();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: Colors.white70,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: const Text(
-        '© OpenStreetMap · CARTO',
-        style: TextStyle(fontSize: 9, color: AppColors.textSecondary),
-      ),
     );
   }
 }

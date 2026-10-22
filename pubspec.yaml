@@ -78,6 +78,20 @@ flutter:
   assets:
     - assets/images/
 
+  # خط غيث: IBM Plex Sans Arabic (رخصة OFL مفتوحة) — مضمّن فلا يحتاج إنترنت.
+  # لتنزيل الملفات مرة واحدة: bash tool/get_fonts.sh
+  fonts:
+    - family: IBMPlexSansArabic
+      fonts:
+        - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/IBMPlexSansArabic-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/IBMPlexSansArabic-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/IBMPlexSansArabic-Bold.ttf
+          weight: 700
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

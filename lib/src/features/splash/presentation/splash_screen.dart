@@ -2,114 +2,127 @@ import 'package:flutter/material.dart';
 
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/ds.dart';
 
+/// شاشة الإقلاع: خلفية مائية هادئة، الشعار في المنتصف بظهور ناعم،
+/// وموجة في الأسفل تحمل مؤشّر التحميل.
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final logo = context.scale(190);
+
     return Scaffold(
-      body: Stack(
-        children: [
-          const Positioned.fill(child: _WaveBackground()),
-          // الشعار والشعار النصي في منتصف الشاشة تماماً.
-          SafeArea(
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _Logo(),
-                  SizedBox(height: context.scale(4)),
-                  Text(
-                    'مياهك أقرب مما تتخيّل',
-                    style: TextStyle(
-                      fontSize: context.scale(15),
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFF5F9FC), Color(0xFFE3F1FC)],
           ),
-          // مؤشّر التحميل ثابت أسفل الشاشة دون التأثير على مركزة الشعار.
-          SafeArea(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: EdgeInsets.only(bottom: context.scale(48)),
+        ),
+        child: Stack(
+          children: [
+            // الشعار والسطر التعريفي في منتصف الشاشة تماماً.
+            Center(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 700),
+                curve: Curves.easeOutCubic,
+                builder: (_, v, child) => Opacity(
+                  opacity: v,
+                  child: Transform.scale(scale: 0.92 + 0.08 * v, child: child),
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
+                    Image.asset(
+                      'assets/images/logo.png',
+                      width: logo,
+                      height: logo,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => Icon(
+                        Icons.water_drop_rounded,
+                        size: logo * 0.6,
                         color: AppColors.primary,
                       ),
                     ),
-                    SizedBox(height: context.scale(12)),
-                    Text(
-                      'جاري التحميل',
+                    const SizedBox(height: 4),
+                    const Text(
+                      'مياهك أقرب مما تتخيّل',
                       style: TextStyle(
-                        fontSize: context.scale(13),
-                        color: AppColors.textSecondary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.primaryDark,
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-          ),
-        ],
+            // موجتان في الأسفل + مؤشّر التحميل فوقهما.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Stack(
+                alignment: Alignment.bottomCenter,
+                children: [
+                  // يغمق نحو الأسفل كي يبقى النص الأبيض مقروءاً.
+                  Container(
+                    height: 150,
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFF4BA3E3), AppColors.primaryDark],
+                      ),
+                    ),
+                  ),
+                  const Positioned(
+                    top: -1,
+                    left: 0,
+                    right: 0,
+                    child: RotatedBox(
+                      quarterTurns: 2,
+                      child: WaterWave(height: 70, color: Color(0xFFE3F1FC)),
+                    ),
+                  ),
+                  const SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: 22),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.6,
+                              color: Colors.white,
+                            ),
+                          ),
+                          SizedBox(height: 10),
+                          Text(
+                            'جاري التحميل',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
-}
-
-class _Logo extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    // اللوجو يتضمّن اسم التطبيق، فلا حاجة لنص منفصل تحته.
-    final size = context.scale(200);
-    return Image.asset(
-      'assets/images/logo.png',
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      errorBuilder: (context, error, stack) => Icon(
-        Icons.water_drop,
-        size: size,
-        color: AppColors.primary,
-      ),
-    );
-  }
-}
-
-/// أقواس مائية خفيفة في الخلفية كما في التصميم.
-class _WaveBackground extends StatelessWidget {
-  const _WaveBackground();
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(painter: _WavePainter());
-  }
-}
-
-class _WavePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = AppColors.primary.withValues(alpha: 0.08)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-
-    final center = Offset(size.width / 2, size.height * 0.42);
-    for (var i = 1; i <= 3; i++) {
-      canvas.drawCircle(center, size.width * 0.28 * i, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

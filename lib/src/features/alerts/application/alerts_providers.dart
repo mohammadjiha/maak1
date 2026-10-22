@@ -49,6 +49,27 @@ class AlertsNotifier extends Notifier<List<AppAlert>> {
     await _persist(next);
   }
 
+  /// حذف عدة تنبيهات دفعة واحدة (التحديد المتعدد).
+  Future<void> removeAll(Iterable<String> ids) async {
+    final drop = ids.toSet();
+    final next = state.where((a) => !drop.contains(a.id)).toList();
+    if (next.length == state.length) return;
+    state = next;
+    await _persist(next);
+  }
+
+  /// إرجاع تنبيهات محذوفة (زر «تراجع»).
+  Future<void> restore(List<AppAlert> alerts) async {
+    final have = {for (final a in state) a.id};
+    final next = [
+      ...state,
+      for (final a in alerts)
+        if (!have.contains(a.id)) a,
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    state = next;
+    await _persist(next);
+  }
+
   Future<void> markAllRead() async {
     if (state.every((a) => a.read)) return;
     final next = [for (final a in state) a.copyWith(read: true)];

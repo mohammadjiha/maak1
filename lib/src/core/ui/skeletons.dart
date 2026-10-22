@@ -36,7 +36,7 @@ class _SkeletonBoxState extends State<SkeletonBox>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _c,
-      builder: (_, __) => Container(
+      builder: (_, _) => Container(
         width: widget.width,
         height: widget.height,
         decoration: BoxDecoration(
@@ -98,7 +98,7 @@ class SkeletonList extends StatelessWidget {
   }
 }
 
-/// حالة فارغة موحّدة: أيقونة + عنوان + وصف + زر إجراء اختياري.
+/// حالة فارغة موحّدة: دائرة سماوية بأيقونة + عنوان + وصف + زر اختياري.
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -106,6 +106,7 @@ class EmptyState extends StatelessWidget {
     required this.title,
     this.message,
     this.actionLabel,
+    this.actionIcon,
     this.onAction,
   });
 
@@ -113,40 +114,64 @@ class EmptyState extends StatelessWidget {
   final String title;
   final String? message;
   final String? actionLabel;
+  final IconData? actionIcon;
   final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 96,
-              height: 96,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.08),
+              width: 104,
+              height: 104,
+              decoration: const BoxDecoration(
+                color: AppColors.water50,
                 shape: BoxShape.circle,
               ),
               child: Icon(icon, size: 46, color: AppColors.primary),
             ),
             const SizedBox(height: 18),
-            Text(title,
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            if (message != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                message!,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                    fontSize: 17, fontWeight: FontWeight.w800)),
-            if (message != null) ...[
-              const SizedBox(height: 8),
-              Text(message!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: AppColors.textSecondary, height: 1.5)),
+                  fontSize: 14,
+                  height: 1.6,
+                  color: AppColors.textSecondary,
+                ),
+              ),
             ],
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 20),
-              ElevatedButton(onPressed: onAction, child: Text(actionLabel!)),
+              actionIcon == null
+                  ? ElevatedButton(
+                      onPressed: onAction,
+                      style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(200, 50)),
+                      child: Text(actionLabel!),
+                    )
+                  : ElevatedButton.icon(
+                      onPressed: onAction,
+                      icon: Icon(actionIcon, size: 19),
+                      label: Text(actionLabel!),
+                      style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(200, 50)),
+                    ),
             ],
           ],
         ),

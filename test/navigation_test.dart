@@ -27,23 +27,23 @@ Future<Widget> _wrap(Widget child) async {
 }
 
 void main() {
-  testWidgets('"متابعة" تفتح إنشاء حساب، لا تسجيل الدخول', (tester) async {
+  // «متابعة» تفتح إدخال الرقم بالوضع التلقائي: الرقم المسجّل يدخل،
+  // والجديد ينشئ حساباً.
+  testWidgets('"متابعة" تفتح شاشة إدخال رقم الهاتف', (tester) async {
     await tester.pumpWidget(await _wrap(const AccountTypeScreen()));
 
     await tester.tap(find.text('متابعة'));
     await tester.pumpAndSettle();
 
-    expect(find.text('إنشاء حساب جديد'), findsOneWidget);
+    expect(find.text('أدخل رقم هاتفك'), findsOneWidget);
+    expect(find.text('إرسال رمز التحقق'), findsOneWidget);
   });
 
-  testWidgets('"لدي حساب بالفعل" تفتح تسجيل الدخول', (tester) async {
+  // أُزيل زر «لدي حساب بالفعل»: الدخول موحّد برقم الهاتف من «متابعة».
+  testWidgets('لا يوجد زر "لدي حساب بالفعل" في اختيار نوع الحساب',
+      (tester) async {
     await tester.pumpWidget(await _wrap(const AccountTypeScreen()));
-
-    await tester.tap(find.text('لدي حساب بالفعل'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('تسجيل الدخول'), findsWidgets);
-    expect(find.text('إنشاء حساب جديد'), findsNothing);
+    expect(find.text('لدي حساب بالفعل'), findsNothing);
   });
 
   testWidgets('اختيار نوع الحساب يُحفظ قبل فتح شاشة المصادقة', (tester) async {
@@ -81,9 +81,13 @@ void main() {
   });
 
   testWidgets('رابط التبديل ينقل من الدخول إلى إنشاء الحساب', (tester) async {
-    await tester.pumpWidget(await _wrap(const LoginScreen()));
+    await tester.pumpWidget(
+      await _wrap(const LoginScreen(mode: AuthMode.signIn)),
+    );
 
     expect(find.text('ليس لديك حساب؟'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(TextButton, 'إنشاء حساب'));
+    await tester.pump();
     await tester.tap(find.widgetWithText(TextButton, 'إنشاء حساب'));
     await tester.pumpAndSettle();
 
@@ -116,9 +120,12 @@ void main() {
     expect(find.text('a@b.com'), findsOneWidget);
   });
 
-  testWidgets('شاشة الهاتف تعرض رابط الاستعادة عند الدخول فقط', (tester) async {
-    await tester.pumpWidget(await _wrap(const LoginScreen()));
-    expect(find.text('نسيت كلمة المرور؟'), findsOneWidget);
+  // الدخول بالهاتف بلا كلمة مرور، فرابط الاستعادة موجود في شاشة البريد فقط.
+  testWidgets('شاشة الهاتف لا تعرض «نسيت كلمة المرور»', (tester) async {
+    await tester.pumpWidget(
+      await _wrap(const LoginScreen(mode: AuthMode.signIn)),
+    );
+    expect(find.text('نسيت كلمة المرور؟'), findsNothing);
 
     await tester.pumpWidget(
       await _wrap(const LoginScreen(mode: AuthMode.signUp)),
@@ -126,10 +133,12 @@ void main() {
     expect(find.text('نسيت كلمة المرور؟'), findsNothing);
   });
 
-  testWidgets('رابط الاستعادة من شاشة الهاتف يفتح اختيار الطريقة',
+  testWidgets('رابط الاستعادة من شاشة البريد يفتح اختيار الطريقة',
       (tester) async {
-    await tester.pumpWidget(await _wrap(const LoginScreen()));
+    await tester.pumpWidget(await _wrap(const EmailLoginScreen()));
 
+    await tester.ensureVisible(find.text('نسيت كلمة المرور؟'));
+    await tester.pump();
     await tester.tap(find.text('نسيت كلمة المرور؟'));
     await tester.pumpAndSettle();
 
