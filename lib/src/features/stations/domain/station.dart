@@ -244,9 +244,51 @@ class Station {
 enum StationSort {
   nearest('الأقرب'),
   topRated('الأعلى تقييماً'),
-  cheapest('الأرخص');
+  // الترتيب برسوم التوصيل (لا بسعر المياه): المنتجات تختلف أحجامها بين
+  // المحطات فلا يوجد «سعر» واحد يُقارن.
+  cheapest('توصيل أرخص');
 
   const StationSort(this.label);
 
   final String label;
+}
+
+/// يرتّب المحطات حسب [sort] مقيسةً من النقطة ([lat], [lng]):
+/// - المفتوحة أولاً دائماً: المغلقة لا تستقبل طلبات فلا تتصدّر أي ترتيب.
+/// - «الأعلى تقييماً»: عند تساوي التقييم يتقدّم الأكثر تقييمات.
+/// - عند التساوي في كل ما سبق يتقدّم الأقرب، فلا يكون الترتيب عشوائياً
+///   (مثلاً بين محطات كثيرة توصيلها مجاني).
+List<Station> sortStations(
+    Iterable<Station> stations, StationSort sort, double lat, double lng) {
+  final dist = {for (final s in stations) s.id: s.distanceKmFrom(lat, lng)};
+  int byDistance(Station a, Station b) => dist[a.id]!.compareTo(dist[b.id]!);
+
+  int byKey(Station a, Station b) => switch (sort) {
+        StationSort.nearest => 0,
+        StationSort.topRated => b.rating.compareTo(a.rating) != 0
+            ? b.rating.compareTo(a.rating)
+            : b.ratingCount.compareTo(a.ratingCount),
+        StationSort.cheapest => a.deliveryFee.compareTo(b.deliveryFee),
+      };
+
+  return stations.toList()
+    ..sort((a, b) {
+      if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
+      final c = byKey(a, b);
+      return c != 0 ? c : byDistance(a, b);
+    });
+}
+
+/// يوحّد نص البحث: الهمزات والتاء المربوطة والألف المقصورة والتشكيل وحالة
+/// الأحرف اللاتينية، فـ«محطه الامل» تجد «محطة الأمل».
+String _searchable(String s) =>
+    normalizeArabicPlace(s.toLowerCase()).replaceAll('ؤ', 'و').replaceAll('ئ', 'ي');
+
+/// هل تطابق المحطة نص البحث؟ كل كلمة في [query] يجب أن تظهر في اسم المحطة
+/// أو عنوانها، بأي ترتيب («النقاء صويلح» تجد محطة النقاء في صويلح).
+bool stationMatchesQuery(Station station, String query) {
+  final words = _searchable(query).split(' ').where((w) => w.isNotEmpty);
+  if (words.isEmpty) return true;
+  final haystack = _searchable('${station.name} ${station.fullAddress}');
+  return words.every(haystack.contains);
 }
