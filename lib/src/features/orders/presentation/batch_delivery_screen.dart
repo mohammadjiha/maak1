@@ -52,6 +52,9 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
 
   static const _nearKm = 0.15;
 
+  /// أُغلقت الشاشة أو بدأ إنهاؤها — لا نكرّر الإغلاق من إطارات لاحقة.
+  bool _ending = false;
+
   @override
   void initState() {
     super.initState();
@@ -69,8 +72,8 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     super.dispose();
   }
 
-  List<Order> _liveOrders() {
-    final all = ref.read(stationOrdersProvider).value ?? const <Order>[];
+  List<Order> _liveOrders([List<Order>? all]) {
+    all ??= ref.read(stationOrdersProvider).value ?? const <Order>[];
     final byId = {for (final o in all) o.id: o};
     return [
       for (final id in _ids)
@@ -84,15 +87,42 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     final deviceId = ref.read(deviceIdProvider);
     final actions = ref.read(orderActionsProvider.notifier);
 
+    // نستبعد ما لا نستطيع حجزه (يوصّله مندوب آخر من جهازه) أو ما تغيّرت
+    // حالته منذ فُتحت الجولة (أُلغي/أُخرج من جهاز آخر)، فلا نُخرجه ولا نعرض
+    // عليه زر «وصلت».
+    var skipped = 0;
     for (final o in _liveOrders()) {
-      final ok = await repo.claimDelivery(o.id, deviceId);
-      if (ok) _locked.add(o.id);
-      if (o.status == OrderStatus.ready) {
-        await actions.dispatch(o.id); // → في الطريق
+      final ok = (o.status == OrderStatus.ready ||
+              o.status == OrderStatus.onTheWay) &&
+          !o.lockedByOther(deviceId) &&
+          await repo.claimDelivery(o.id, deviceId);
+      if (!ok) {
+        skipped++;
+        continue;
+      }
+      _locked.add(o.id);
+      // الجاهز يُخرج للتوصيل (في الطريق)؛ إن سبقنا أحد إليه نتركه.
+      if (o.status == OrderStatus.ready && !await actions.dispatch(o.id)) {
+        _locked.remove(o.id);
+        await repo.releaseDelivery(o.id, deviceId);
+        skipped++;
       }
     }
     if (!mounted) return;
-    setState(() => _started = true);
+    setState(() {
+      _ids.removeWhere((id) => !_locked.contains(id));
+      _started = true;
+    });
+    if (skipped > 0) {
+      showAppSnack(
+        context,
+        skipped == 1
+            ? 'استُبعد طلب من الجولة: يوصّله مندوب آخر أو تغيّرت حالته'
+            : 'استُبعد $skipped طلبات من الجولة: يوصّلها مندوب آخر أو تغيّرت حالتها',
+        type: SnackType.error,
+      );
+    }
+    if (_locked.isEmpty) return; // تُغلق الشاشة من build.
     _heartbeat = Timer.periodic(const Duration(minutes: 1), (_) {
       final repo = ref.read(orderRepositoryProvider);
       for (final id in _locked) {
@@ -209,12 +239,37 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
         type: ok ? SnackType.success : SnackType.error);
   }
 
+  /// إن استلم جهاز آخر طلباً من الجولة (انتهى حجزنا ثم حجزه غيرنا) نُخرجه من
+  /// جولتنا فوراً كي لا يُكتب موقعان مختلفان لنفس العميل.
+  void _dropLostLocks(List<Order> orders) {
+    final deviceId = ref.read(deviceIdProvider);
+    final lost = [
+      for (final o in orders)
+        if (_locked.contains(o.id) && o.lockedByOther(deviceId)) o.id
+    ];
+    if (lost.isEmpty) return;
+    setState(() {
+      _locked.removeAll(lost);
+      _ids.removeWhere(lost.contains);
+      for (final id in lost) {
+        _sentPositions.remove(id);
+      }
+    });
+    showAppSnack(context, 'استلم مندوب آخر طلباً من جولتك فأُزيل منها',
+        type: SnackType.error);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final orders = _liveOrders();
-    final active = orders
-        .where((o) => o.status == OrderStatus.onTheWay)
-        .toList();
+    // نتابع طلبات المحطة (لا قراءة لمرة واحدة) كي تنعكس «وصلت» والإلغاء
+    // فوراً حتى لو كان المندوب واقفاً ولا تصل تحديثات موقع.
+    final all = ref.watch(stationOrdersProvider).value ?? const <Order>[];
+    final orders = _liveOrders(all);
+    final active = orders.where(_isActive).toList();
+    if (_started && !_ending) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => mounted ? _dropLostLocks(orders) : null);
+    }
     final driver = _myPos ??
         (orders.isNotEmpty ? _customerOf(orders.first) : const LatLng(31.95, 35.92));
 
@@ -224,14 +279,21 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
           .addPostFrameCallback((_) => mounted ? _syncTripPositions(orders) : null);
     }
 
-    // ينتهي عند عدم بقاء أي طلب نشط.
-    if (_started && active.isEmpty && orders.isNotEmpty) {
+    // ينتهي عند عدم بقاء أي طلب نشط (أو لم يبقَ طلب نستطيع توصيله).
+    if (_started && !_ending && active.isEmpty) {
+      _ending = true;
+      final delivered = orders.isNotEmpty;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && Navigator.of(context).canPop()) {
           _sub?.cancel();
           _releaseAll();
           Navigator.of(context).pop();
-          showAppSnack(context, 'انتهت الجولة ✅', type: SnackType.success);
+          showAppSnack(
+              context,
+              delivered
+                  ? 'انتهت الجولة ✅'
+                  : 'لا طلبات متاحة لهذه الجولة',
+              type: delivered ? SnackType.success : SnackType.error);
         }
       });
     }
@@ -272,7 +334,7 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
                       child: Container(
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: orders[i].status == OrderStatus.onTheWay
+                          color: _isActive(orders[i])
                               ? AppColors.navy
                               : AppColors.successInk,
                           shape: BoxShape.circle,
@@ -347,8 +409,14 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     );
   }
 
+  /// توقّف لم يُنجز بعد. الجاهز المحجوز لنا يُعدّ نشطاً: إخراجه للتوصيل يُكتب
+  /// بمعاملة لا تنعكس محلياً إلا بعد ردّ الخادم، فلا ننهي الجولة قبلها.
+  bool _isActive(Order o) =>
+      o.status == OrderStatus.onTheWay ||
+      (o.status == OrderStatus.ready && _locked.contains(o.id));
+
   Widget _stopTile(Order o, int i) {
-    final done = o.status != OrderStatus.onTheWay;
+    final done = !_isActive(o);
     final dist = done ? null : _distanceTo(o);
     // قريب من هذا العميل: نبرز التوقّف ليؤكّد المندوب الوصول.
     final near = dist != null && dist <= _nearKm;

@@ -9,6 +9,7 @@ import '../../../core/map/app_map_layers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/ui/app_dialogs.dart';
+import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../../core/ui/ds.dart';
 import '../../chat/application/chat_providers.dart';
@@ -848,7 +849,9 @@ class _ActionBar extends ConsumerWidget {
         {VoidCallback? onSuccess}) async {
       final ok = await action();
       if (!context.mounted) return;
-      showAppSnack(context, ok ? done : 'تعذّر تنفيذ العملية، حاول مجدداً',
+      // عند الفشل نعرض السبب: أهمّه أن جهازاً آخر سبقنا وغيّر حالة الطلب.
+      showAppSnack(
+          context, ok ? done : friendlyError(ref.read(orderActionsProvider).error),
           type: ok ? SnackType.success : SnackType.error);
       if (ok && onSuccess != null) onSuccess();
     }

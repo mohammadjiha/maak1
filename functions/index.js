@@ -187,8 +187,7 @@ exports.autoCancelStalePending = onSchedule("every 10 minutes", async () => {
   const snap = await db.collection("orders")
       .where("status", "==", "pending").get();
   const nowIso = new Date().toISOString();
-  const batch = db.batch();
-  let count = 0;
+  const writes = [];
   snap.forEach((doc) => {
     const o = doc.data();
     if (o.isTest) return;
@@ -196,16 +195,17 @@ exports.autoCancelStalePending = onSchedule("every 10 minutes", async () => {
       o.serverCreatedAt.toMillis() :
       Date.parse(o.createdAt || "");
     if (!created || created > cutoff) return;
-    batch.update(doc.ref, {
+    // شرط «لم تتغيّر الوثيقة منذ قرأناها»: إن قبلت المحطة الطلب في نفس
+    // اللحظة تفشل هذه الكتابة وحدها بدل أن تلغي طلباً مقبولاً.
+    writes.push(doc.ref.update({
       status: "cancelled",
       cancelledBy: "system",
       cancelReason: `لم تردّ المحطة خلال ${PENDING_TIMEOUT_MIN} دقيقة`,
       statusUpdatedAt: nowIso,
       statusHistory: FieldValue.arrayUnion({status: "cancelled", at: nowIso}),
-    });
-    count++;
+    }, {lastUpdateTime: doc.updateTime}));
   });
-  if (count) await batch.commit();
+  await Promise.allSettled(writes);
 });
 
 // ـــــــــ الدعم الفني ـــــــــ
