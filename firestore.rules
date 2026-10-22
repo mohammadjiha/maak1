@@ -133,6 +133,18 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
 
+      // ملخّص المحادثة العامة (آخر رسالة واسم العميل): يُكتب مع كل رسالة
+      // ليجد صاحب المحطة محادثات عملائه في قائمة واحدة. طرفاها فقط.
+      match /customerChats/{customerId} {
+        allow read: if request.auth != null
+          && (request.auth.uid == customerId || isStationOwner(stationId));
+        allow create, update: if request.auth != null
+          && (request.auth.uid == customerId || isStationOwner(stationId))
+          && request.resource.data.lastText is string
+          && request.resource.data.lastText.size() <= 2000;
+        allow delete: if false;
+      }
+
       // محادثة عامة بين العميل والمحطة (غير مرتبطة بطلب): طرفاها فقط.
       match /customerChats/{customerId}/messages/{messageId} {
         allow read: if request.auth != null

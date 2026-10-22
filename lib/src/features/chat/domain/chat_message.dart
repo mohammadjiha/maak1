@@ -45,3 +45,34 @@ class ChatMessage {
         createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
       );
 }
+
+/// ملخّص محادثة عامة بين عميل ومحطة (وثيقة customerChats/{customerId}):
+/// يُحدَّث مع كل رسالة كي تجد المحطة محادثات عملائها في قائمة واحدة.
+@immutable
+class StationChat {
+  const StationChat({
+    required this.customerId,
+    required this.customerName,
+    required this.lastText,
+    required this.lastRole,
+    this.lastAt,
+  });
+
+  final String customerId;
+  final String customerName;
+  final String lastText;
+  final ChatRole lastRole;
+  final DateTime? lastAt;
+
+  /// آخر رسالة من العميل: تنتظر رد المحطة.
+  bool get awaitingReply => lastRole == ChatRole.customer;
+
+  factory StationChat.fromMap(String id, Map<String, dynamic> map) =>
+      StationChat(
+        customerId: id,
+        customerName: map['customerName'] as String? ?? '',
+        lastText: map['lastText'] as String? ?? '',
+        lastRole: ChatRole.fromId(map['lastRole'] as String?),
+        lastAt: DateTime.tryParse(map['lastAt'] as String? ?? ''),
+      );
+}

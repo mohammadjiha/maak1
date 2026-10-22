@@ -145,7 +145,7 @@ class _StationsMapState extends ConsumerState<StationsMap> {
                     child: GestureDetector(
                       onTap: () => _selectStation(station),
                       child: _StationPin(
-                        isOpen: station.isOpen,
+                        isOpen: station.isOpenNow,
                         selected: _selected?.id == station.id,
                       ),
                     ),
@@ -326,12 +326,12 @@ class _StationPreviewCard extends StatelessWidget {
                                 fontSize: 12, color: AppColors.textSecondary)),
                       ),
                       const SizedBox(width: 8),
-                      Text(station.isOpen ? 'مفتوحة' : 'مغلقة',
+                      Text(station.isOpenNow ? 'مفتوحة' : 'مغلقة',
                           maxLines: 1,
                           style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: station.isOpen
+                              color: station.isOpenNow
                                   ? Colors.green
                                   : AppColors.textSecondary)),
                     ],

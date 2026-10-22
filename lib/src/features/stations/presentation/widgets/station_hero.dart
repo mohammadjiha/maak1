@@ -122,11 +122,16 @@ class _InfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hours = station.hasWorkingHours
-        ? (station.isOpen
+    // «مفتوحة» تجمع المفتاح اليدوي وساعات العمل؛ «تفتح الساعة…» فقط حين
+    // يكون الإغلاق بسبب الساعات (الإغلاق اليدوي لا نعرف متى ينتهي).
+    final openNow = station.isOpenNow;
+    final hours = openNow
+        ? (station.hasWorkingHours
             ? 'مفتوحة · حتى ‎${station.closesAt}'
-            : 'مغلقة · تفتح ‎${station.opensAt}')
-        : (station.isOpen ? 'مفتوحة الآن' : 'مغلقة الآن');
+            : 'مفتوحة الآن')
+        : (station.closedManually || !station.hasWorkingHours
+            ? 'مغلقة الآن'
+            : 'مغلقة · تفتح ‎${station.opensAt}');
 
     return AppCard(
       padding: const EdgeInsets.all(16),
@@ -184,7 +189,7 @@ class _InfoCard extends StatelessWidget {
                       children: [
                         StatusBadge(
                           label: hours,
-                          tone: station.isOpen
+                          tone: openNow
                               ? BadgeTone.success
                               : BadgeTone.neutral,
                           dot: true,

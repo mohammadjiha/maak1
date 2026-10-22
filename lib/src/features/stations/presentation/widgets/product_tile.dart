@@ -31,7 +31,7 @@ class ProductTile extends ConsumerWidget {
 
     final station = ref.watch(stationProvider(stationId)).value;
     // لا إضافة للسلة والمحطة مغلقة (يوضّح ذلك شريط أعلى الصفحة).
-    final closed = station != null && !station.isOpen;
+    final closed = station != null && !station.isOpenNow;
 
     void setQty(int value) {
       HapticFeedback.selectionClick();

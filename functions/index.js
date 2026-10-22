@@ -208,6 +208,49 @@ exports.autoCancelStalePending = onSchedule("every 10 minutes", async () => {
   await Promise.allSettled(writes);
 });
 
+// ـــــــــ المحادثات ـــــــــ
+
+// رسالة في محادثة طلب ← إشعار للطرف الآخر (العميل أو المحطة).
+exports.onOrderMessage = onDocumentCreated(
+    "orders/{orderId}/messages/{messageId}",
+    async (event) => {
+      const m = event.data && event.data.data();
+      if (!m) return;
+      const snap = await db.collection("orders")
+          .doc(event.params.orderId).get();
+      const o = snap.data();
+      if (!o || o.isTest) return;
+      const body = short(m.text);
+      if (m.senderId === o.customerId) {
+        return sendToUser(await stationOwner(o.stationId),
+            `رسالة من ${o.customerName || "العميل"} — طلب ${num(o)}`, body);
+      }
+      return sendToUser(o.customerId,
+          `رسالة من ${o.stationName || "المحطة"}`, body);
+    },
+);
+
+// رسالة في محادثة عامة مع محطة ← إشعار للطرف الآخر.
+exports.onStationChatMessage = onDocumentCreated(
+    "stations/{stationId}/customerChats/{customerId}/messages/{messageId}",
+    async (event) => {
+      const m = event.data && event.data.data();
+      if (!m) return;
+      const {stationId, customerId} = event.params;
+      const body = short(m.text);
+      if (m.senderId === customerId) {
+        const chat = await db.doc(
+            `stations/${stationId}/customerChats/${customerId}`).get();
+        const name = chat.get("customerName") || "عميل";
+        return sendToUser(await stationOwner(stationId),
+            `رسالة جديدة من ${name}`, body);
+      }
+      const station = await db.collection("stations").doc(stationId).get();
+      return sendToUser(customerId,
+          `رسالة من محطة ${station.get("name") || ""}`.trim(), body);
+    },
+);
+
 // ـــــــــ الدعم الفني ـــــــــ
 
 const short = (s) => String(s || "").replace(/\s+/g, " ").slice(0, 140);

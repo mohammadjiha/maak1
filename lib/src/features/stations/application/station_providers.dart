@@ -52,23 +52,8 @@ final visibleStationsProvider = Provider<List<Station>>((ref) {
   final located =
       stations.where((s) => s.hasLocation && !s.blocked && s.isVerified);
 
-  final filtered = query.isEmpty
-      ? located.toList()
-      : located
-          .where(
-            (s) => s.name.contains(query) || s.fullAddress.contains(query),
-          )
-          .toList();
-
-  filtered.sort((a, b) => switch (sort) {
-        StationSort.nearest => a
-            .distanceKmFrom(origin.lat, origin.lng)
-            .compareTo(b.distanceKmFrom(origin.lat, origin.lng)),
-        StationSort.topRated => b.rating.compareTo(a.rating),
-        StationSort.cheapest => a.deliveryFee.compareTo(b.deliveryFee),
-      });
-
-  return filtered;
+  final filtered = located.where((s) => stationMatchesQuery(s, query));
+  return sortStations(filtered, sort, origin.lat, origin.lng);
 });
 
 /// نصف القطر (كم) الذي تُعتبر المحطة ضمنه "قريبة منك".
@@ -89,8 +74,9 @@ final partitionedStationsProvider =
 
   if (nearby.isEmpty && list.isNotEmpty) {
     final byDistance = [...list]..sort((a, b) => dist(a).compareTo(dist(b)));
-    final near = byDistance.take(3).toList();
-    final nearSet = near.toSet();
+    final nearSet = byDistance.take(3).toSet();
+    // نُبقي الترتيب الذي اختاره العميل داخل القسمين (لا ترتيب المسافة).
+    final near = list.where(nearSet.contains).toList();
     final far = list.where((s) => !nearSet.contains(s)).toList();
     return (nearby: near, farther: far);
   }
@@ -107,9 +93,12 @@ final stationProductsProvider =
       );
 });
 
-final stationReviewsProvider =
+/// تقييمات العميل الحالي لمحطة بعينها (كلها، لا آخر 20 تقييماً للمحطة).
+final myStationReviewsProvider =
     StreamProvider.family<List<Review>, String>((ref, stationId) {
-  return ref.watch(stationRepositoryProvider).watchReviews(stationId);
+  final uid = ref.watch(authStateProvider).value;
+  if (uid == null) return Stream.value(const []);
+  return ref.watch(stationRepositoryProvider).watchReviewsBy(stationId, uid);
 });
 
 String reviewsLimitKey(String stationId) => 'reviews_$stationId';

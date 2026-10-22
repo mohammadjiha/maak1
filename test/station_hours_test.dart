@@ -29,4 +29,39 @@ void main() {
       expect(station.phone, '+962790000000');
     });
   });
+
+  group('مفتوحة الآن (المفتاح اليدوي + ساعات العمل)', () {
+    DateTime at(int h, int m) => DateTime(2026, 10, 22, h, m);
+
+    test('داخل الدوام وخارجه', () {
+      final s = _station(
+          {'isOpen': true, 'opensAt': '08:00', 'closesAt': '23:00'});
+      expect(s.isOpenAt(at(8, 23)), isTrue);
+      expect(s.isOpenAt(at(7, 59)), isFalse);
+      expect(s.isOpenAt(at(23, 0)), isFalse);
+    });
+
+    test('دوام يعبر منتصف الليل', () {
+      final s = _station(
+          {'isOpen': true, 'opensAt': '18:00', 'closesAt': '02:00'});
+      expect(s.isOpenAt(at(23, 30)), isTrue);
+      expect(s.isOpenAt(at(1, 0)), isTrue);
+      expect(s.isOpenAt(at(12, 0)), isFalse);
+    });
+
+    test('الإغلاق اليدوي يغلب الساعات', () {
+      final s = _station(
+          {'isOpen': false, 'opensAt': '08:00', 'closesAt': '23:00'});
+      expect(s.isOpenAt(at(12, 0)), isFalse);
+      expect(s.closedManually, isTrue);
+    });
+
+    test('بلا ساعات أو بساعات غير صالحة نكتفي بالمفتاح اليدوي', () {
+      expect(_station({'isOpen': true}).isOpenAt(at(3, 0)), isTrue);
+      expect(
+          _station({'isOpen': true, 'opensAt': 'x', 'closesAt': '22:00'})
+              .isOpenAt(at(3, 0)),
+          isTrue);
+    });
+  });
 }

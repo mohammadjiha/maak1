@@ -190,6 +190,11 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
 
       final lines = ref.read(cartProvider(station.id));
       if (lines.isEmpty) throw Exception('السلة فارغة.');
+      // قد تبقى السلة مفتوحة طويلاً: نتحقق لحظة الإرسال لا وقت فتحها.
+      if (!station.isOpenNow) {
+        throw Exception('المحطة مغلقة الآن، لا يمكن الطلب حتى تفتح.');
+      }
+      await _checkCartAgainstStore(station.id, lines);
 
       final profile = ref.read(currentProfileProvider).value;
       final customerName = profile?.fullName ?? '';
@@ -247,6 +252,35 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
 
     state = result;
     return result.value;
+  }
+
+  /// يطابق السلة مع منتجات المحطة الحالية قبل الإرسال: سعر الطلب يُثبَّت من
+  /// السلة، فلو غيّر صاحب المحطة السعر أو أخفى منتجاً أو نفد بعد إضافته
+  /// للسلة لوصل الطلب بسعر قديم أو بصنف غير موجود.
+  Future<void> _checkCartAgainstStore(
+      String stationId, List<CartLine> lines) async {
+    final current = {
+      for (final p in await ref
+          .read(stationRepositoryProvider)
+          .watchProducts(stationId)
+          .first)
+        p.id: p,
+    };
+    final cart = ref.read(cartProvider(stationId).notifier);
+    for (final line in lines) {
+      final now = current[line.product.id];
+      if (now == null || !now.published || !now.isAvailable) {
+        cart.setQuantity(line.product, 0);
+        throw Exception('«${line.product.name}» لم يعد متوفراً فحذفناه من '
+            'السلة. راجع السلة وأكّد الطلب من جديد.');
+      }
+      if (now.price != line.product.price) {
+        cart.setQuantity(now, line.quantity);
+        throw Exception('تغيّر سعر «${now.name}» إلى '
+            '${now.price.toStringAsFixed(2)} د.أ وحدّثناه في السلة. راجع '
+            'المجموع وأكّد الطلب من جديد.');
+      }
+    }
   }
 }
 

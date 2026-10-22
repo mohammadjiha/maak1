@@ -17,6 +17,10 @@ abstract class StationRepository {
   /// آراء العملاء، الأحدث أولاً (افتراضياً آخر 20).
   Stream<List<Review>> watchReviews(String stationId, {int limit = 20});
 
+  /// كل تقييمات عميل واحد لهذه المحطة (بلا حدّ عدد) — لمعرفة الطلبات التي
+  /// قيّمها مهما قدُمت، لا من آخر 20 تقييماً فقط.
+  Stream<List<Review>> watchReviewsBy(String stationId, String authorId);
+
   /// ينشئ منتجاً (id فارغ) أو يحدّثه — لصاحب المحطة.
   Future<void> saveProduct(String stationId, Product product);
 
@@ -72,6 +76,22 @@ class FirestoreStationRepository implements StationRepository {
         .collection('reviews')
         .orderBy('createdAt', descending: true)
         .limit(limit)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => Review.fromMap(doc.id, doc.data()))
+              .toList(),
+        );
+  }
+
+  @override
+  Stream<List<Review>> watchReviewsBy(String stationId, String authorId) {
+    // فلتر مساواة وحده بلا ترتيب: لا يحتاج فهرساً مركّباً.
+    return _firestore
+        .collection('stations')
+        .doc(stationId)
+        .collection('reviews')
+        .where('authorId', isEqualTo: authorId)
         .snapshots()
         .map(
           (snapshot) => snapshot.docs
@@ -189,6 +209,15 @@ class DevStationRepository implements StationRepository {
     List<Review> cut(List<Review> l) => List.unmodifiable(l.take(limit));
     yield cut(_reviewsFor(stationId));
     yield* _reviewControllerFor(stationId).stream.map(cut);
+  }
+
+  @override
+  Stream<List<Review>> watchReviewsBy(
+      String stationId, String authorId) async* {
+    List<Review> mine(List<Review> l) =>
+        List.unmodifiable(l.where((r) => r.authorId == authorId));
+    yield mine(_reviewsFor(stationId));
+    yield* _reviewControllerFor(stationId).stream.map(mine);
   }
 
   @override

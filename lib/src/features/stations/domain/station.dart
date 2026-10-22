@@ -91,6 +91,33 @@ class Station {
 
   bool get hasWorkingHours => opensAt.isNotEmpty && closesAt.isNotEmpty;
 
+  /// هل تستقبل المحطة طلبات في الوقت [t]؟ يجمع بين مفتاح «مفتوحة» الذي
+  /// يضبطه صاحبها يدوياً وساعات عملها (بما فيها دوام يعبر منتصف الليل مثل
+  /// 18:00 - 02:00). بلا ساعات صالحة نكتفي بالمفتاح اليدوي.
+  bool isOpenAt(DateTime t) {
+    if (!isOpen) return false;
+    final from = _minuteOfDay(opensAt);
+    final to = _minuteOfDay(closesAt);
+    if (from == null || to == null || from == to) return true;
+    final now = t.hour * 60 + t.minute;
+    return from < to ? now >= from && now < to : now >= from || now < to;
+  }
+
+  /// مفتوحة الآن فعلاً (المفتاح اليدوي + ساعات العمل) — ما يراه العميل.
+  bool get isOpenNow => isOpenAt(DateTime.now());
+
+  /// أغلقها صاحبها يدوياً (لا بسبب ساعات العمل)، فلا نعرف متى تفتح.
+  bool get closedManually => !isOpen;
+
+  static int? _minuteOfDay(String hhmm) {
+    final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(hhmm.trim());
+    if (m == null) return null;
+    final h = int.parse(m.group(1)!);
+    final min = int.parse(m.group(2)!);
+    if (h > 24 || min > 59) return null;
+    return (h * 60 + min) % (24 * 60);
+  }
+
   /// العنوان كاملاً من الأدق للأعم: التفصيلي ← المنطقة ← اللواء ← المحافظة.
   String get fullAddress => joinPlaceParts([address, region, district, city]);
 
@@ -244,9 +271,52 @@ class Station {
 enum StationSort {
   nearest('الأقرب'),
   topRated('الأعلى تقييماً'),
-  cheapest('الأرخص');
+  // الترتيب برسوم التوصيل (لا بسعر المياه): المنتجات تختلف أحجامها بين
+  // المحطات فلا يوجد «سعر» واحد يُقارن.
+  cheapest('توصيل أرخص');
 
   const StationSort(this.label);
 
   final String label;
+}
+
+/// يرتّب المحطات حسب [sort] مقيسةً من النقطة ([lat], [lng]):
+/// - المفتوحة أولاً دائماً: المغلقة لا تستقبل طلبات فلا تتصدّر أي ترتيب.
+/// - «الأعلى تقييماً»: عند تساوي التقييم يتقدّم الأكثر تقييمات.
+/// - عند التساوي في كل ما سبق يتقدّم الأقرب، فلا يكون الترتيب عشوائياً
+///   (مثلاً بين محطات كثيرة توصيلها مجاني).
+List<Station> sortStations(
+    Iterable<Station> stations, StationSort sort, double lat, double lng) {
+  final dist = {for (final s in stations) s.id: s.distanceKmFrom(lat, lng)};
+  int byDistance(Station a, Station b) => dist[a.id]!.compareTo(dist[b.id]!);
+  final open = {for (final s in stations) s.id: s.isOpenNow};
+
+  int byKey(Station a, Station b) => switch (sort) {
+        StationSort.nearest => 0,
+        StationSort.topRated => b.rating.compareTo(a.rating) != 0
+            ? b.rating.compareTo(a.rating)
+            : b.ratingCount.compareTo(a.ratingCount),
+        StationSort.cheapest => a.deliveryFee.compareTo(b.deliveryFee),
+      };
+
+  return stations.toList()
+    ..sort((a, b) {
+      if (open[a.id] != open[b.id]) return open[a.id]! ? -1 : 1;
+      final c = byKey(a, b);
+      return c != 0 ? c : byDistance(a, b);
+    });
+}
+
+/// يوحّد نص البحث: الهمزات والتاء المربوطة والألف المقصورة والتشكيل وحالة
+/// الأحرف اللاتينية، فـ«محطه الامل» تجد «محطة الأمل».
+String _searchable(String s) =>
+    normalizeArabicPlace(s.toLowerCase()).replaceAll('ؤ', 'و').replaceAll('ئ', 'ي');
+
+/// هل تطابق المحطة نص البحث؟ كل كلمة في [query] يجب أن تظهر في اسم المحطة
+/// أو عنوانها، بأي ترتيب («النقاء صويلح» تجد محطة النقاء في صويلح).
+bool stationMatchesQuery(Station station, String query) {
+  final words = _searchable(query).split(' ').where((w) => w.isNotEmpty);
+  if (words.isEmpty) return true;
+  final haystack = _searchable('${station.name} ${station.fullAddress}');
+  return words.every(haystack.contains);
 }
