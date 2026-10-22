@@ -7,6 +7,7 @@ import '../../../core/map/app_map_layers.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../auth/presentation/widgets/auth_text_field.dart';
 import '../../profile/application/profile_providers.dart';
@@ -240,7 +241,15 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
     );
 
     final ok = await ref.read(addressActionProvider.notifier).save(address);
-    if (!mounted || !ok) return;
+    if (!mounted) return;
+    if (!ok) {
+      // الخطأ يظهر أيضاً أسفل النموذج، لكن الزر قد يكون بعيداً عن النظر.
+      showAppSnack(context,
+          'لم يُحفظ العنوان: ${friendlyError(ref.read(addressActionProvider).error)}',
+          type: SnackType.error);
+      return;
+    }
+    showAppSnack(context, 'تم حفظ العنوان', type: SnackType.success);
     Navigator.of(context).pop();
   }
 
@@ -436,7 +445,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
           if (state.hasError) ...[
             SizedBox(height: context.scale(12)),
             Text(
-              '${state.error}',
+              friendlyError(state.error),
               style: TextStyle(color: AppColors.danger, fontSize: 13),
             ),
           ],
