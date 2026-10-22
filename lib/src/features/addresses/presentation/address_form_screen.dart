@@ -213,10 +213,14 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
 
   Future<void> _submit() async {
     if (!_validate()) {
-      if (_errors['location'] != null) {
-        showAppSnack(context, 'حدّد موقع البيت على الخريطة أعلى الصفحة',
-            type: SnackType.error);
-      }
+      // الخطأ قد يكون تحت حقل خارج الشاشة، فلا يظن العميل أن العنوان حُفظ.
+      final firstError = _errors.values.whereType<String>().first;
+      showAppSnack(
+          context,
+          _errors['location'] != null
+              ? 'حدّد موقع البيت على الخريطة أعلى الصفحة'
+              : 'لم يُحفظ العنوان: $firstError',
+          type: SnackType.error);
       return;
     }
     FocusScope.of(context).unfocus();
