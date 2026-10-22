@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -22,6 +24,20 @@ class PushService {
   final NotificationsService _notifications;
   late final FirebaseMessaging _messaging = FirebaseMessaging.instance;
 
+  final _opened = StreamController<String>.broadcast();
+
+  /// حمولة إشعار خادم ضغطه المستخدم، مثل `ticket:<id>` لفتح محادثة الدعم
+  /// مباشرة (ضغطات الإشعارات المحلية في [NotificationsService.taps]).
+  Stream<String> get openedPayloads => _opened.stream;
+
+  /// `ticket:<id>` من بيانات رسالة الخادم (type/ticketId)، أو null.
+  static String? payloadOf(RemoteMessage m) {
+    final id = m.data['ticketId'];
+    return m.data['type'] == 'ticket' && id is String && id.isNotEmpty
+        ? 'ticket:$id'
+        : null;
+  }
+
   Future<void> init() async {
     try {
       await _messaging.requestPermission();
@@ -34,9 +50,20 @@ class PushService {
             id: message.hashCode & 0x7fffffff,
             title: notification.title ?? 'غيث',
             body: notification.body ?? '',
+            payload: payloadOf(message),
           );
         }
       });
+
+      // الضغط على إشعار والتطبيق بالخلفية، أو فتحه من إشعار وهو مغلق.
+      void opened(RemoteMessage m) {
+        final p = payloadOf(m);
+        if (p != null) _opened.add(p);
+      }
+
+      FirebaseMessaging.onMessageOpenedApp.listen(opened);
+      final initial = await _messaging.getInitialMessage();
+      if (initial != null) opened(initial);
     } catch (error) {
       debugPrint('تعذّرت تهيئة FCM: $error');
     }

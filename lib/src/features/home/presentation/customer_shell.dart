@@ -8,6 +8,7 @@ import '../../orders/presentation/my_orders_screen.dart';
 import '../../orders/presentation/messages_screen.dart';
 import '../../stations/presentation/favorites_screen.dart';
 import '../../profile/presentation/profile_screen.dart';
+import '../../support/application/ticket_providers.dart';
 import 'customer_home_screen.dart';
 
 class CustomerTabIndexNotifier extends Notifier<int> {
@@ -41,6 +42,9 @@ class _CustomerShellState extends ConsumerState<CustomerShell> {
   @override
   Widget build(BuildContext context) {
     final index = ref.watch(customerTabIndexProvider);
+    // رد جديد من الإدارة: شارة على تبويب الرسائل (محادثة الدعم مثبّتة فيه).
+    final supportUnread =
+        ref.watch(supportChatTicketProvider)?.customerUnread ?? false;
 
     return Scaffold(
       // المحتوى يمرّ خلف الشريط العائم فيبقى ما حوله شفافاً.
@@ -65,11 +69,12 @@ class _CustomerShellState extends ConsumerState<CustomerShell> {
         onSelected: (value) =>
             ref.read(customerTabIndexProvider.notifier).select(value),
         items: [
-          for (final tab in _tabs)
+          for (final (i, tab) in _tabs.indexed)
             FloatingNavItem(
               icon: tab.icon,
               activeIcon: tab.active,
               label: tab.label,
+              badge: i == 3 && supportUnread ? 1 : 0,
             ),
         ],
       ),

@@ -55,7 +55,8 @@ class SupportChatList extends StatelessWidget {
               message: m,
               mine: isMine(m),
               senderLabel: _label(m),
-              isOpening: identical(m, opening),
+              // في المحادثة المباشرة أول رسالة رسالة عادية، لا «شكوى».
+              isOpening: identical(m, opening) && !ticket.isSupportChat,
             ),
           ],
         );

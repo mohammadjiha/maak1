@@ -111,6 +111,9 @@ class Ticket {
 
   bool get fromStationOwner => requesterType == 'station_owner';
 
+  /// محادثة مباشرة مع الإدارة (لا شكوى بنموذج).
+  bool get isSupportChat => subject == kSupportChatSubject && stationId.isEmpty;
+
   /// آخر نشاط (لترتيب القوائم).
   DateTime? get activityAt => lastMessageAt ?? createdAt;
 
@@ -215,3 +218,6 @@ class TicketMessage {
 
 /// الاسم الظاهر لردود فريق الدعم (السوبر أدمن).
 const kSupportSenderName = 'الدعم الفني';
+
+/// موضوع المحادثة المباشرة مع الإدارة (بلا نموذج شكوى).
+const kSupportChatSubject = 'محادثة مع الإدارة';

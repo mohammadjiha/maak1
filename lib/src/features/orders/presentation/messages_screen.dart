@@ -12,6 +12,7 @@ import '../../auth/application/auth_providers.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
 import '../../stations/application/station_providers.dart';
+import '../../support/presentation/widgets/support_thread_tile.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 import 'chat_screen.dart';
@@ -69,6 +70,8 @@ class MessagesScreen extends ConsumerWidget {
             idOf: (t) => t.path,
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
             spacing: 10,
+            // محادثة الإدارة مثبّتة دائماً أعلى القائمة.
+            header: const [SupportThreadTile(), SizedBox(height: 10)],
             itemBuilder: (_, t) => _ThreadTile(thread: t),
             action: ListBulkAction<_Thread>(
               run: (items) => hiddenCtrl.hideAll(
