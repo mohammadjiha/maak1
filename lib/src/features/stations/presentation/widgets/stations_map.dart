@@ -297,25 +297,37 @@ class _StationPreviewCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 4),
+                  // سطر المعلومات قابل للانكماش حتى لا يفيض على الشاشات الصغيرة.
                   Row(
                     children: [
                       const Icon(Icons.star, size: 14, color: Colors.amber),
                       const SizedBox(width: 3),
-                      Text('${station.rating.toStringAsFixed(1)} (${station.ratingCount})',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondary)),
-                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                            '${station.rating.toStringAsFixed(1)} (${station.ratingCount})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.textSecondary)),
+                      ),
+                      const SizedBox(width: 8),
                       const Icon(Icons.route,
                           size: 14, color: AppColors.textSecondary),
                       const SizedBox(width: 3),
-                      Text(
-                          route != null
-                              ? '${route!.distanceKm.toStringAsFixed(1)} كم · ${route!.durationMin.round()} د'
-                              : '${distanceKm.toStringAsFixed(1)} كم',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondary)),
-                      const SizedBox(width: 10),
+                      Flexible(
+                        flex: 2,
+                        child: Text(
+                            route != null
+                                ? '${route!.distanceKm.toStringAsFixed(1)} كم · ${route!.durationMin.round()} د'
+                                : '${distanceKm.toStringAsFixed(1)} كم',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.textSecondary)),
+                      ),
+                      const SizedBox(width: 8),
                       Text(station.isOpen ? 'مفتوحة' : 'مغلقة',
+                          maxLines: 1,
                           style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
