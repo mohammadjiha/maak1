@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maak/src/core/notifications/push_service.dart';
 import 'package:maak/src/features/support/domain/ticket.dart';
@@ -117,11 +116,10 @@ void main() {
 
     test('إشعار رسالة الدعم يحمل معرّف المحادثة لفتحها عند الضغط', () {
       expect(
-        PushService.payloadOf(const RemoteMessage(
-            data: {'type': 'ticket', 'ticketId': 't1'})),
+        PushService.payloadOf(const {'type': 'ticket', 'ticketId': 't1'}),
         'ticket:t1',
       );
-      expect(PushService.payloadOf(const RemoteMessage(data: {})), isNull);
+      expect(PushService.payloadOf(const {}), isNull);
     });
   });
 }

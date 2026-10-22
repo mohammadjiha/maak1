@@ -684,6 +684,8 @@ class _ConfirmBar extends ConsumerWidget {
       latitude: newAddress?.latitude ?? order.latitude,
       longitude: newAddress?.longitude ?? order.longitude,
       paymentMethod: paymentMethod,
+      // يطلق إشعار «عدّل العميل طلبه» لصاحب المحطة.
+      editedAt: DateTime.now().toUtc(),
     );
 
     final success = await ref.read(updateOrderProvider.notifier).submit(updatedOrder);

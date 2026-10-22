@@ -210,6 +210,7 @@ class Order {
     this.tripStopsBefore = 0,
     this.driverDeviceId = '',
     this.driverDeviceAt,
+    this.editedAt,
   });
 
   final String id;
@@ -287,6 +288,9 @@ class Order {
   final String driverDeviceId;
   final DateTime? driverDeviceAt;
 
+  /// آخر تعديل من العميل قبل القبول — يُبلَّغ به صاحب المحطة.
+  final DateTime? editedAt;
+
   /// هل يوصّل هذا الطلبَ جهازٌ آخر غير [deviceId] بحجز ما يزال حيّاً؟
   bool lockedByOther(String deviceId) {
     if (driverDeviceId.isEmpty || driverDeviceId == deviceId) return false;
@@ -335,6 +339,7 @@ class Order {
     String? deliveredBy,
     DateTime? driverLocationAt,
     int? tripStopsBefore,
+    DateTime? editedAt,
   }) {
     return Order(
       id: id ?? this.id,
@@ -374,6 +379,7 @@ class Order {
       tripStopsBefore: tripStopsBefore ?? this.tripStopsBefore,
       driverDeviceId: driverDeviceId,
       driverDeviceAt: driverDeviceAt,
+      editedAt: editedAt ?? this.editedAt,
       isTest: isTest,
     );
   }
@@ -423,6 +429,7 @@ class Order {
         if (cancelReason != null) 'cancelReason': cancelReason,
         if (cancelledBy != null) 'cancelledBy': cancelledBy,
         if (deliveredBy != null) 'deliveredBy': deliveredBy,
+        if (editedAt != null) 'editedAt': editedAt!.toUtc().toIso8601String(),
       };
 
   factory Order.fromMap(String id, Map<String, dynamic> map) {
@@ -476,6 +483,7 @@ class Order {
       tripStopsBefore: (map['tripStopsBefore'] as num?)?.toInt() ?? 0,
       driverDeviceId: map['driverDeviceId'] as String? ?? '',
       driverDeviceAt: _readTime(map['driverDeviceAt']),
+      editedAt: _readTime(map['editedAt']),
     );
   }
 }

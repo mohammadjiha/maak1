@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../support/application/ticket_providers.dart';
 import '../../support/domain/ticket.dart';
-import '../application/alerts_providers.dart';
 import '../domain/app_alert.dart';
+import 'order_alerts_listener.dart';
 
 /// يستمع لتذاكر الدعم لحظياً ويطلق تنبيهاً + إشعاراً محلياً عند:
 /// - رد جديد من الدعم (أو من المحطة) على تذكرة فتحها المستخدم.
@@ -49,7 +49,7 @@ class _SupportAlertsListenerState extends ConsumerState<SupportAlertsListener> {
       if (before != null && !t.lastMessageAt!.isAfter(before)) continue;
       if (!t.customerUnread) continue; // رسالتي أنا أو قرأتها
       final fromSupport = t.lastSenderRole == TicketRole.support;
-      _notify(t.id, AppAlert(
+      raiseAlert(ref, AppAlert(
         id: 'tk_${t.id}_${t.lastMessageAt!.millisecondsSinceEpoch}',
         kind: AlertKind.support,
         title: fromSupport
@@ -57,6 +57,7 @@ class _SupportAlertsListenerState extends ConsumerState<SupportAlertsListener> {
             : 'ردّت المحطة على شكواك',
         body: '${t.subject}: ${t.lastMessage}',
         createdAt: DateTime.now(),
+        target: 'ticket:${t.id}',
       ));
     }
     _mineSeeded = true;
@@ -74,26 +75,16 @@ class _SupportAlertsListenerState extends ConsumerState<SupportAlertsListener> {
       if (known && (at == null || (before != null && !at.isAfter(before)))) {
         continue;
       }
-      _notify(t.id, AppAlert(
+      raiseAlert(ref, AppAlert(
         id: 'tko_${t.id}_${at?.millisecondsSinceEpoch ?? 0}',
         kind: AlertKind.support,
         title: known ? 'رسالة جديدة على شكوى' : 'شكوى جديدة على محطتك',
         body: '${t.customerName}: ${t.lastMessage}',
         createdAt: DateTime.now(),
+        target: 'ticket:${t.id}',
       ));
     }
     _ownerSeeded = true;
   }
 
-  void _notify(String ticketId, AppAlert alert) {
-    ref.read(alertsProvider.notifier).add(alert);
-    if (ref.read(notificationsEnabledProvider)) {
-      ref.read(notificationsServiceProvider).show(
-            id: alert.notificationId,
-            title: alert.title,
-            body: alert.body,
-            payload: 'ticket:$ticketId',
-          );
-    }
-  }
 }

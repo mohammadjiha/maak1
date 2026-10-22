@@ -9,6 +9,7 @@ import '../../../core/ui/skeletons.dart';
 import '../../announcements/announcements.dart';
 import '../application/alerts_providers.dart';
 import '../domain/app_alert.dart';
+import 'notification_router.dart';
 
 class AlertsScreen extends ConsumerStatefulWidget {
   const AlertsScreen({super.key});
@@ -65,7 +66,14 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
         spacing: 10,
         empty: const _Empty(),
-        itemBuilder: (_, alert) => _AlertTile(alert: alert),
+        itemBuilder: (_, alert) => _AlertTile(
+          alert: alert,
+          // تنبيه الطلب يفتح الطلب نفسه، وتنبيه الدعم محادثته.
+          onTap: alert.payload == null
+              ? null
+              : () => openNotificationPayload(ref, alert.payload!,
+                  () => mounted ? Navigator.of(context) : null),
+        ),
         action: ListBulkAction<AppAlert>(
           run: _deleteAlerts,
           undo: _restoreAlerts,
@@ -112,8 +120,9 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
 }
 
 class _AlertTile extends StatelessWidget {
-  const _AlertTile({required this.alert});
+  const _AlertTile({required this.alert, this.onTap});
   final AppAlert alert;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -122,6 +131,7 @@ class _AlertTile extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       // غير المقروء بخلفية سماوية خفيفة بدل الحدود الملوّنة.
       color: alert.read ? AppColors.surface : AppColors.water50,
+      onTap: onTap,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -184,6 +194,7 @@ class _AlertTile extends StatelessWidget {
         AlertKind.arrived => (Icons.pin_drop_outlined, AppColors.navy),
         AlertKind.delivered => (Icons.check_circle_outline_rounded, AppColors.success),
         AlertKind.cancelled => (Icons.cancel_outlined, AppColors.danger),
+        AlertKind.edited => (Icons.edit_note_rounded, AppColors.warning),
         AlertKind.announcement => (Icons.campaign_outlined, AppColors.warning),
         AlertKind.support => (Icons.support_agent_rounded, AppColors.primary),
         AlertKind.general => (Icons.notifications_none_rounded, AppColors.textSecondary),

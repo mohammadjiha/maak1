@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/notifications/push_service.dart';
 import '../../../core/prefs/hidden_items.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_dialogs.dart';
@@ -42,7 +43,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _scroll = ScrollController();
 
   @override
+  void initState() {
+    super.initState();
+    // رسائل هذه المحادثة تظهر أمامه: لا إشعار فوقها وهي مفتوحة.
+    openChatThread = widget.threadPath;
+  }
+
+  @override
   void dispose() {
+    if (openChatThread == widget.threadPath) openChatThread = null;
     _controller.dispose();
     _scroll.dispose();
     super.dispose();
