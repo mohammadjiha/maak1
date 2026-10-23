@@ -13,7 +13,7 @@ class ReportsLocalCache {
   final SharedPreferences _prefs;
 
   static String _key(String uid, ReportPeriod period) =>
-      'report_cache_${uid}_${period.name}';
+      'report_cache_v2_${uid}_${period.name}';
 
   StationReport? read(String uid, ReportPeriod period) {
     final raw = _prefs.getString(_key(uid, period));
