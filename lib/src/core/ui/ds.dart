@@ -30,10 +30,16 @@ class AboveFloatingNav extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.only(bottom: floatingNavInset(context)),
-        child: child,
-      );
+  Widget build(BuildContext context) {
+    // الـ Scaffold الداخلي يُصفّر الحشوة السفلية في سياق الزر العائم، فيُقرأ
+    // ارتفاع الشريط من سياق الـ Scaffold نفسه (تحت جسم الهيكل) وإلا غطّاه.
+    final scaffold = Scaffold.maybeOf(context);
+    return Padding(
+      padding: EdgeInsets.only(
+          bottom: floatingNavInset(scaffold?.context ?? context)),
+      child: child,
+    );
+  }
 }
 
 /// تبويب في [FloatingNavBar].
