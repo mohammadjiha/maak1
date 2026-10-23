@@ -22,8 +22,9 @@ String userState(AdminDoc u) =>
     u.flag('blocked') ? 'blocked' : (u.flag('disabled') ? 'disabled' : 'active');
 
 StatusBadge userStateBadge(AdminDoc u) => switch (userState(u)) {
-      'blocked' => const StatusBadge(label: 'محظور', tone: BadgeTone.danger),
-      'disabled' => const StatusBadge(label: 'معطّل', tone: BadgeTone.neutral),
+      'blocked' => const StatusBadge(label: 'مسكّر', tone: BadgeTone.danger),
+      'disabled' =>
+        const StatusBadge(label: 'موقوف مؤقتاً', tone: BadgeTone.neutral),
       _ => const StatusBadge(label: 'نشط', tone: BadgeTone.success),
     };
 
@@ -100,8 +101,8 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
             options: const [
               (_UserStatus.all, 'كل الحالات'),
               (_UserStatus.active, 'نشط'),
-              (_UserStatus.disabled, 'معطّل'),
-              (_UserStatus.blocked, 'محظور'),
+              (_UserStatus.disabled, 'موقوف مؤقتاً'),
+              (_UserStatus.blocked, 'مسكّر'),
             ],
             selected: _status,
             onSelected: (s) => setState(() => _status = s),
@@ -150,7 +151,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 const kUserDeleteNote =
     'ينحذف ملفه من قاعدة البيانات. حساب الدخول نفسه بيضل بـ Firebase '
     'Authentication؛ لو رجع دخل رح يطلب منه يكمل بياناته من جديد. '
-    'لإيقافه بدون حذف استخدم «حظر».';
+    'لإيقافه بدون حذف استخدم «تسكير الحساب».';
 
 /// تفاصيل مستخدم: الملف، الإحصاءات، العناوين، الطلبات، وإجراءات الإدارة.
 class AdminUserDetailScreen extends ConsumerWidget {
@@ -294,40 +295,11 @@ class AdminUserDetailScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('تعطيل الحساب مؤقتاً'),
-                subtitle: const Text('لا يستطيع الدخول حتى تعيد تفعيله'),
-                value: u.flag('disabled'),
-                onChanged: (v) => runAdminAction(
-                  context,
-                  () => _setFlag(repo, owner, stationId, 'disabled', v),
-                  success: v
-                      ? (owner ? 'عُطّل الحساب وأُوقفت محطته' : 'عُطّل الحساب')
-                      : (owner
-                          ? 'فُعّل الحساب. المحطة تبقى موقوفة حتى ترفع حظرها من صفحتها'
-                          : 'فُعّل الحساب'),
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('حظر المستخدم'),
-                subtitle: const Text('منع دائم من استخدام التطبيق'),
-                value: u.flag('blocked'),
-                activeTrackColor: AppColors.danger,
-                onChanged: (v) => runAdminAction(
-                  context,
-                  () => _setFlag(repo, owner, stationId, 'blocked', v),
-                  success: v
-                      ? (owner ? 'حُظر المستخدم وأُوقفت محطته' : 'حُظر المستخدم')
-                      : (owner
-                          ? 'رُفع الحظر. المحطة تبقى موقوفة حتى ترفع حظرها من صفحتها'
-                          : 'رُفع الحظر'),
-                  confirmTitle: v ? 'حظر هذا المستخدم؟' : null,
-                  confirmMessage: u.str('fullName'),
-                  destructive: true,
-                  confirmIcon: Icons.block_rounded,
-                ),
+              AccountClosureControl(
+                uid: uid,
+                user: u,
+                owner: owner,
+                stationId: stationId,
               ),
               if (u.str('phone').isNotEmpty)
                 TextButton.icon(
@@ -401,19 +373,6 @@ class AdminUserDetailScreen extends ConsumerWidget {
           for (final o in orders.take(15)) AdminOrderTile(order: o),
       ],
     );
-  }
-
-  /// يضبط الحظر/التعطيل على الحساب. صاحب المحطة المحظور لا يدخل التطبيق،
-  /// فلو بقيت محطته ظاهرة لاستقبلت طلبات لا يعالجها أحد: نوقفها معه. رفع
-  /// الحظر لا يعيدها تلقائياً (قد تكون موقوفة لسبب آخر)، بل من صفحة المحطة.
-  Future<void> _setFlag(AdminRepository repo, bool owner, String stationId,
-      String flag, bool value) async {
-    await repo.merge('users/$uid', {flag: value});
-    if (owner && value) {
-      // لا نُنشئ محطة لمالك لم يسجّل محطته بعد.
-      await repo.updateIfExists(
-          'stations/$stationId', {'blocked': true, 'isOpen': false});
-    }
   }
 
   Future<void> _edit(BuildContext context, WidgetRef ref, AdminDoc u) async {
@@ -564,6 +523,182 @@ class _AddressRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// تسكير الحساب من الإدارة: حالة الحساب الحالية مع زر التسكير أو إعادة
+/// الفتح. المستخدم المسكّر يشوف عند فتح التطبيق شاشة «تم إغلاق حسابك» مع
+/// رسالة المشرف، وقواعد Firestore تمنعه من أي كتابة.
+class AccountClosureControl extends ConsumerWidget {
+  const AccountClosureControl({
+    super.key,
+    required this.uid,
+    required this.user,
+    required this.owner,
+    required this.stationId,
+  });
+
+  final String uid;
+  final AdminDoc user;
+  final bool owner;
+  final String stationId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repo = ref.read(adminRepositoryProvider)!;
+    final state = userState(user);
+    final reason = user.str('suspendReason');
+
+    if (state == 'active') {
+      return OutlinedButton.icon(
+        onPressed: () => _close(context, repo),
+        icon: const Icon(Icons.block_rounded),
+        label: const Text('تسكير الحساب'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.danger,
+          side: const BorderSide(color: AppColors.danger),
+          minimumSize: const Size.fromHeight(48),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.dangerSoft,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                state == 'blocked'
+                    ? 'الحساب مسكّر نهائياً'
+                    : 'الحساب موقوف مؤقتاً',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w700, color: AppColors.dangerInk),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                reason.isEmpty
+                    ? 'بتظهرله رسالة إن حسابه مسكّر (بدون سبب).'
+                    : 'الرسالة اللي بتظهرله: $reason',
+                style: const TextStyle(
+                    fontSize: 13, height: 1.5, color: AppColors.dangerInk),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        ElevatedButton.icon(
+          onPressed: () => runAdminAction(
+            context,
+            () => repo.merge('users/$uid', {
+              'blocked': false,
+              'disabled': false,
+              'suspendReason': '',
+              'reopenedAt': AdminRepository.serverTime,
+            }),
+            success: owner
+                ? 'انفتح الحساب. المحطة بتضل موقوفة لحد ما ترفع حظرها من صفحتها'
+                : 'انفتح الحساب',
+            confirmTitle: 'إعادة فتح هذا الحساب؟',
+            confirmMessage: user.str('fullName'),
+            confirmIcon: Icons.lock_open_rounded,
+          ),
+          icon: const Icon(Icons.lock_open_rounded),
+          label: const Text('إعادة فتح الحساب'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _close(BuildContext context, AdminRepository repo) async {
+    final reason = TextEditingController();
+    var permanent = true;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+            16, 0, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('تسكير الحساب',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(
+                user.str('fullName'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              SegmentedTabs(
+                labels: const ['إغلاق نهائي', 'إيقاف مؤقت'],
+                index: permanent ? 0 : 1,
+                onChanged: (i) => setSheet(() => permanent = i == 0),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reason,
+                maxLines: 3,
+                maxLength: 300,
+                decoration: const InputDecoration(
+                  labelText: 'رسالة للمستخدم (اختياري)',
+                  hintText: 'مثلاً: مخالفة شروط الاستخدام',
+                ),
+              ),
+              Text(
+                owner
+                    ? 'ما رح يقدر يدخل التطبيق، ومحطته بتنوقف وبتختفي عن العملاء.'
+                    : 'ما رح يقدر يدخل التطبيق، وبتظهرله هالرسالة لما يفتحه.',
+                style: const TextStyle(
+                    fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.block_rounded),
+                label: const Text('تسكير الحساب'),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.danger),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final message = reason.text.trim();
+    Future.delayed(const Duration(milliseconds: 500), reason.dispose);
+    if (ok != true || !context.mounted) return;
+    await runAdminAction(
+      context,
+      () async {
+        await repo.merge('users/$uid', {
+          'blocked': permanent,
+          'disabled': !permanent,
+          'suspendReason': message,
+          'suspendedAt': AdminRepository.serverTime,
+        });
+        // صاحب المحطة المسكّر ما بيدخل التطبيق، فلو ضلت محطته ظاهرة بتستقبل
+        // طلبات ما حدا بيعالجها: نوقفها معه. إعادة فتح الحساب ما بترجعها
+        // تلقائياً (ممكن تكون موقوفة لسبب ثاني)، بل من صفحة المحطة.
+        if (owner) {
+          // لا نُنشئ محطة لمالك لم يسجّل محطته بعد.
+          await repo.updateIfExists(
+              'stations/$stationId', {'blocked': true, 'isOpen': false});
+        }
+      },
+      success: owner ? 'تسكّر الحساب ووقفت محطته' : 'تسكّر الحساب',
     );
   }
 }

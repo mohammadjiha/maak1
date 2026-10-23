@@ -437,6 +437,19 @@ exports.onWalletRequestUpdated = onDocumentUpdated(
     },
 );
 
+// تجربة مجانية فعّلها المشرف ← صاحب المحطة.
+exports.onTrialActivated = onDocumentCreated(
+    "subscriptions/{subId}",
+    async (event) => {
+      const sub = event.data && event.data.data();
+      if (!sub || !sub.isTrial) return;
+      const days = sub.durationDays ? ` لمدة ${sub.durationDays} يوم` : "";
+      await sendToUser(sub.ownerId, "تفعّلت التجربة المجانية لمحطتك 🎁",
+          `اشتراكك مجاني${days} من إدارة غيث`, {},
+          `trial_${event.params.subId}`);
+    },
+);
+
 // بلاغ جديد على محتوى ← المشرفون.
 exports.onReportCreated = onDocumentCreated(
     "reports/{reportId}",
