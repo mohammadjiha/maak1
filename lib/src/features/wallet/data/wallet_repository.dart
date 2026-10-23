@@ -96,8 +96,15 @@ class FirestoreWalletRepository implements WalletRepository {
   Future<void> requestTransaction(String uid, WalletTransaction tx) async {
     if (tx.type == TxType.withdraw) {
       final account = await fetch(uid);
-      if ((account?.balance ?? 0) < tx.amount) {
-        throw Exception('الرصيد غير كافٍ لطلب هذا السحب.');
+      // طلبات السحب المعلّقة محجوزة من الرصيد: لا يُطلب سحب نفس المبلغ مرتين.
+      final pending = await watchPendingRequests(uid).first;
+      final held = pending
+          .where((r) => r.type == TxType.withdraw)
+          .fold<double>(0, (s, r) => s + r.amount);
+      if ((account?.balance ?? 0) - held < tx.amount) {
+        throw Exception(held > 0
+            ? 'الرصيد المتاح غير كافٍ — جزء منه محجوز لطلب سحب سابق.'
+            : 'الرصيد غير كافٍ لطلب هذا السحب.');
       }
     }
     await _firestore.collection('walletRequests').add({

@@ -42,6 +42,11 @@ class _AmountSheetState extends ConsumerState<_AmountSheet> {
       _snack('أدخل مبلغاً صحيحاً');
       return;
     }
+    // قواعد Firestore ترفض الطلب فوق ١٠٬٠٠٠ برسالة صلاحيات غامضة.
+    if (amount > 10000) {
+      _snack('الحد الأقصى للطلب الواحد 10,000 د.أ');
+      return;
+    }
     final notifier = ref.read(walletActionsProvider.notifier);
     final ok = widget.deposit
         ? await notifier.deposit(amount)
