@@ -319,6 +319,15 @@ class AdminStationDetailScreen extends ConsumerWidget {
                     label: const Text('إرسال رابط تعيين كلمة المرور'),
                   ),
                 ),
+              if (owner != null) ...[
+                const SizedBox(height: 8),
+                AccountClosureControl(
+                  uid: station.ownerId,
+                  user: owner,
+                  owner: true,
+                  stationId: stationId,
+                ),
+              ],
             ],
           ),
         ),

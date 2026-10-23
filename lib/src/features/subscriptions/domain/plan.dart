@@ -52,6 +52,7 @@ class Subscription {
     required this.planName,
     required this.price,
     required this.status,
+    this.isTrial = false,
     this.expiresAt,
     this.createdAt,
   });
@@ -64,6 +65,9 @@ class Subscription {
   final String planName;
   final double price;
   final String status;
+
+  /// تجربة مجانية فعّلها المشرف: المحطة تُعامَل كمشتركة حتى [expiresAt].
+  final bool isTrial;
   final DateTime? expiresAt;
   final DateTime? createdAt;
 
@@ -87,8 +91,12 @@ class Subscription {
       planName: m['planName'] as String? ?? '',
       price: (m['price'] as num?)?.toDouble() ?? 0,
       status: m['status'] as String? ?? 'active',
+      isTrial: m['isTrial'] as bool? ?? false,
       expiresAt: exp is Timestamp ? exp.toDate() : null,
       createdAt: cr is Timestamp ? cr.toDate() : null,
     );
   }
 }
+
+/// معرّف «باقة» التجربة المجانية في مستندات subscriptions.
+const kTrialPlanId = 'free_trial';

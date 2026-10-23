@@ -19,6 +19,7 @@ class UserProfile {
     this.photoUrl = '',
     this.blocked = false,
     this.disabled = false,
+    this.suspendReason = '',
     this.createdAt,
   });
 
@@ -48,6 +49,10 @@ class UserProfile {
   /// المستخدم من تغييرهما). الحساب المحظور/المعطّل لا يدخل التطبيق.
   final bool blocked;
   final bool disabled;
+
+  /// رسالة المشرف لصاحب الحساب المسكّر (سبب الإغلاق)، تظهر له عند فتح
+  /// التطبيق. يكتبها المشرف وحده مثل الحظر والتعطيل.
+  final String suspendReason;
 
   /// تاريخ إنشاء الحساب: يُكتب مرة واحدة عند إكمال التسجيل (لوحة المشرف
   /// تعرض منه «تاريخ الانضمام» وتبني منه منحنى التسجيلات).
@@ -93,6 +98,7 @@ class UserProfile {
       photoUrl: map['photoUrl'] as String? ?? '',
       blocked: map['blocked'] as bool? ?? false,
       disabled: map['disabled'] as bool? ?? false,
+      suspendReason: map['suspendReason'] as String? ?? '',
       createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
     );
   }

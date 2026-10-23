@@ -19,6 +19,7 @@ import 'features/alerts/application/alerts_providers.dart';
 import 'features/alerts/presentation/notification_router.dart';
 import 'features/auth/application/auth_providers.dart';
 import 'features/home/presentation/customer_shell.dart';
+import 'features/legal/legal_documents.dart';
 import 'features/stations/presentation/owner_gate.dart';
 import 'features/onboarding/application/onboarding_providers.dart';
 import 'features/onboarding/presentation/onboarding_screen.dart';
@@ -211,7 +212,10 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
               ? const ProfileCompletionScreen()
               // حساب أوقفه المشرف (حظر/تعطيل) لا يدخل التطبيق.
               : profile.isSuspended
-                  ? _SuspendedAccount(blocked: profile.blocked)
+                  ? _SuspendedAccount(
+                      blocked: profile.blocked,
+                      reason: profile.suspendReason,
+                    )
                   : profile.accountType == AccountType.stationOwner
                       ? const OwnerGate()
                       : const CustomerShell(),
@@ -219,10 +223,11 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
   }
 }
 
-/// حساب موقوف من الإدارة: رسالة واضحة + خروج.
+/// حساب سكّرته الإدارة: رسالة واضحة (مع سبب المشرف إن كتبه) + خروج.
 class _SuspendedAccount extends ConsumerWidget {
-  const _SuspendedAccount({required this.blocked});
+  const _SuspendedAccount({required this.blocked, required this.reason});
   final bool blocked;
+  final String reason;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -248,17 +253,53 @@ class _SuspendedAccount extends ConsumerWidget {
               ),
               const SizedBox(height: 20),
               Text(
-                blocked ? 'تم حظر حسابك' : 'حسابك معطّل مؤقتاً',
+                blocked ? 'تم إغلاق حسابك' : 'حسابك موقوف مؤقتاً',
                 textAlign: TextAlign.center,
                 style:
                     const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'أوقفت إدارة غيث هذا الحساب. إذا تعتقد أن هذا خطأ، تواصل معنا '
-                'عبر بريد الدعم.',
+              Text(
+                blocked
+                    ? 'سكّرت إدارة غيث هذا الحساب، وما بتقدر تستخدم التطبيق فيه.'
+                    : 'أوقفت إدارة غيث هذا الحساب مؤقتاً لحين مراجعته.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.textSecondary, height: 1.6),
+                style: const TextStyle(
+                    color: AppColors.textSecondary, height: 1.6),
+              ),
+              if (reason.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.dangerSoft,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'رسالة الإدارة',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.dangerInk),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        reason,
+                        style: const TextStyle(
+                            height: 1.6, color: AppColors.dangerInk),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              const Text(
+                'إذا بتعتقد إنه في خطأ، تواصل معنا على $kLegalContactEmail',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    color: AppColors.textSecondary, fontSize: 13, height: 1.6),
               ),
               const SizedBox(height: 24),
               OutlinedButton.icon(

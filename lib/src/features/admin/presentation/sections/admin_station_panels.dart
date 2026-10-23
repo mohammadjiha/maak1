@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/ui/ds.dart';
 import '../../../stations/domain/station.dart';
+import '../../../subscriptions/domain/plan.dart' show kTrialPlanId;
 import '../../application/admin_providers.dart';
+import '../../data/admin_repository.dart';
 import '../../domain/admin_doc.dart';
 import '../admin_nav.dart';
 import '../widgets/admin_ui.dart';
@@ -184,6 +187,9 @@ class AdminStationAccountPanel extends ConsumerWidget {
           AdminInfoRow('الحالة', sub.str('status')),
           AdminInfoRow('ينتهي', adminDate(sub.date('expiresAt'))),
         ],
+        _FreeTrialControl(station: station, trial: subs
+            .where((s) => s.flag('isTrial'))
+            .firstOrNull),
         AdminInfoRow('رصيد المالك',
             wallet == null ? 'لا محفظة' : adminMoney(wallet.number('balance'), digits: 2)),
         AdminInfoRow(
@@ -197,6 +203,147 @@ class AdminStationAccountPanel extends ConsumerWidget {
               onTap: () =>
                   pushAdmin(context, AdminUserDetailScreen(uid: ownerId))),
       ]),
+    );
+  }
+}
+
+/// التجربة المجانية للمحطة: المشرف يفعّلها بمدة يختارها، فتنضاف للمحطة
+/// «باقة» مجانية نشطة وتُعامَل كمشتركة لحد ما تخلص. بعد التفعيل يظهر «تم».
+class _FreeTrialControl extends ConsumerWidget {
+  const _FreeTrialControl({required this.station, required this.trial});
+  final Station station;
+  final AdminDoc? trial;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repo = ref.read(adminRepositoryProvider)!;
+    final t = trial;
+    if (t == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: OutlinedButton.icon(
+          onPressed: () => _activate(context, repo),
+          icon: const Icon(Icons.card_giftcard_rounded),
+          label: const Text('تفعيل التجربة المجانية'),
+          style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46)),
+        ),
+      );
+    }
+
+    final ends = t.date('expiresAt');
+    final running = ends == null || ends.isAfter(DateTime.now());
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: AppColors.successSoft,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.check_circle_rounded, color: AppColors.successInk),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('التجربة المجانية: تم ✓',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.successInk)),
+                Text(
+                  running
+                      ? 'فعّالة لحد ${adminDate(ends)}'
+                      : 'خلصت بتاريخ ${adminDate(ends)}',
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.successInk),
+                ),
+              ],
+            ),
+          ),
+          if (running)
+            TextButton(
+              onPressed: () => runAdminAction(
+                context,
+                () => repo.delete('subscriptions/${t.id}'),
+                success: 'انلغت التجربة المجانية',
+                confirmTitle: 'إلغاء التجربة المجانية؟',
+                confirmMessage: 'المحطة ${station.name} بترجع بدون اشتراك.',
+                destructive: true,
+                confirmIcon: Icons.card_giftcard_rounded,
+              ),
+              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+              child: const Text('إلغاء'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _activate(BuildContext context, AdminRepository repo) async {
+    var days = 30;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('تفعيل التجربة المجانية',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(
+                'المحطة ${station.name} بتصير مشتركة مجاناً طول مدة التجربة.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              AdminFilterChips<int>(
+                options: const [
+                  (7, '7 أيام'),
+                  (14, '14 يوم'),
+                  (30, 'شهر'),
+                  (60, 'شهرين'),
+                  (90, '3 شهور'),
+                ],
+                selected: days,
+                onSelected: (d) => setSheet(() => days = d),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.card_giftcard_rounded),
+                label: const Text('تفعيل'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final expires = DateTime.now().add(Duration(days: days));
+    await runAdminAction(
+      context,
+      () => repo.add('subscriptions', {
+        'ownerId': station.ownerId,
+        'stationId': station.id,
+        'stationName': station.name,
+        'planId': kTrialPlanId,
+        'planName': 'تجربة مجانية',
+        'price': 0,
+        'durationDays': days,
+        'autoRenew': false,
+        'isTrial': true,
+        'status': 'active',
+        'createdAt': AdminRepository.serverTime,
+        'expiresAt': Timestamp.fromDate(expires),
+      }),
+      success: 'تفعّلت التجربة المجانية لمدة $days يوم',
     );
   }
 }

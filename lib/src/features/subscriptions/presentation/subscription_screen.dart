@@ -58,8 +58,25 @@ class SubscriptionScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('باقتك الحالية',
-                style: TextStyle(color: Colors.white70, fontSize: 13)),
+            Row(
+              children: [
+                const Text('باقتك الحالية',
+                    style: TextStyle(color: Colors.white70, fontSize: 13)),
+                if (s.isTrial) ...[
+                  const Spacer(),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text('مجانية من إدارة غيث 🎁',
+                        style: TextStyle(color: Colors.white, fontSize: 12)),
+                  ),
+                ],
+              ],
+            ),
             const SizedBox(height: 4),
             Text(s.planName,
                 style: const TextStyle(
