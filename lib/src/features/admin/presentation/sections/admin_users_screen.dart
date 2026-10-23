@@ -12,6 +12,7 @@ import '../../data/admin_repository.dart';
 import '../../domain/admin_doc.dart';
 import '../admin_nav.dart';
 import '../widgets/admin_ui.dart';
+import 'admin_account_panels.dart';
 import 'admin_dashboard_screen.dart';
 import 'admin_stations_screen.dart';
 
@@ -176,7 +177,7 @@ class AdminUserDetailScreen extends ConsumerWidget {
     final spend = orders
         .where((o) => o.status == OrderStatus.delivered)
         .fold<double>(0, (s, o) => s + o.total);
-    final addresses = ref.watch(adminSubCollectionProvider('users/$uid/addresses'));
+    final addresses = ref.watch(adminCollectionProvider('users/$uid/addresses'));
     final repo = ref.read(adminRepositoryProvider)!;
     final email = u.str('email');
     final stationId = u.str('stationId').isNotEmpty ? u.str('stationId') : uid;
@@ -328,6 +329,23 @@ class AdminUserDetailScreen extends ConsumerWidget {
                   confirmIcon: Icons.block_rounded,
                 ),
               ),
+              if (u.str('phone').isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => runAdminAction(
+                    context,
+                    () async {
+                      final ok = await repo.releasePhone(u.str('phone'), uid);
+                      if (!ok) throw Exception('الرقم مش مربوط بهذا الحساب');
+                    },
+                    success: 'انفكّ ارتباط الرقم، بيقدر يسجّل فيه من جديد',
+                    confirmTitle: 'فكّ ارتباط رقم الجوال؟',
+                    confirmMessage: 'الرقم ${u.str('phone')} بيصير متاح '
+                        'للتسجيل بحساب جديد.',
+                    confirmIcon: Icons.phonelink_erase_rounded,
+                  ),
+                  icon: const Icon(Icons.phonelink_erase_rounded, size: 18),
+                  label: const Text('فكّ ارتباط رقم الجوال'),
+                ),
               if (email.isNotEmpty)
                 TextButton.icon(
                   onPressed: () => runAdminAction(
@@ -357,10 +375,25 @@ class AdminUserDetailScreen extends ConsumerWidget {
                 ? const Text('لا عناوين محفوظة',
                     style: TextStyle(color: AppColors.textSecondary))
                 : Column(children: [
-                    for (final a in list) _AddressRow(a: Address.fromMap(a.id, a.data)),
+                    for (final a in list)
+                      _AddressRow(
+                        a: Address.fromMap(a.id, a.data),
+                        onDelete: () => runAdminAction(
+                          context,
+                          () => repo.delete('users/$uid/addresses/${a.id}'),
+                          success: 'انحذف العنوان',
+                          confirmTitle: 'حذف هذا العنوان؟',
+                          confirmMessage: a.str('label'),
+                          destructive: true,
+                          confirmIcon: Icons.delete_outline_rounded,
+                        ),
+                      ),
                   ]),
           ),
         ),
+        AdminWalletPanel(uid: uid),
+        AdminPaymentMethodsPanel(uid: uid),
+        AdminUserActivityPanels(uid: uid),
         const SectionHeader(title: 'طلبات هذا المستخدم'),
         if (orders.isEmpty)
           const AdminEmptyLine('لا طلبات')
@@ -387,6 +420,7 @@ class AdminUserDetailScreen extends ConsumerWidget {
     final name = TextEditingController(text: u.str('fullName'));
     final phone = TextEditingController(text: u.str('phone'));
     // المكان من نفس القوائم التي يختار منها المستخدم عند التسجيل.
+    var accountType = isOwnerDoc(u) ? 'station_owner' : 'customer';
     var place = resolveJordanPlace(
         u.str('city'), u.str('district'), u.str('region'));
     final save = await showModalBottomSheet<bool>(
@@ -415,6 +449,15 @@ class AdminUserDetailScreen extends ConsumerWidget {
                 decoration: const InputDecoration(labelText: 'رقم الجوال')),
             const SizedBox(height: 10),
             StatefulBuilder(
+              builder: (ctx, setSheet) => SegmentedTabs(
+                labels: const ['عميل', 'صاحب محطة'],
+                index: accountType == 'station_owner' ? 1 : 0,
+                onChanged: (i) => setSheet(() =>
+                    accountType = i == 1 ? 'station_owner' : 'customer'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            StatefulBuilder(
               builder: (ctx, setSheet) => JordanPlaceFields(
                 city: place.city,
                 district: place.district,
@@ -438,6 +481,7 @@ class AdminUserDetailScreen extends ConsumerWidget {
         () => ref.read(adminRepositoryProvider)!.merge('users/${u.id}', {
           'fullName': name.text.trim(),
           'phone': phone.text.trim(),
+          'accountType': accountType,
           if (place.city != null) 'city': place.city,
           if (place.district != null) 'district': place.district,
           if (place.region != null) 'region': place.region,
@@ -456,8 +500,9 @@ class AdminUserDetailScreen extends ConsumerWidget {
 
 /// عنوان محفوظ للعميل بكل تفاصيله كما يراها المندوب، مع فتح موقعه.
 class _AddressRow extends StatelessWidget {
-  const _AddressRow({required this.a});
+  const _AddressRow({required this.a, required this.onDelete});
   final Address a;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -509,6 +554,12 @@ class _AddressRow extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+            IconButton(
+              tooltip: 'حذف العنوان',
+              icon: const Icon(Icons.delete_outline_rounded,
+                  size: 20, color: AppColors.danger),
+              onPressed: onDelete,
             ),
           ],
         ),

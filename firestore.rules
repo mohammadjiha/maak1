@@ -5,9 +5,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // وثائق المشرفين: يقرأ كل مستخدم وثيقته للتحقق من صلاحيته. لا كتابة من التطبيق.
+    // وثائق المشرفين: يقرأ كل مستخدم وثيقته للتحقق من صلاحيته، والمشرف يرى
+    // كل المشرفين. لا كتابة من التطبيق (تُضاف من functions/create_admin.js).
     match /admins/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+      allow read: if request.auth != null
+        && (request.auth.uid == uid || isAdmin());
       allow write: if false;
     }
 
@@ -47,16 +49,16 @@ service cloud.firestore {
       allow delete: if request.auth != null
         && (request.auth.uid == userId || isAdmin());
 
-      // عناوين التوصيل: يملكها صاحب الحساب، ويطّلع عليها المشرف.
+      // عناوين التوصيل: يملكها صاحب الحساب، والمشرف يطّلع عليها ويديرها.
       match /addresses/{addressId} {
-        allow read: if request.auth != null
+        allow read, write: if request.auth != null
           && (request.auth.uid == userId || isAdmin());
-        allow write: if request.auth != null && request.auth.uid == userId;
       }
 
-      // طرق الدفع: يملكها صاحب الحساب وحده.
+      // طرق الدفع: يملكها صاحب الحساب، والمشرف يطّلع عليها ويحذفها.
       match /paymentMethods/{methodId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if request.auth != null
+          && (request.auth.uid == userId || isAdmin());
       }
     }
 
@@ -70,8 +72,9 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.resource.data.uid == request.auth.uid;
 
-      // لا تعديل ولا حذف: الرقم يبقى مرتبطاً بصاحبه.
-      allow update, delete: if false;
+      // الرقم يبقى مرتبطاً بصاحبه؛ المشرف وحده يفكّ الارتباط (حساب محذوف
+      // أو رقم انتقل لشخص آخر).
+      allow update, delete: if isAdmin();
     }
 
     // المحطات: يقرأها كل مسجّل دخول. صاحب المحطة ينشئ محطته (معرّفها = uid)
@@ -135,24 +138,29 @@ service cloud.firestore {
 
       // ملخّص المحادثة العامة (آخر رسالة واسم العميل): يُكتب مع كل رسالة
       // ليجد صاحب المحطة محادثات عملائه في قائمة واحدة. طرفاها فقط.
+      // المشرف يطّلع عليه ويحذفه.
       match /customerChats/{customerId} {
         allow read: if request.auth != null
-          && (request.auth.uid == customerId || isStationOwner(stationId));
+          && (request.auth.uid == customerId || isStationOwner(stationId)
+            || isAdmin());
         allow create, update: if request.auth != null
           && (request.auth.uid == customerId || isStationOwner(stationId))
           && request.resource.data.lastText is string
           && request.resource.data.lastText.size() <= 2000;
-        allow delete: if false;
+        allow delete: if isAdmin();
       }
 
-      // محادثة عامة بين العميل والمحطة (غير مرتبطة بطلب): طرفاها فقط.
+      // محادثة عامة بين العميل والمحطة (غير مرتبطة بطلب): يكتبها طرفاها فقط،
+      // والمشرف يقرأها ويحذف المسيء منها.
       match /customerChats/{customerId}/messages/{messageId} {
         allow read: if request.auth != null
-          && (request.auth.uid == customerId || isStationOwner(stationId));
+          && (request.auth.uid == customerId || isStationOwner(stationId)
+            || isAdmin());
         allow create: if request.auth != null
           && (request.auth.uid == customerId || isStationOwner(stationId))
           && request.resource.data.senderId == request.auth.uid;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isAdmin();
       }
     }
 
@@ -220,13 +228,16 @@ service cloud.firestore {
       // للمشرف وحده.
       allow delete: if isAdmin();
 
-      // رسائل المحادثة: يقرأها ويكتبها طرفا الطلب فقط (العميل وصاحب المحطة).
+      // رسائل المحادثة: يكتبها طرفا الطلب فقط (العميل وصاحب المحطة)،
+      // والمشرف يقرأها ويحذف المسيء منها.
       match /messages/{messageId} {
-        allow read: if request.auth != null && isOrderParticipant(orderId);
+        allow read: if request.auth != null
+          && (isOrderParticipant(orderId) || isAdmin());
         allow create: if request.auth != null
           && isOrderParticipant(orderId)
           && request.resource.data.senderId == request.auth.uid;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isAdmin();
       }
     }
 
@@ -240,22 +251,20 @@ service cloud.firestore {
       // المالك ينشئ محفظته مرة واحدة بأرصدة ومديونية صفرية فقط. أي تعديل
       // لاحق على الرصيد أو المديونية للمشرف وحده (أو الخادم عبر Admin SDK)،
       // فلا يستطيع المستخدم زيادة رصيده أو تصفير ديونه من التطبيق.
-      allow create: if request.auth != null
+      allow create: if isAdmin() || (request.auth != null
         && request.auth.uid == userId
         && request.resource.data.get('balance', 0) == 0
         && request.resource.data.get('pendingBalance', 0) == 0
         && request.resource.data.get('lastTransactionAmount', 0) == 0
         && request.resource.data.get('debt', 0) == 0
-        && request.resource.data.get('dues', {}).get('currentDebt', 0) == 0;
-      allow update: if isAdmin();
-      allow delete: if false;
+        && request.resource.data.get('dues', {}).get('currentDebt', 0) == 0);
+      allow update, delete: if isAdmin();
 
       // سجل عمليات المحفظة: يقرأه المالك والمشرف، ويكتبه المشرف فقط.
       match /transactions/{txId} {
         allow read: if request.auth != null
           && (request.auth.uid == userId || isAdmin());
-        allow create: if isAdmin();
-        allow update, delete: if false;
+        allow create, update, delete: if isAdmin();
       }
     }
 
@@ -362,7 +371,8 @@ service cloud.firestore {
           && request.resource.data.body.size() > 0
           && request.resource.data.body.size() <= 4000
           && isTicketRole(ticketId, request.resource.data.get('role', 'customer'));
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isAdmin();
       }
     }
 
@@ -413,6 +423,11 @@ service cloud.firestore {
 
     // كل التقييمات عبر المحطات (collectionGroup) للوحة المشرف.
     match /{path=**}/reviews/{reviewId} {
+      allow read: if isAdmin();
+    }
+
+    // كل المحادثات العامة بين العملاء والمحطات (collectionGroup) للوحة المشرف.
+    match /{path=**}/customerChats/{customerId} {
       allow read: if isAdmin();
     }
 
