@@ -9,6 +9,7 @@ const {
 } = require("firebase-functions/v2/firestore");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {setGlobalOptions} = require("firebase-functions/v2");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
@@ -16,6 +17,9 @@ const {getAuth} = require("firebase-admin/auth");
 const {createHash} = require("crypto");
 
 initializeApp();
+
+// حد أعلى للنسخ لكل دالة حتى لا يتخطى النشر حصة الـ CPU في المنطقة.
+setGlobalOptions({maxInstances: 10});
 const db = getFirestore();
 
 /** مدة انتظار رد المحطة قبل الإلغاء التلقائي. */
