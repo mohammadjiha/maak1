@@ -204,6 +204,8 @@ class FirebaseAuthRepository implements AuthRepository {
   @override
   Future<void> sendPasswordResetEmail(String email) async {
     try {
+      // قالب رسالة Firebase يتبع لغة الطلب: نطلبها بالعربي بدل الإنجليزي.
+      await _auth.setLanguageCode('ar');
       await _auth.sendPasswordResetEmail(email: email);
     } on FirebaseAuthException catch (e) {
       throw AuthFailure.fromCode(e.code);

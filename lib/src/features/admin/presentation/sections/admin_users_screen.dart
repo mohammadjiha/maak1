@@ -14,6 +14,7 @@ import '../admin_nav.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_account_panels.dart';
 import 'admin_dashboard_screen.dart';
+import 'admin_password_panel.dart';
 import 'admin_stations_screen.dart';
 
 enum _UserStatus { all, active, disabled, blocked }
@@ -318,21 +319,13 @@ class AdminUserDetailScreen extends ConsumerWidget {
                   icon: const Icon(Icons.phonelink_erase_rounded, size: 18),
                   label: const Text('فكّ ارتباط رقم الجوال'),
                 ),
-              if (email.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () => runAdminAction(
-                    context,
-                    () => repo.sendPasswordReset(email),
-                    success: 'أُرسل رابط تعيين كلمة المرور',
-                    confirmTitle: 'إرسال رابط كلمة المرور؟',
-                    confirmMessage: email,
-                    confirmIcon: Icons.key_rounded,
-                  ),
-                  icon: const Icon(Icons.key_rounded, size: 18),
-                  label: const Text('إرسال رابط تعيين كلمة المرور'),
-                ),
             ],
           ),
+        ),
+        AdminPanel(
+          title: 'كلمة المرور',
+          icon: Icons.key_rounded,
+          child: AdminPasswordControls(uid: uid, fallbackEmail: email),
         ),
         AdminPanel(
           title: 'العناوين المحفوظة',

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../auth/data/phone_index_repository.dart';
@@ -286,8 +287,58 @@ class AdminRepository {
   Future<void> markTicketRead(String ticketId) =>
       TicketRepository(_db).markReadBySupport(ticketId);
 
-  Future<void> sendPasswordReset(String email) =>
-      FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+  /// يبعت رسالة إعادة التعيين من Firebase على بريد المستخدم، بالعربي.
+  Future<void> sendPasswordReset(String email) async {
+    await FirebaseAuth.instance.setLanguageCode('ar');
+    await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+  }
+
+  /// حالة حساب الدخول من Firebase Authentication: بريده الفعلي، وهل إله
+  /// كلمة مرور أصلاً (حساب الجوال بيدخل برمز ما بكلمة مرور).
+  Future<AuthLoginStatus> loginStatus(String uid) async {
+    final data = await _passwordAction(uid, 'status');
+    return AuthLoginStatus(
+      email: data['email'] as String? ?? '',
+      hasPassword: data['hasPassword'] as bool? ?? false,
+    );
+  }
+
+  /// رابط إعادة تعيين حقيقي يولّده الخادم، يبعته المشرف للمستخدم بنفسه.
+  Future<String> passwordResetLink(String uid) async =>
+      (await _passwordAction(uid, 'link'))['link'] as String? ?? '';
+
+  /// يعيّن كلمة مرور جديدة للمستخدم مباشرة (6 أحرف على الأقل).
+  Future<void> setPassword(String uid, String password) =>
+      _passwordAction(uid, 'set', password);
+
+  Future<Map<String, dynamic>> _passwordAction(String uid, String action,
+      [String? password]) async {
+    try {
+      final result = await FirebaseFunctions.instance
+          .httpsCallable('adminPasswordAction')
+          .call<Object?>({
+        'uid': uid,
+        'action': action,
+        'password': ?password,
+      });
+      return Map<String, dynamic>.from(result.data as Map? ?? const {});
+    } on FirebaseFunctionsException catch (e) {
+      // رسائل الدالة نفسها بالعربي؛ غيرها غالباً يعني إن الدالة مش مرفوعة.
+      final message = e.message ?? '';
+      if (RegExp(r'[\u0600-\u06FF]').hasMatch(message)) {
+        throw Exception(message);
+      }
+      throw Exception(
+          'تعذّر الوصول لدالة كلمة المرور. تأكد إنها مرفوعة (firebase deploy --only functions).');
+    }
+  }
 
   static Object get serverTime => FieldValue.serverTimestamp();
+}
+
+/// حالة دخول مستخدم بكلمة المرور كما يراها Firebase Authentication.
+class AuthLoginStatus {
+  const AuthLoginStatus({required this.email, required this.hasPassword});
+  final String email;
+  final bool hasPassword;
 }
