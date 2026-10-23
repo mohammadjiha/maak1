@@ -11,6 +11,7 @@ import '../../../orders/presentation/widgets/order_ui.dart';
 import '../../application/admin_providers.dart';
 import '../admin_nav.dart';
 import '../widgets/admin_ui.dart';
+import 'admin_chats_screen.dart';
 import 'admin_dashboard_screen.dart';
 import 'admin_stations_screen.dart';
 import 'admin_users_screen.dart';
@@ -279,6 +280,7 @@ class AdminOrderDetailScreen extends ConsumerWidget {
             ],
           ),
         ),
+        _OrderChatPanel(order: o),
         if (o.statusHistory.isNotEmpty)
           AdminPanel(
             title: 'سجل الحالة',
@@ -367,6 +369,42 @@ class AdminOrderDetailScreen extends ConsumerWidget {
       confirmTitle: 'تغيير الحالة؟',
       confirmMessage: 'من «${o.status.label}» إلى «${next.label}».',
       confirmIcon: Icons.swap_horiz_rounded,
+    );
+  }
+}
+
+/// محادثة الطلب بين العميل والمحطة: آخر رسالة وفتح المحادثة كاملة.
+class _OrderChatPanel extends ConsumerWidget {
+  const _OrderChatPanel({required this.order});
+  final Order order;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final path = 'orders/${order.id}/messages';
+    final messages = ref.watch(adminMessagesProvider(path)).value ?? const [];
+    final last = messages.lastOrNull;
+    return AdminPanel(
+      title: 'محادثة الطلب (${messages.length})',
+      icon: Icons.chat_bubble_outline_rounded,
+      child: Column(children: [
+        AdminInfoRow(
+          last == null
+              ? 'ما في رسائل بين العميل والمحطة'
+              : '${last.str('role') == 'owner' ? 'المحطة' : 'العميل'}: ${last.str('text')}',
+          last == null ? '' : adminAgo(last.date('createdAt')),
+        ),
+        if (messages.isNotEmpty)
+          AdminInfoRow('عرض المحادثة كاملة', 'فتح',
+              onTap: () => pushAdmin(
+                    context,
+                    AdminConversationScreen(
+                      path: path,
+                      title: 'محادثة طلب ${order.displayNumber}',
+                      customerId: order.customerId,
+                      stationId: order.stationId,
+                    ),
+                  )),
+      ]),
     );
   }
 }

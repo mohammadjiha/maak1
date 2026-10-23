@@ -16,6 +16,7 @@ enum AdminSection {
   finance('العمولات والديون', Icons.calculate_rounded),
   plans('الباقات والاشتراكات', Icons.workspace_premium_rounded),
   support('تذاكر الدعم', Icons.support_agent_rounded),
+  chats('المحادثات', Icons.forum_rounded),
   reviews('التقييمات', Icons.star_rounded),
   reports('البلاغات', Icons.flag_rounded),
   announcements('الإعلانات', Icons.campaign_rounded),

@@ -93,6 +93,30 @@ final adminTicketMessagesProvider =
   return repo == null ? _empty(const []) : repo.watchTicketMessages(id);
 });
 
+/// رسائل محادثة بمسار مجموعتها (orders/{id}/messages أو
+/// stations/{s}/customerChats/{c}/messages).
+final adminMessagesProvider =
+    StreamProvider.autoDispose.family<List<AdminDoc>, String>((ref, path) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(const []) : repo.watchMessages(path);
+});
+
+/// كل المحادثات العامة بين العملاء والمحطات، الأحدث أولاً.
+final adminStationChatsProvider =
+    StreamProvider.autoDispose<List<AdminDoc>>((ref) {
+  final repo = ref.watch(adminRepositoryProvider);
+  if (repo == null) return _empty(const []);
+  return repo.watchAllStationChats().map((list) => list.toList()
+    ..sort((a, b) => (b.date('lastAt') ?? DateTime(2000))
+        .compareTo(a.date('lastAt') ?? DateTime(2000))));
+});
+
+final adminWalletTxProvider =
+    StreamProvider.autoDispose.family<List<AdminDoc>, String>((ref, uid) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(const []) : repo.watchWalletTransactions(uid);
+});
+
 /// مجموعة فرعية تُجلب مرة (عناوين مستخدم، منتجات محطة).
 final adminSubCollectionProvider =
     FutureProvider.autoDispose.family<List<AdminDoc>, String>((ref, path) {
