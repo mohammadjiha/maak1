@@ -57,8 +57,8 @@ class _MobileLayout extends ConsumerWidget {
             label: 'الطلبات',
           ),
           FloatingNavItem(
-            icon: Icons.water_drop_outlined,
-            activeIcon: Icons.water_drop_rounded,
+            icon: Icons.storefront_outlined,
+            activeIcon: Icons.storefront_rounded,
             label: 'المحطات',
             badge: attention.pendingKyc,
           ),
