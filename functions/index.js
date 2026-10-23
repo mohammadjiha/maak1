@@ -8,9 +8,11 @@ const {
   onDocumentWritten,
 } = require("firebase-functions/v2/firestore");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
+const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
+const {getAuth} = require("firebase-admin/auth");
 const {createHash} = require("crypto");
 
 initializeApp();
@@ -525,3 +527,51 @@ exports.onTicketMessage = onDocumentCreated(
       }
     },
 );
+
+// ـــــــــ كلمة المرور من لوحة المشرف ـــــــــ
+
+// إدارة دخول مستخدم بكلمة المرور (للمشرف وحده): معرفة حالة حساب الدخول،
+// توليد رابط إعادة تعيين يبعته المشرف للمستخدم بنفسه (واتساب مثلاً)، أو تعيين
+// كلمة مرور جديدة مباشرة. يحتاج Admin SDK فلا يُنفَّذ من التطبيق.
+exports.adminPasswordAction = onCall(async (request) => {
+  const caller = request.auth && request.auth.uid;
+  if (!caller || !(await db.collection("admins").doc(caller).get()).exists) {
+    throw new HttpsError("permission-denied", "هذا الإجراء للمشرف فقط.");
+  }
+  const {uid, action, password} = request.data || {};
+  if (typeof uid !== "string" || !uid) {
+    throw new HttpsError("invalid-argument", "معرّف المستخدم ناقص.");
+  }
+
+  let user;
+  try {
+    user = await getAuth().getUser(uid);
+  } catch (e) {
+    throw new HttpsError("not-found",
+        "ما في حساب دخول لهذا المستخدم (يمكن انحذف من Firebase Authentication).");
+  }
+  const email = user.email || "";
+  const hasPassword = user.providerData.some((p) => p.providerId === "password");
+
+  if (action === "status") {
+    return {email, hasPassword, phone: user.phoneNumber || ""};
+  }
+  if (!email) {
+    throw new HttpsError("failed-precondition",
+        "هذا الحساب بيدخل برقم الجوال وما إله بريد، فما في كلمة مرور.");
+  }
+  if (action === "link") {
+    const link = await getAuth().generatePasswordResetLink(email);
+    return {email, link};
+  }
+  if (action === "set") {
+    if (typeof password !== "string" || password.length < 6 ||
+        password.length > 128) {
+      throw new HttpsError("invalid-argument",
+          "كلمة المرور لازم تكون 6 أحرف على الأقل.");
+    }
+    await getAuth().updateUser(uid, {password});
+    return {email, ok: true};
+  }
+  throw new HttpsError("invalid-argument", "إجراء غير معروف.");
+});

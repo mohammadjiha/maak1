@@ -18,6 +18,7 @@ import '../../domain/admin_doc.dart';
 import '../admin_nav.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_dashboard_screen.dart';
+import 'admin_password_panel.dart';
 import 'admin_station_panels.dart';
 import 'admin_users_screen.dart';
 
@@ -303,22 +304,9 @@ class AdminStationDetailScreen extends ConsumerWidget {
                       ? null
                       : () => adminCall(owner!.str('phone'))),
               AdminInfoRow('البريد', ownerEmail, ltr: true),
-              if (ownerEmail.isNotEmpty)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: () => runAdminAction(
-                      context,
-                      () => repo!.sendPasswordReset(ownerEmail),
-                      success: 'أُرسل رابط تعيين كلمة المرور',
-                      confirmTitle: 'إرسال رابط كلمة المرور؟',
-                      confirmMessage: ownerEmail,
-                      confirmIcon: Icons.key_rounded,
-                    ),
-                    icon: const Icon(Icons.key_rounded, size: 18),
-                    label: const Text('إرسال رابط تعيين كلمة المرور'),
-                  ),
-                ),
+              if (station.ownerId.isNotEmpty)
+                AdminPasswordControls(
+                    uid: station.ownerId, fallbackEmail: ownerEmail),
               if (owner != null) ...[
                 const SizedBox(height: 8),
                 AccountClosureControl(
