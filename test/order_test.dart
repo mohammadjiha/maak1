@@ -34,6 +34,29 @@ void main() {
     });
   });
 
+  group('وقت انتهاء الطلب', () {
+    test('يؤخذ من آخر حدث للحالة الحالية في السجل', () {
+      final created = DateTime.utc(2026, 9, 1);
+      final delivered = DateTime.utc(2026, 10, 22, 8);
+      final order = _order.copyWith(
+        status: OrderStatus.delivered,
+        createdAt: created,
+        statusHistory: [
+          OrderStatusEvent(status: OrderStatus.pending, at: created),
+          OrderStatusEvent(status: OrderStatus.delivered, at: delivered),
+        ],
+      );
+      expect(order.finishedAt, delivered);
+    });
+
+    test('يرجع لوقت الإنشاء إن خلا السجل', () {
+      final created = DateTime.utc(2026, 9, 1);
+      final order =
+          _order.copyWith(status: OrderStatus.cancelled, createdAt: created);
+      expect(order.finishedAt, created);
+    });
+  });
+
   group('حفظ الطلب وقراءته', () {
     test('لا يفقد حقلاً بين الكتابة والقراءة', () {
       final restored = Order.fromMap('o1', _order.toMap());

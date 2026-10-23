@@ -243,22 +243,25 @@ class _TripSetupSheetState extends State<_TripSetupSheet> {
 }
 
 /// نطاق تاريخي لتصفية الطلبات المنتهية (الأرشيف) وتخفيف الحمل.
+///
+/// الحدود بأيام التقويم المحلي كما في لوحة المحطة: اليوم منذ منتصف الليل،
+/// و٧/٣٠ يوماً تشمل اليوم الحالي.
 enum _Range {
-  today('اليوم'),
-  week('٧ أيام'),
-  month('٣٠ يوم'),
-  all('الكل');
+  today('اليوم', 1),
+  week('٧ أيام', 7),
+  month('٣٠ يومًا', 30),
+  all('الكل', null);
 
-  const _Range(this.label);
+  const _Range(this.label, this.days);
   final String label;
+  final int? days;
 
-  DateTime? get cutoff => switch (this) {
-        _Range.today => DateTime(
-            DateTime.now().year, DateTime.now().month, DateTime.now().day),
-        _Range.week => DateTime.now().subtract(const Duration(days: 7)),
-        _Range.month => DateTime.now().subtract(const Duration(days: 30)),
-        _Range.all => null,
-      };
+  DateTime? get cutoff {
+    final days = this.days;
+    if (days == null) return null;
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day - (days - 1));
+  }
 }
 
 class _OrdersList extends ConsumerStatefulWidget {
@@ -293,16 +296,22 @@ class _OrdersListState extends ConsumerState<_OrdersList> {
         final active = orders
             .where((o) => o.status != OrderStatus.pending && o.status.isOpen)
             .toList();
-        // المنتهية (الأرشيف): تُصفّى بالتاريخ، ويُستثنى ما حذفه صاحب المحطة
-        // من قائمته (يبقى محفوظاً في التقارير والإدارة).
+        // المنتهية (الأرشيف): تُصفّى بوقت انتهائها (تسليم/إلغاء) لا بوقت
+        // إنشائها، فطلب أُنشئ قبل ٣١ يوماً وسُلّم أمس يظهر في «اليوم»/«٧ أيام».
+        // ويُستثنى ما حذفه صاحب المحطة من قائمته (يبقى في التقارير والإدارة).
         final hidden = ref.watch(hiddenItemsProvider(kHiddenStationOrders));
-        final cutoff = _range.cutoff;
-        final done = orders
+        final allDone = orders
             .where((o) => !o.status.isOpen && !hidden.contains(o.id))
-            .where((o) =>
-                cutoff == null ||
-                (o.createdAt != null && o.createdAt!.isAfter(cutoff)))
-            .toList();
+            .toList()
+          ..sort((a, b) => (b.finishedAt ?? DateTime(0))
+              .compareTo(a.finishedAt ?? DateTime(0)));
+        final cutoff = _range.cutoff;
+        final done = cutoff == null
+            ? allDone
+            : allDone
+                .where((o) =>
+                    o.finishedAt != null && !o.finishedAt!.isBefore(cutoff))
+                .toList();
 
         final tab = _tab ??
             (incoming.isNotEmpty
@@ -347,9 +356,16 @@ class _OrdersListState extends ConsumerState<_OrdersList> {
                 icon: Icons.local_shipping_outlined,
                 text: 'لا طلبات قيد التجهيز أو التوصيل.',
               ),
-            _ => const _TabEmpty(
+            _ => _TabEmpty(
                 icon: Icons.inventory_2_outlined,
-                text: 'لا طلبات منتهية في هذه الفترة.',
+                text: allDone.isEmpty
+                    ? 'لا طلبات منتهية بعد — تظهر هنا بعد تسليمها أو إلغائها.'
+                    : 'لا طلبات منتهية في هذه الفترة.',
+                // في الأرشيف طلبات أقدم: نعرض الوصول إليها بدل شاشة فارغة.
+                actionLabel: allDone.isNotEmpty && _range != _Range.all
+                    ? 'عرض الكل (${allDone.length})'
+                    : null,
+                onAction: () => setState(() => _range = _Range.all),
               ),
           },
           itemBuilder: (_, o) => _OrderCard(order: o),
@@ -393,9 +409,16 @@ class _OrdersListState extends ConsumerState<_OrdersList> {
 
 /// حالة فراغ صغيرة داخل تبويب.
 class _TabEmpty extends StatelessWidget {
-  const _TabEmpty({required this.icon, required this.text});
+  const _TabEmpty({
+    required this.icon,
+    required this.text,
+    this.actionLabel,
+    this.onAction,
+  });
   final IconData icon;
   final String text;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -418,6 +441,10 @@ class _TabEmpty extends StatelessWidget {
             textAlign: TextAlign.center,
             style: const TextStyle(color: AppColors.textSecondary, height: 1.6),
           ),
+          if (actionLabel != null) ...[
+            const SizedBox(height: 8),
+            TextButton(onPressed: onAction, child: Text(actionLabel!)),
+          ],
         ],
       ),
     );
