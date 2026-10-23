@@ -80,7 +80,10 @@ class _ProfileCompletionScreenState
           ? 'أدخل اسمك الكامل.'
           : name.split(RegExp(r'\s+')).length < 2
               ? 'أدخل الاسم الثنائي على الأقل.'
-              : null;
+              // نفس حدود قواعد Firestore، وإلا رُفض الحفظ برسالة صلاحيات مبهمة.
+              : name.length < 3 || name.length > 80
+                  ? 'الاسم يجب أن يكون بين 3 و80 حرفاً.'
+                  : null;
       _errors['city'] = _city == null ? 'اختر المحافظة.' : null;
       _errors['district'] = _district == null ? 'اختر اللواء.' : null;
       _errors['region'] = _region == null ? 'اختر المنطقة.' : null;

@@ -1,19 +1,29 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 
 import '../domain/auth_failure.dart';
 
 /// جلسة تحقق برقم الهاتف.
 class OtpSession {
-  const OtpSession({required this.verificationId, this.resendToken});
+  const OtpSession({
+    required this.verificationId,
+    this.resendToken,
+    this.autoVerified = false,
+  });
 
   final String verificationId;
 
   /// رمز يمرّره Firebase لإعادة الإرسال دون بدء تدفّق تحقق جديد.
   final int? resendToken;
+
+  /// تحقق أندرويد من الرقم فوراً دون رسالة، فلا رمز يُدخل ولا شاشة رمز.
+  final bool autoVerified;
 }
+
+/// يُستدعى بعد دخول تلقائي (أندرويد التقط الرمز أو تحقق فوراً)؛
+/// [isNewUser] كما في [AuthRepository.verifyOtp].
+typedef AutoVerifiedCallback = Future<void> Function(bool isNewUser);
 
 /// واجهة المصادقة — تسمح باستبدال Firebase بنسخة تطوير محلية.
 abstract class AuthRepository {
@@ -22,12 +32,15 @@ abstract class AuthRepository {
   String? get currentUserEmail;
   String? get currentUserPhone;
 
+  /// وقت آخر دخول للمستخدم الحالي؛ Firebase يطلب دخولاً حديثاً لحذف الحساب.
+  DateTime? get lastSignInTime;
+
   /// يرسل رمز التحقق. [resendToken] يُمرّر عند إعادة الإرسال،
   /// و[onAutoVerified] تُستدعى إذا التقط أندرويد الرمز وسجّل الدخول تلقائياً.
   Future<OtpSession> sendOtp(
     String phoneE164, {
     int? resendToken,
-    VoidCallback? onAutoVerified,
+    AutoVerifiedCallback? onAutoVerified,
   });
 
   /// يتحقق من الرمز ويعيد true إن كان الحساب أُنشئ للتوّ.
@@ -49,9 +62,12 @@ abstract class AuthRepository {
 }
 
 class FirebaseAuthRepository implements AuthRepository {
-  FirebaseAuthRepository(this._auth);
+  FirebaseAuthRepository(this._auth, {this.beforeSignOut});
 
   final FirebaseAuth _auth;
+
+  /// يُنفَّذ والمستخدم ما يزال مسجّلاً (مثل فصل توكن الإشعارات عن حسابه).
+  final Future<void> Function()? beforeSignOut;
 
   @override
   Stream<String?> authStateChanges() =>
@@ -67,10 +83,17 @@ class FirebaseAuthRepository implements AuthRepository {
   String? get currentUserPhone => _auth.currentUser?.phoneNumber;
 
   @override
+  DateTime? get lastSignInTime => _auth.currentUser?.metadata.lastSignInTime;
+
+  /// أقصى انتظار لرد Firebase على طلب الرمز. التحقق الأمني (reCAPTCHA) قد
+  /// يُغلق دون أي رد، فيبقى زر الإرسال يدور للأبد بدون هذا الحد.
+  static const _sendTimeout = Duration(seconds: 120);
+
+  @override
   Future<OtpSession> sendOtp(
     String phoneE164, {
     int? resendToken,
-    VoidCallback? onAutoVerified,
+    AutoVerifiedCallback? onAutoVerified,
   }) async {
     final completer = Completer<OtpSession>();
 
@@ -80,8 +103,15 @@ class FirebaseAuthRepository implements AuthRepository {
       // أندرويد قد يلتقط الرمز من الرسالة ويكمل التحقق دون إدخال يدوي.
       verificationCompleted: (credential) async {
         try {
-          await _auth.signInWithCredential(credential);
-          onAutoVerified?.call();
+          final result = await _auth.signInWithCredential(credential);
+          await onAutoVerified
+              ?.call(result.additionalUserInfo?.isNewUser ?? false);
+          // التحقق الفوري يحدث أحياناً دون codeSent: ننهي الانتظار هنا.
+          if (!completer.isCompleted) {
+            completer.complete(
+              const OtpSession(verificationId: '', autoVerified: true),
+            );
+          }
         } on FirebaseAuthException catch (e) {
           if (!completer.isCompleted) {
             completer.completeError(AuthFailure.fromCode(e.code));
@@ -110,7 +140,12 @@ class FirebaseAuthRepository implements AuthRepository {
       timeout: const Duration(seconds: 60),
     );
 
-    return completer.future;
+    return completer.future.timeout(
+      _sendTimeout,
+      onTimeout: () => throw const AuthFailure(
+        'لم يكتمل إرسال الرمز. تحقّق من الإنترنت وحاول مرة أخرى.',
+      ),
+    );
   }
 
   @override
@@ -176,7 +211,10 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> signOut() => _auth.signOut();
+  Future<void> signOut() async {
+    await beforeSignOut?.call();
+    await _auth.signOut();
+  }
 }
 
 /// نسخة محلية تعمل بدون مشروع Firebase، لتشغيل الواجهات أثناء التطوير.
@@ -204,8 +242,14 @@ class DevAuthRepository implements AuthRepository {
   @override
   String? get currentUserPhone => _userId == null ? null : _pendingPhone;
 
+  @override
+  DateTime? get lastSignInTime => _userId == null ? null : _signedInAt;
+
+  DateTime? _signedInAt;
+
   void _emit(String? id) {
     _userId = id;
+    _signedInAt = id == null ? null : DateTime.now();
     _controller.add(id);
   }
 
@@ -215,7 +259,7 @@ class DevAuthRepository implements AuthRepository {
   Future<OtpSession> sendOtp(
     String phoneE164, {
     int? resendToken,
-    VoidCallback? onAutoVerified,
+    AutoVerifiedCallback? onAutoVerified,
   }) async {
     await _delay();
     _pendingPhone = phoneE164;

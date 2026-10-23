@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../core/notifications/push_service.dart';
 import '../data/auth_repository.dart';
 import '../data/phone_index_repository.dart';
 
@@ -13,7 +14,13 @@ final firebaseReadyProvider = Provider<bool>((ref) => false);
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   if (ref.watch(firebaseReadyProvider)) {
-    return FirebaseAuthRepository(FirebaseAuth.instance);
+    return FirebaseAuthRepository(
+      FirebaseAuth.instance,
+      // الخروج يفصل توكن الجهاز عن الحساب: لا تصل إشعاراته لمن يدخل بعده.
+      beforeSignOut: kIsWeb
+          ? null
+          : () => ref.read(pushServiceProvider).forgetDevice(),
+    );
   }
   debugPrint('Firebase غير مهيّأ — يعمل التطبيق بوضع التطوير (رمز التحقق 123456)');
   return DevAuthRepository();

@@ -9,8 +9,44 @@ import '../../reports/application/reports_providers.dart';
 import '../application/alerts_providers.dart';
 import '../domain/app_alert.dart';
 
-/// يستمع لطلبات محطة صاحب الحساب لحظياً، ويطلق تنبيهاً + إشعاراً محلياً عند
-/// وصول طلب جديد. يُلفّ حول محتوى لوحة صاحب المحطة.
+/// يسجّل [alert] في مركز التنبيهات، ويعرضه إشعاراً منبثقاً إن كان [popup]
+/// والتطبيق ظاهراً والإشعارات مفعّلة.
+///
+/// والتطبيق في الخلفية يعرض النظام إشعار الخادم (FCM) لنفس الحدث؛ وفي
+/// المقدمة يتجاهل PushService رسائل الطلبات والدعم لأن هذه المستمعات تعرضها.
+/// هكذا يظهر كل حدث مرة واحدة فقط.
+void raiseAlert(WidgetRef ref, AppAlert alert, {bool popup = true}) {
+  ref.read(alertsProvider.notifier).add(alert);
+  final state = WidgetsBinding.instance.lifecycleState;
+  final visible = state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+  if (popup && visible && ref.read(notificationsEnabledProvider)) {
+    ref.read(notificationsServiceProvider).show(
+          id: alert.notificationId,
+          title: alert.title,
+          body: alert.body,
+          payload: alert.payload,
+        );
+  }
+}
+
+/// آخر تغيّر حالة للطلب (أو وقت إنشائه).
+DateTime? _lastChangeAt(Order o) {
+  final at = o.statusHistory.isEmpty ? null : o.statusHistory.last.at;
+  return at ?? o.createdAt;
+}
+
+/// حدث حصل للتو. تغيّر قديم يصل مع أول مزامنة بعد فتح التطبيق سبق أن عرضه
+/// النظام من الخادم، فيدخل مركز التنبيهات بلا إشعار منبثق ثانٍ.
+bool _fresh(DateTime? at) =>
+    at == null || DateTime.now().difference(at).abs() < _freshWindow;
+
+const _freshWindow = Duration(minutes: 10);
+
+/// يستمع لطلبات محطة صاحب الحساب لحظياً، وينبّه عند: طلب جديد، تعديل العميل
+/// لطلبه، إلغائه (من العميل أو تلقائياً أو من الإدارة)، وتأكيده الاستلام.
+/// يُلفّ حول محتوى لوحة صاحب المحطة.
 class OwnerAlertsListener extends ConsumerStatefulWidget {
   const OwnerAlertsListener({super.key, required this.child});
   final Widget child;
@@ -35,81 +71,120 @@ class _OwnerAlertsListenerState extends ConsumerState<OwnerAlertsListener> {
   void _handle(List<Order> orders) {
     final prefs = ref.read(sharedPreferencesProvider);
     final uid = ref.read(authStateProvider).value ?? 'anon';
+    // أول مرة على هذا الجهاز لهذا الحساب: الطلبات الحالية معروفة بلا تنبيه.
+    final seededKey = 'owner_seeded_$uid';
+    final firstRun = !(prefs.getBool(seededKey) ?? false);
+    // أول لقطة بعد فتح التطبيق: ما فاته وهو مغلق يدخل مركز التنبيهات فقط.
+    final live = _seeded;
 
-    // أول لقطة: علّم الطلبات الحالية كمعروفة دون إشعار.
-    if (!_seeded) {
-      for (final o in orders) {
-        prefs.setBool('owner_seen_${uid}_${o.id}', true);
-        prefs.setString('owner_status_${uid}_${o.id}', o.status.name);
-      }
-      _seeded = true;
-      return;
-    }
-
-    // تغيّرات يُحدثها العميل: إلغاء قبل القبول، أو تأكيد الاستلام.
     for (final o in orders) {
-      final key = 'owner_status_${uid}_${o.id}';
-      final previous = prefs.getString(key);
-      if (previous == o.status.name) continue;
-      prefs.setString(key, o.status.name);
-      if (previous == null) continue; // أول مرة نراه: بلا إشعار.
+      final statusKey = 'owner_status_${uid}_${o.id}';
+      final seenKey = 'owner_seen_${uid}_${o.id}';
+      final editKey = 'owner_edit_${uid}_${o.id}';
+      final previous = prefs.getString(statusKey);
+      final seen = (prefs.getBool(seenKey) ?? false) || previous != null;
+      final edit = o.editedAt?.toUtc().toIso8601String();
+      final previousEdit = prefs.getString(editKey);
+      if (previous != o.status.name) prefs.setString(statusKey, o.status.name);
+      if (!seen) prefs.setBool(seenKey, true);
+      if (edit != null && edit != previousEdit) prefs.setString(editKey, edit);
+      if (firstRun) continue;
 
-      AppAlert? alert;
-      if (o.status == OrderStatus.cancelled && o.cancelledByCustomer) {
-        alert = AppAlert(
-          id: 'ccancel_${o.id}',
-          kind: AlertKind.cancelled,
-          title: 'ألغى العميل طلبه',
-          body: 'ألغى ${o.customerName.isEmpty ? 'العميل' : o.customerName} '
-              'الطلب ${o.displayNumber}',
-          createdAt: DateTime.now(),
-          orderId: o.id,
-        );
-      } else if (o.status == OrderStatus.delivered &&
-          o.deliveredBy != 'station') {
-        alert = AppAlert(
-          id: 'cdeliv_${o.id}',
-          kind: AlertKind.delivered,
-          title: 'أكّد العميل الاستلام',
-          body: 'اكتمل الطلب ${o.displayNumber} بقيمة '
-              '${o.total.toStringAsFixed(2)} د.أ',
-          createdAt: DateTime.now(),
-          orderId: o.id,
+      if (!seen) {
+        if (o.status == OrderStatus.pending) {
+          final who = o.customerName.isEmpty ? '' : ' من ${o.customerName}';
+          raiseAlert(
+            ref,
+            AppAlert(
+              id: 'new_${o.id}',
+              kind: AlertKind.newOrder,
+              title: 'طلب جديد',
+              body: 'طلب ${o.displayNumber}$who بقيمة '
+                  '${o.total.toStringAsFixed(2)} د.أ — بانتظار قبولك',
+              createdAt: DateTime.now(),
+              orderId: o.id,
+            ),
+            popup: live && _fresh(o.createdAt),
+          );
+        }
+        continue;
+      }
+
+      final popup = live && _fresh(_lastChangeAt(o));
+      final reason =
+          (o.cancelReason ?? '').isEmpty ? '' : ' — ${o.cancelReason}';
+      if (previous != null && previous != o.status.name) {
+        final alert = switch (o.status) {
+          OrderStatus.cancelled when o.cancelledByCustomer => AppAlert(
+              id: 'ccancel_${o.id}',
+              kind: AlertKind.cancelled,
+              title: 'ألغى العميل طلبه',
+              body:
+                  'ألغى ${o.customerName.isEmpty ? 'العميل' : o.customerName} '
+                  'الطلب ${o.displayNumber}$reason',
+              createdAt: DateTime.now(),
+              orderId: o.id,
+            ),
+          OrderStatus.cancelled when o.cancelledBySystem => AppAlert(
+              id: 'scancel_${o.id}',
+              kind: AlertKind.cancelled,
+              title: 'أُلغي طلب تلقائياً',
+              body: 'لم يُقبل الطلب ${o.displayNumber} في الوقت المحدد',
+              createdAt: DateTime.now(),
+              orderId: o.id,
+            ),
+          OrderStatus.cancelled when o.cancelledByAdmin => AppAlert(
+              id: 'acancel_${o.id}',
+              kind: AlertKind.cancelled,
+              title: 'ألغت الإدارة طلباً',
+              body: 'أُلغي الطلب ${o.displayNumber}$reason',
+              createdAt: DateTime.now(),
+              orderId: o.id,
+            ),
+          OrderStatus.delivered when o.deliveredBy != 'station' => AppAlert(
+              id: 'cdeliv_${o.id}',
+              kind: AlertKind.delivered,
+              title: 'أكّد العميل الاستلام',
+              body: 'اكتمل الطلب ${o.displayNumber} بقيمة '
+                  '${o.total.toStringAsFixed(2)} د.أ',
+              createdAt: DateTime.now(),
+              orderId: o.id,
+            ),
+          _ => null,
+        };
+        if (alert != null) raiseAlert(ref, alert, popup: popup);
+      }
+
+      // تعديل العميل لطلب ما يزال بانتظار القبول.
+      if (o.status == OrderStatus.pending &&
+          edit != null &&
+          edit != previousEdit) {
+        raiseAlert(
+          ref,
+          AppAlert(
+            id: 'edit_${o.id}_$edit',
+            kind: AlertKind.edited,
+            title: 'عدّل العميل طلبه',
+            body:
+                '${o.customerName.isEmpty ? 'العميل' : o.customerName} عدّل '
+                'الطلب ${o.displayNumber} — القيمة الآن '
+                '${o.total.toStringAsFixed(2)} د.أ',
+            createdAt: DateTime.now(),
+            orderId: o.id,
+          ),
+          popup: live && _fresh(o.editedAt),
         );
       }
-      if (alert != null) _notify(alert);
     }
 
-    for (final o in orders.where((o) => o.status == OrderStatus.pending)) {
-      final key = 'owner_seen_${uid}_${o.id}';
-      if (prefs.getBool(key) ?? false) continue;
-      prefs.setBool(key, true);
-
-      _notify(AppAlert(
-        id: 'new_${o.id}',
-        kind: AlertKind.newOrder,
-        title: 'طلب جديد',
-        body: 'لديك طلب جديد بقيمة ${o.total.toStringAsFixed(2)} د.أ',
-        createdAt: DateTime.now(),
-        orderId: o.id,
-      ));
-    }
-  }
-
-  void _notify(AppAlert alert) {
-    ref.read(alertsProvider.notifier).add(alert);
-    if (ref.read(notificationsEnabledProvider)) {
-      ref.read(notificationsServiceProvider).show(
-            id: alert.notificationId,
-            title: alert.title,
-            body: alert.body,
-          );
-    }
+    if (firstRun) prefs.setBool(seededKey, true);
+    _seeded = true;
   }
 }
 
-/// يستمع لطلبات العميل لحظياً، ويطلق تنبيهاً + إشعاراً عند تغيّر الحالة إلى
-/// "في الطريق" أو "وصل" أو "تم التوصيل". يُلفّ حول محتوى لوحة العميل.
+/// يستمع لطلبات العميل لحظياً، ويطلق تنبيهاً + إشعاراً عند كل تغيّر حالة
+/// يعنيه: قبول، في الطريق، وصل، تم التوصيل (من المحطة)، أو إلغاء.
+/// يُلفّ حول محتوى لوحة العميل.
 class CustomerAlertsListener extends ConsumerStatefulWidget {
   const CustomerAlertsListener({super.key, required this.child});
   final Widget child;
@@ -143,16 +218,17 @@ class _CustomerAlertsListenerState
   void _handle(List<Order> orders) {
     final prefs = ref.read(sharedPreferencesProvider);
     final uid = ref.read(authStateProvider).value ?? 'anon';
+    final seededKey = 'cust_seeded_$uid';
+    final firstRun = !(prefs.getBool(seededKey) ?? false);
 
     for (final o in orders) {
       final key = 'cust_status_${uid}_${o.id}';
       final previous = prefs.getString(key);
       if (previous == o.status.name) continue;
-      final firstSeen = previous == null;
       prefs.setString(key, o.status.name);
 
-      // في اللقطة الأولى أو لطلب لم نكن نعرفه، نبذر بلا إشعار.
-      if (!_seeded || firstSeen) continue;
+      // أول مرة على هذا الجهاز، أو طلب لم نكن نعرفه (طلبه للتو): بلا تنبيه.
+      if (firstRun || previous == null) continue;
       if (!_notable.contains(o.status)) continue;
       // إلغاء العميل نفسه، أو تسليم أكّده هو: لا داعي لتنبيهه بما فعله.
       if (o.status == OrderStatus.cancelled && o.cancelledByCustomer) continue;
@@ -164,19 +240,21 @@ class _CustomerAlertsListenerState
       final (title, body, kind) = switch (o.status) {
         OrderStatus.preparing => (
             'قُبل طلبك',
-            'محطة ${o.stationName} قبلت طلبك وبدأت تجهيزه',
+            'محطة ${o.stationName} قبلت طلبك ${o.displayNumber} وبدأت تجهيزه',
             AlertKind.accepted,
           ),
         OrderStatus.cancelled => (
             o.cancelledBySystem ? 'أُلغي طلبك تلقائياً' : 'أُلغي طلبك',
             o.cancelledBySystem
                 ? 'لم تردّ محطة ${o.stationName} في الوقت المحدد$reason'
-                : 'ألغت محطة ${o.stationName} الطلب ${o.displayNumber}$reason',
+                : o.cancelledByAdmin
+                    ? 'ألغت إدارة غيث الطلب ${o.displayNumber}$reason'
+                    : 'ألغت محطة ${o.stationName} الطلب ${o.displayNumber}$reason',
             AlertKind.cancelled,
           ),
         OrderStatus.onTheWay => (
             'طلبك في الطريق',
-            'مندوب ${o.stationName} في الطريق إليك',
+            'مندوب ${o.stationName} في الطريق إليك — تابعه على الخريطة',
             AlertKind.onTheWay,
           ),
         OrderStatus.arrived => (
@@ -186,30 +264,28 @@ class _CustomerAlertsListenerState
           ),
         OrderStatus.delivered => (
             'تم توصيل طلبك',
-            'نتمنّى لك خدمة موفّقة من ${o.stationName}',
+            'أكّدت محطة ${o.stationName} تسليم الطلب ${o.displayNumber}',
             AlertKind.delivered,
           ),
         _ => ('', '', AlertKind.general),
       };
 
-      final alert = AppAlert(
-        id: '${o.status.name}_${o.id}',
-        kind: kind,
-        title: title,
-        body: body,
-        createdAt: DateTime.now(),
-        orderId: o.id,
+      raiseAlert(
+        ref,
+        AppAlert(
+          id: '${o.status.name}_${o.id}',
+          kind: kind,
+          title: title,
+          body: body,
+          createdAt: DateTime.now(),
+          orderId: o.id,
+        ),
+        // أول لقطة بعد فتح التطبيق: ما فاته وهو مغلق يدخل مركز التنبيهات فقط.
+        popup: _seeded && _fresh(_lastChangeAt(o)),
       );
-      ref.read(alertsProvider.notifier).add(alert);
-      if (ref.read(notificationsEnabledProvider)) {
-        ref.read(notificationsServiceProvider).show(
-              id: alert.notificationId,
-              title: alert.title,
-              body: alert.body,
-            );
-      }
     }
 
+    if (firstRun) prefs.setBool(seededKey, true);
     _seeded = true;
   }
 }

@@ -3,14 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'dart:async';
+
 import 'core/notifications/push_service.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'core/ui/app_snack.dart';
+import 'features/account_type/application/account_type_providers.dart';
 import 'features/account_type/presentation/account_type_screen.dart';
 import 'features/account_type/domain/account_type.dart';
 import 'features/admin/application/admin_providers.dart';
 import 'features/admin/presentation/admin_home.dart';
 import 'features/admin/presentation/admin_web_gate.dart';
+import 'features/alerts/application/alerts_providers.dart';
+import 'features/alerts/presentation/notification_router.dart';
 import 'features/auth/application/auth_providers.dart';
 import 'features/home/presentation/customer_shell.dart';
 import 'features/stations/presentation/owner_gate.dart';
@@ -20,12 +26,16 @@ import 'features/profile/application/profile_providers.dart';
 import 'features/profile/presentation/profile_completion_screen.dart';
 import 'features/splash/presentation/splash_screen.dart';
 
+/// مفتاح الملاحة العام: لفتح شاشة من خارج شجرة الواجهات (ضغط إشعار).
+final appNavigatorKey = GlobalKey<NavigatorState>();
+
 class MaakApp extends StatelessWidget {
   const MaakApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'غيث',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
@@ -55,6 +65,7 @@ class _AppEntry extends ConsumerStatefulWidget {
 
 class _AppEntryState extends ConsumerState<_AppEntry> {
   bool _splashDone = false;
+  final _tapSubs = <StreamSubscription<String>>[];
 
   @override
   void initState() {
@@ -62,22 +73,104 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
     Future.delayed(const Duration(milliseconds: 2200), () {
       if (mounted) setState(() => _splashDone = true);
     });
+    // ضغط إشعار يفتح شاشته: الطلب، أو محادثته، أو محادثة المحطة، أو الدعم.
+    if (!kIsWeb && ref.read(firebaseReadyProvider)) {
+      final notifications = ref.read(notificationsServiceProvider);
+      _tapSubs
+        ..add(notifications.taps.listen(_openPayload))
+        ..add(ref.read(pushServiceProvider).openedPayloads.listen(_openPayload));
+      // إشعار محلي فُتح منه التطبيق بعد أن أُغلق.
+      notifications.launchPayload().then((p) {
+        if (p != null) _openPayload(p);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final s in _tapSubs) {
+      s.cancel();
+    }
+    super.dispose();
+  }
+
+  Future<void> _openPayload(String payload) =>
+      openNotificationPayload(ref, payload, () => appNavigatorKey.currentState);
+
+  /// يربط توكن هذا الجهاز بالحساب الحالي — إلا إن أوقف المستخدم الإشعارات.
+  void _syncPushToken() {
+    if (kIsWeb || !ref.read(firebaseReadyProvider)) return;
+    final uid = ref.read(authStateProvider).value;
+    if (uid == null || !ref.read(notificationsEnabledProvider)) return;
+    // الحساب الموقوف لا يدخل التطبيق، فلا معنى لوصول إشعاراته لهذا الجهاز.
+    if (ref.read(currentProfileProvider).value?.isSuspended ?? false) return;
+    final push = ref.read(pushServiceProvider);
+    push.saveTokenForUser(uid);
+    if (ref.read(isAdminProvider).value == true) push.saveTokenForAdmin(uid);
+  }
+
+  /// نوع الحساب الفعلي هو المحفوظ في ملفه، لا ما اختير قبل الدخول. من اختار
+  /// «صاحب محطة» ودخل برقم حساب عميل (أو العكس) يُبلَّغ بدل أن تتغيّر
+  /// الواجهة بصمت، ونحدّث الاختيار المحفوظ ليطابق الحساب.
+  void _alignAccountType(AccountType actual) {
+    final chosen = ref.read(accountTypeProvider);
+    if (chosen == actual) return;
+    ref.read(accountTypeProvider.notifier).select(actual);
+    if (chosen == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = appNavigatorKey.currentContext;
+      final messenger = context == null ? null : ScaffoldMessenger.maybeOf(context);
+      if (messenger == null) return;
+      showAppSnackOn(
+        messenger,
+        actual == AccountType.stationOwner
+            ? 'هذا الحساب مسجّل كحساب صاحب محطة، فتحنا لك لوحة المحطة.'
+            : 'هذا الحساب مسجّل كحساب عميل، فتحنا لك واجهة العميل.',
+        duration: const Duration(seconds: 5),
+      );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     // عند تسجيل الدخول نحفظ توكن FCM ليصل الإشعار عبر الأجهزة.
     ref.listen(authStateProvider, (previous, next) {
-      final uid = next.value;
-      if (uid != null && ref.read(firebaseReadyProvider)) {
-        ref.read(pushServiceProvider).saveTokenForUser(uid);
+      if (next.value != null && next.value != previous?.value) {
+        _syncPushToken();
+      }
+    });
+    // الحساب الجديد: حفظ التوكن قبل إنشاء ملفه ترفضه قواعد Firestore، فنعيده
+    // فور اكتمال الملف وإلا لا تصله أي إشعارات حتى يعيد فتح التطبيق.
+    ref.listen(currentProfileProvider, (previous, next) {
+      final before = previous?.value;
+      final profile = next.value;
+      if (profile == null) return;
+      if (before == null) {
+        _syncPushToken();
+        _alignAccountType(profile.accountType);
+      }
+      // إيقاف الحساب أثناء استخدامه يفصل الجهاز، ورفع الإيقاف يعيد ربطه.
+      if (!kIsWeb && ref.read(firebaseReadyProvider)) {
+        final wasSuspended = before?.isSuspended ?? false;
+        if (!wasSuspended && profile.isSuspended) {
+          ref.read(pushServiceProvider).forgetDevice();
+        } else if (wasSuspended && !profile.isSuspended) {
+          _syncPushToken();
+        }
       }
     });
     // المشرف: توكنه في adminTokens ليصله إشعار كل رسالة دعم جديدة.
     ref.listen(isAdminProvider, (previous, next) {
-      final uid = ref.read(authStateProvider).value;
-      if (next.value == true && uid != null && !kIsWeb) {
-        ref.read(pushServiceProvider).saveTokenForAdmin(uid);
+      if (next.value == true) _syncPushToken();
+    });
+    // مفتاح الإشعارات في الملف الشخصي يوقف إشعارات الخادم أيضاً، لا المحلية
+    // وحدها: الإيقاف يفصل الجهاز عن الحساب، والتشغيل يعيد ربطه.
+    ref.listen(notificationsEnabledProvider, (previous, enabled) {
+      if (kIsWeb || !ref.read(firebaseReadyProvider)) return;
+      if (enabled) {
+        _syncPushToken();
+      } else {
+        ref.read(pushServiceProvider).forgetDevice();
       }
     });
 

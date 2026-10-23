@@ -14,7 +14,8 @@ import 'reports_analytics.dart';
 /// الفترة المختارة في أعلى شاشة التقارير.
 final selectedPeriodProvider =
     NotifierProvider<SelectedPeriodNotifier, ReportPeriod>(
-        SelectedPeriodNotifier.new);
+      SelectedPeriodNotifier.new,
+    );
 
 class SelectedPeriodNotifier extends Notifier<ReportPeriod> {
   @override
@@ -49,17 +50,24 @@ final stationOrdersProvider = StreamProvider<List<Order>>((ref) {
   return ref
       .watch(orderRepositoryProvider)
       .watchForStation(stationId)
-      .map((orders) => [
-            for (final o in orders)
-              if (!o.isTest) o
-          ]);
+      .map(
+        (orders) => [
+          for (final o in orders)
+            if (!o.isTest) o,
+        ],
+      );
 });
 
-/// تقييم المحطة من وثيقتها (لبطاقة "متوسط التقييم").
-final ownerStationRatingProvider = Provider<double>((ref) {
+/// تقييم المحطة وعدد تقييماتها من وثيقتها (لبطاقة "متوسط التقييم"). يحسبهما
+/// الخادم من مراجعات العملاء.
+final ownerStationRatingProvider = Provider<({double rating, int count})>((
+  ref,
+) {
   final stationId = ref.watch(ownerStationIdProvider);
-  if (stationId == null) return 0;
-  return ref.watch(stationProvider(stationId)).value?.rating ?? 0;
+  final station = stationId == null
+      ? null
+      : ref.watch(stationProvider(stationId)).value;
+  return (rating: station?.rating ?? 0, count: station?.ratingCount ?? 0);
 });
 
 /// زيارات المتجر: تحتاج مصدر أحداث منفصل. نعرض قيمة تجريبية في وضع التطوير،
@@ -93,7 +101,8 @@ final stationReportProvider = Provider<AsyncValue<StationReport>>((ref) {
       final report = buildStationReport(
         orders: orders,
         period: period,
-        rating: rating,
+        rating: rating.rating,
+        ratingCount: rating.count,
         visits: visits,
       );
       if (uid != null) {

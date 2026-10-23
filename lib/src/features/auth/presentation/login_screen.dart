@@ -56,6 +56,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         .sendOtp(toE164(_country, input), mode: widget.mode);
 
     if (!mounted || !sent) return;
+    // أندرويد قد يتحقق من الرقم فوراً دون رسالة: الدخول تم، لا رمز لإدخاله.
+    if (ref.read(phoneAuthControllerProvider).value?.verified ?? false) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const OtpScreen()),
     );

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-/// غلاف بسيط حول الإشعارات المحلية. يعمل والتطبيق مفتوح؛ الإشعار عبر الأجهزة
-/// عندما يكون التطبيق مغلقاً يتطلب Firebase Cloud Messaging لاحقاً.
+/// غلاف بسيط حول الإشعارات المحلية: ما تكتشفه مستمعات التطبيق وهو مفتوح،
+/// ورسائل FCM التي تصل والتطبيق في المقدمة. والتطبيق بالخلفية أو مغلق يعرض
+/// النظام رسائل FCM بنفسه (انظر PushService).
 class NotificationsService {
   NotificationsService([FlutterLocalNotificationsPlugin? plugin])
       : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
@@ -13,6 +16,26 @@ class NotificationsService {
   static const _channelName = 'طلبات غيث';
 
   bool _ready = false;
+
+  final _taps = StreamController<String>.broadcast();
+
+  /// حمولة الإشعار المحلي الذي ضغطه المستخدم (مثل `ticket:<id>`).
+  Stream<String> get taps => _taps.stream;
+
+  /// حمولة الإشعار المحلي الذي فُتح منه التطبيق وهو مغلق، إن وُجد. لا تمرّ
+  /// عبر [taps] لأن أحداً لا يستمع لها لحظة الإقلاع.
+  Future<String?> launchPayload() async {
+    if (!_ready) return null;
+    try {
+      final details = await _plugin.getNotificationAppLaunchDetails();
+      if (details?.didNotificationLaunchApp != true) return null;
+      final payload = details?.notificationResponse?.payload;
+      return payload == null || payload.isEmpty ? null : payload;
+    } catch (error) {
+      debugPrint('تعذّرت قراءة إشعار الإقلاع: $error');
+      return null;
+    }
+  }
 
   /// تهيئة سريعة بلا أي نافذة إذن، فلا تؤخّر ظهور أول شاشة.
   /// الأذونات تُطلب لاحقاً عبر [requestPermissions].
@@ -27,7 +50,13 @@ class NotificationsService {
           requestSoundPermission: false,
         ),
       );
-      await _plugin.initialize(settings);
+      await _plugin.initialize(
+        settings,
+        onDidReceiveNotificationResponse: (r) {
+          final payload = r.payload;
+          if (payload != null && payload.isNotEmpty) _taps.add(payload);
+        },
+      );
 
       final android =
           _plugin.resolvePlatformSpecificImplementation<
@@ -68,6 +97,7 @@ class NotificationsService {
     required int id,
     required String title,
     required String body,
+    String? payload,
   }) async {
     if (!_ready) return;
     try {
@@ -84,6 +114,7 @@ class NotificationsService {
           ),
           iOS: DarwinNotificationDetails(),
         ),
+        payload: payload,
       );
     } catch (error) {
       debugPrint('تعذّر عرض الإشعار: $error');

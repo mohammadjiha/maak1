@@ -54,6 +54,7 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     int? resendToken,
   }) async {
     state = const AsyncValue.loading();
+    var autoVerified = false;
     final result = await AsyncValue.guard(() async {
       // نفحص الرقم قبل الإرسال حتى لا نستهلك رسالة في محاولة مرفوضة.
       await _guardBeforeSending(phoneE164, mode);
@@ -62,7 +63,10 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
             phoneE164,
             resendToken: resendToken,
             // التحقق التلقائي على أندرويد يمرّ بنفس فحص النيّة.
-            onAutoVerified: () => _confirmIntent(mode),
+            onAutoVerified: (isNewUser) {
+              autoVerified = true;
+              return _completeAutoVerification(phoneE164, mode, isNewUser);
+            },
           );
       return PhoneAuthState(
         phoneE164: phoneE164,
@@ -71,8 +75,32 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
         mode: mode,
       );
     });
+    // التحقق التلقائي حسم النتيجة بنفسه (نجاحاً أو رفضاً)؛ لا نعيدها لـ«أُرسل الرمز».
+    if (autoVerified) return !state.hasError;
     state = result;
     return !result.hasError;
+  }
+
+  /// أندرويد التقط الرمز أو تحقق من الرقم فوراً وسجّل الدخول. نطبّق نفس
+  /// فحص النيّة وفهرسة الرقم كالإدخال اليدوي، ثم نعلن الاكتمال لتُغلق
+  /// شاشات المصادقة — وإلا بقي المستخدم عالقاً على شاشة الرمز وهو مسجّل.
+  Future<void> _completeAutoVerification(
+    String phoneE164,
+    AuthMode mode,
+    bool isNewUser,
+  ) async {
+    final base = PhoneAuthState(
+      phoneE164: phoneE164,
+      verificationId: _current.verificationId,
+      resendToken: _current.resendToken,
+      mode: mode,
+    );
+    try {
+      await _confirmIntent(mode, isNewUser: isNewUser, phoneE164: phoneE164);
+      state = AsyncValue.data(base.copyWith(verified: true));
+    } catch (error, stack) {
+      state = AsyncValue.error(error, stack);
+    }
   }
 
   /// يعيد إرسال الرمز لنفس الرقم مستخدماً رمز إعادة الإرسال من Firebase.
@@ -109,7 +137,11 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
   }
 
   /// يتحقق من مطابقة نتيجة Firebase لنيّة المستخدم ويتراجع عند عدم التطابق.
-  Future<void> _confirmIntent(AuthMode mode, {bool? isNewUser}) async {
+  Future<void> _confirmIntent(
+    AuthMode mode, {
+    bool? isNewUser,
+    String? phoneE164,
+  }) async {
     final auth = ref.read(authRepositoryProvider);
     final isNew = isNewUser ?? false;
 
@@ -136,7 +168,7 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     if (!isNew) return;
 
     final uid = auth.currentUserId;
-    final phone = auth.currentUserPhone ?? _current.phoneE164;
+    final phone = auth.currentUserPhone ?? phoneE164 ?? _current.phoneE164;
     if (uid != null && phone.isNotEmpty) {
       try {
         await ref

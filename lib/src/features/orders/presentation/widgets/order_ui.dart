@@ -107,7 +107,8 @@ String shortOrderDate(DateTime? at) {
   final time = '$h:$m ${local.hour < 12 ? 'ص' : 'م'}';
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(local.year, local.month, local.day);
-  final diff = today.difference(day).inDays;
+  // تقريب لأن يوم تغيير التوقيت الصيفي ٢٣ أو ٢٥ ساعة.
+  final diff = (today.difference(day).inHours / 24).round();
   if (diff == 0) return 'اليوم $time';
   if (diff == 1) return 'أمس $time';
   return '${local.day}/${local.month}${local.year != now.year ? '/${local.year}' : ''}';

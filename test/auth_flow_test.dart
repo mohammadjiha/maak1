@@ -7,12 +7,46 @@ import 'package:maak/src/features/auth/application/auth_providers.dart';
 import 'package:maak/src/features/auth/application/phone_auth_controller.dart';
 import 'package:maak/src/features/auth/data/phone_index_repository.dart';
 import 'package:maak/src/features/auth/domain/auth_mode.dart';
+import 'package:maak/src/features/auth/domain/auth_failure.dart';
+import 'package:maak/src/features/auth/presentation/widgets/digit_input.dart';
 import 'package:maak/src/features/auth/presentation/widgets/phone_field.dart';
 import 'package:maak/src/features/onboarding/application/onboarding_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// شاشة الدخول تعرض نوع الحساب المختار (محفوظ في SharedPreferences)،
 /// فنمرّر نسخة وهمية منها كما في التطبيق.
+/// يحاكي أندرويد حين يتحقق من الرقم بنفسه: يسجّل الدخول ويستدعي
+/// [onAutoVerified] — قبل codeSent ([instant]) أو بعده.
+class _AutoVerifyAuthRepository extends DevAuthRepository {
+  _AutoVerifyAuthRepository({required this.instant});
+
+  final bool instant;
+  Future<void>? pendingAutoVerify;
+
+  @override
+  Future<OtpSession> sendOtp(
+    String phoneE164, {
+    int? resendToken,
+    AutoVerifiedCallback? onAutoVerified,
+  }) async {
+    final session = await super.sendOtp(phoneE164);
+    Future<void> autoVerify() async {
+      final isNew = await verifyOtp(
+        verificationId: session.verificationId,
+        code: DevAuthRepository.devOtpCode,
+      );
+      await onAutoVerified?.call(isNew);
+    }
+
+    if (instant) {
+      await autoVerify();
+      return const OtpSession(verificationId: '', autoVerified: true);
+    }
+    pendingAutoVerify = Future.microtask(autoVerify);
+    return session;
+  }
+}
+
 Widget _wrap(Widget child, SharedPreferences prefs) {
   return ProviderScope(
     overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
@@ -38,6 +72,27 @@ void main() {
     test('يقبل رقماً صحيحاً بصفر أو بدونه', () {
       expect(validatePhone(jordan, '791234567'), isNull);
       expect(validatePhone(jordan, '0791234567'), isNull);
+    });
+  });
+
+  group('أرقام الجوال', () {
+    final jordan = supportedCountries.first;
+
+    test('يقبل الأرقام العربية-الهندية', () {
+      expect(validatePhone(jordan, '٠٧٩١٢٣٤٥٦٧'), isNull);
+      expect(toE164(jordan, '٠٧٩١٢٣٤٥٦٧'), '+962791234567');
+      expect(normalizeDigits('۰۷۹'), '079');
+    });
+
+    test('يقبل الرقم مع مفتاح الدولة', () {
+      expect(toE164(jordan, '+962 79 123 4567'), '+962791234567');
+      expect(toE164(jordan, '00962791234567'), '+962791234567');
+      expect(validatePhone(jordan, '962791234567'), isNull);
+    });
+
+    test('يرفض الأرقام الأرضية وغير الجوال', () {
+      expect(validatePhone(jordan, '0612345678'), contains('077'));
+      expect(validatePhone(jordan, '0761234567'), isNotNull);
     });
   });
 
@@ -191,6 +246,81 @@ void main() {
       // الحساب الذي أنشأه Firebase تلقائياً يُحذف.
       expect(container.read(authRepositoryProvider).currentUserId, isNull);
     });
+  });
+
+  group('التحقق التلقائي على أندرويد', () {
+    Future<(ProviderContainer, _AutoVerifyAuthRepository)> makeContainer({
+      required bool instant,
+    }) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final repo = _AutoVerifyAuthRepository(instant: instant);
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          authRepositoryProvider.overrideWithValue(repo),
+        ],
+      );
+      return (container, repo);
+    }
+
+    test('بعد إرسال الرمز: يعلن الاكتمال ويفهرس الرقم الجديد', () async {
+      final (container, repo) = await makeContainer(instant: false);
+      addTearDown(container.dispose);
+      const phone = '+962797777777';
+
+      final sent = await container
+          .read(phoneAuthControllerProvider.notifier)
+          .sendOtp(phone, mode: AuthMode.auto);
+      expect(sent, isTrue);
+      await repo.pendingAutoVerify;
+
+      final state = container.read(phoneAuthControllerProvider);
+      expect(state.value?.verified, isTrue, reason: 'تُغلق شاشة الرمز');
+      expect(
+        await container.read(phoneIndexRepositoryProvider).isRegistered(phone),
+        isTrue,
+      );
+    });
+
+    test('تحقق فوري دون رسالة: لا تبقى الحالة «أُرسل الرمز»', () async {
+      final (container, _) = await makeContainer(instant: true);
+      addTearDown(container.dispose);
+
+      final sent = await container
+          .read(phoneAuthControllerProvider.notifier)
+          .sendOtp('+962798888888', mode: AuthMode.auto);
+
+      expect(sent, isTrue);
+      expect(container.read(phoneAuthControllerProvider).value?.verified, isTrue);
+    });
+
+    test('يرفض رقماً غير مسجّل في وضع الدخول ويحذف الحساب', () async {
+      final (container, repo) = await makeContainer(instant: true);
+      addTearDown(container.dispose);
+      const phone = '+962799999999';
+      // الفهرس قديم يقول مسجّل، فيمرّ الفحص المسبق.
+      await container
+          .read(phoneIndexRepositoryProvider)
+          .register(phoneE164: phone, uid: 'stale');
+
+      final sent = await container
+          .read(phoneAuthControllerProvider.notifier)
+          .sendOtp(phone, mode: AuthMode.signIn);
+
+      expect(sent, isFalse);
+      expect(
+        container.read(phoneAuthControllerProvider).error.toString(),
+        contains('لا يوجد حساب'),
+      );
+      expect(repo.currentUserId, isNull);
+    });
+  });
+
+  test('رمز «يتطلب دخولاً حديثاً» له رسالة عربية ويُعرف من الواجهة', () {
+    final failure = AuthFailure.fromCode('requires-recent-login');
+    expect(failure.requiresRecentLogin, isTrue);
+    expect(failure.message, contains('سجّل الخروج'));
   });
 
   testWidgets('شاشة الدخول تُظهر خطأ عند رقم غير مكتمل', (tester) async {

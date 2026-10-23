@@ -329,26 +329,49 @@ service cloud.firestore {
           || isAdmin()
         );
 
+      // تبدأ التذكرة برسالة صاحبها؛ لا يستطيع أن ينسب أول رسالة للدعم.
       allow create: if request.auth != null
-        && request.resource.data.customerId == request.auth.uid;
+        && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.get('lastSenderRole', 'customer') == 'customer';
 
+      // العميل وصاحب المحطة يحدّثان الملخّص (آخر رسالة، المقروء، الحالة)،
+      // دون نقل التذكرة لغيرهما أو انتحال رد «الدعم الفني». المشرف يعدّل كل شيء.
       allow update: if request.auth != null
         && (
-          resource.data.customerId == request.auth.uid
-          || resource.data.get('ownerId', '') == request.auth.uid
+          (
+            (resource.data.customerId == request.auth.uid
+              || resource.data.get('ownerId', '') == request.auth.uid)
+            && request.resource.data.customerId == resource.data.customerId
+            && request.resource.data.get('ownerId', '') == resource.data.get('ownerId', '')
+            && (request.resource.data.get('lastSenderRole', '') != 'support'
+              || resource.data.get('lastSenderRole', '') == 'support')
+          )
           || isAdmin()
         );
 
       allow delete: if isAdmin();
 
-      // ردود التذكرة: يقرأها ويكتبها طرفاها والمشرف.
+      // ردود التذكرة: يقرأها ويكتبها طرفاها والمشرف. دور الكاتب يطابق
+      // حقيقته: «support» للمشرف وحده، و«owner» لصاحب المحطة المعنيّة.
       match /messages/{messageId} {
         allow read: if request.auth != null && isTicketParty(ticketId);
         allow create: if request.auth != null
           && isTicketParty(ticketId)
-          && request.resource.data.senderId == request.auth.uid;
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.body is string
+          && request.resource.data.body.size() > 0
+          && request.resource.data.body.size() <= 4000
+          && isTicketRole(ticketId, request.resource.data.get('role', 'customer'));
         allow update, delete: if false;
       }
+    }
+
+    // هل يحق للكاتب هذا الدور في التذكرة؟
+    function isTicketRole(ticketId, role) {
+      let t = get(/databases/$(database)/documents/tickets/$(ticketId)).data;
+      return (role == 'support' && isAdmin())
+        || (role == 'owner' && t.get('ownerId', '') == request.auth.uid)
+        || (role == 'customer' && t.customerId == request.auth.uid);
     }
 
     // طرفا التذكرة: العميل صاحبها، أو صاحب المحطة المعنيّة، أو المشرف.

@@ -33,7 +33,11 @@ String _group(String digits) {
   return buffer.toString();
 }
 
-String _pct(double v) => '${v >= 0 ? '+' : ''}${v.toStringAsFixed(1)}%';
+String _pct(double v) {
+  final text = v.abs().toStringAsFixed(1);
+  if (text == '0.0') return '0%';
+  return '${v > 0 ? '+' : '-'}$text%';
+}
 
 /// «الرئيسية» لصاحب المحطة: ملخّص المبيعات والطلبات للفترة المختارة.
 class ReportsScreen extends ConsumerWidget {
@@ -71,8 +75,7 @@ class _ReportBody extends ConsumerWidget {
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(stationOrdersProvider),
       child: ListView(
-        padding:
-            EdgeInsets.fromLTRB(16, 4, 16, listBottomPadding(context, 28)),
+        padding: EdgeInsets.fromLTRB(16, 4, 16, listBottomPadding(context, 28)),
         children: [
           SegmentedTabs(
             labels: [for (final p in ReportPeriod.values) p.label],
@@ -105,30 +108,34 @@ class _ReportBody extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _KpiCard(
-                  icon: Icons.visibility_outlined,
-                  title: 'زيارات المتجر',
-                  value: report.visits == null ? '—' : _intFmt(report.visits!),
+          // الزيارات ومعدل التحويل يحتاجان مصدر أحداث لا يُسجَّل بعد في
+          // Firebase، فنخفي بطاقتيهما بدل عرض "—" دائماً.
+          if (report.visits != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _KpiCard(
+                    icon: Icons.visibility_outlined,
+                    title: 'زيارات المتجر',
+                    value: _intFmt(report.visits!),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _KpiCard(
-                  icon: Icons.trending_up_rounded,
-                  title: 'معدل التحويل',
-                  value: report.conversionRate == null
-                      ? '—'
-                      : '${(report.conversionRate! * 100).toStringAsFixed(1)}%',
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _KpiCard(
+                    icon: Icons.trending_up_rounded,
+                    title: 'معدل التحويل',
+                    value: report.conversionRate == null
+                        ? '—'
+                        : '${(report.conversionRate! * 100).toStringAsFixed(1)}%',
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
-          _RatingCard(rating: report.rating),
+          _RatingCard(rating: report.rating, count: report.ratingCount),
           const SectionHeader(title: 'نمو المبيعات'),
           _SalesTrendCard(points: report.salesTrend),
           const SectionHeader(title: 'حالات الطلبات'),
@@ -154,12 +161,17 @@ class _ChangeBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final up = pct >= 0;
+    final flat = _pct(pct) == '0%';
+    final up = pct > 0;
     final fg = onDark
         ? Colors.white
+        : flat
+        ? AppColors.textSecondary
         : (up ? AppColors.successInk : AppColors.dangerInk);
     final bg = onDark
         ? Colors.white.withValues(alpha: 0.16)
+        : flat
+        ? AppColors.water50
         : (up ? AppColors.successSoft : AppColors.dangerSoft);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -170,13 +182,25 @@ class _ChangeBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(up ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-              color: fg, size: 13),
+          Icon(
+            flat
+                ? Icons.remove_rounded
+                : (up
+                      ? Icons.arrow_upward_rounded
+                      : Icons.arrow_downward_rounded),
+            color: fg,
+            size: 13,
+          ),
           const SizedBox(width: 2),
-          Text(_pct(pct),
-              textDirection: TextDirection.ltr,
-              style: TextStyle(
-                  color: fg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+          Text(
+            _pct(pct),
+            textDirection: TextDirection.ltr,
+            style: TextStyle(
+              color: fg,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ],
       ),
     );
@@ -206,38 +230,61 @@ class _SalesCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.payments_outlined,
-                  color: Colors.white70, size: 18),
-              const SizedBox(width: 6),
-              Text(
-                'إجمالي المبيعات · ${report.period.label}',
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
+              const Icon(
+                Icons.payments_outlined,
+                color: Colors.white70,
+                size: 18,
               ),
-              const Spacer(),
-              _ChangeBadge(pct: report.salesChangePct, onDark: true),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'إجمالي المبيعات · ${report.period.label}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ),
+              if (report.salesChangePct != null) ...[
+                const SizedBox(width: 8),
+                _ChangeBadge(pct: report.salesChangePct!, onDark: true),
+              ],
             ],
           ),
           const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(_money(report.totalSales),
-                      style: const TextStyle(
+              // المبالغ الكبيرة تُصغَّر بدل أن تتجاوز عرض البطاقة.
+              Flexible(
+                flex: 3,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        _money(report.totalSales),
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 30,
                           height: 1.1,
-                          fontWeight: FontWeight.w700)),
-                  const SizedBox(width: 6),
-                  const Text(_currency,
-                      style: TextStyle(color: Colors.white70, fontSize: 14)),
-                ],
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Text(
+                        _currency,
+                        style: TextStyle(color: Colors.white70, fontSize: 14),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(width: 16),
               Expanded(
+                flex: 2,
                 child: SizedBox(
                   height: 44,
                   child: _MiniBars(
@@ -284,23 +331,37 @@ class _KpiCard extends StatelessWidget {
                 child: Icon(icon, size: 18, color: AppColors.primary),
               ),
               const Spacer(),
-              if (changePct != null) _ChangeBadge(pct: changePct!),
+              if (changePct != null)
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: _ChangeBadge(pct: changePct!),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 10),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerStart,
-            child: Text(value,
-                style: const TextStyle(
-                    color: AppColors.navy,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700)),
+            child: Text(
+              value,
+              style: const TextStyle(
+                color: AppColors.navy,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
           const SizedBox(height: 2),
-          Text(title,
-              style: const TextStyle(
-                  color: AppColors.textSecondary, fontSize: 12.5)),
+          Text(
+            title,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 12.5,
+            ),
+          ),
         ],
       ),
     );
@@ -308,8 +369,9 @@ class _KpiCard extends StatelessWidget {
 }
 
 class _RatingCard extends StatelessWidget {
-  const _RatingCard({required this.rating});
+  const _RatingCard({required this.rating, required this.count});
   final double rating;
+  final int count;
 
   @override
   Widget build(BuildContext context) {
@@ -324,29 +386,71 @@ class _RatingCard extends StatelessWidget {
               color: AppColors.warningSoft,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.star_rounded,
-                size: 19, color: AppColors.star),
+            child: const Icon(
+              Icons.star_rounded,
+              size: 19,
+              color: AppColors.star,
+            ),
           ),
           const SizedBox(width: 10),
-          const Text('متوسط التقييم',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-          const Spacer(),
-          for (var i = 1; i <= 5; i++)
-            Icon(
-              rating >= i
-                  ? Icons.star_rounded
-                  : (rating >= i - 0.5
-                      ? Icons.star_half_rounded
-                      : Icons.star_outline_rounded),
-              color: AppColors.star,
-              size: 18,
+          const Expanded(
+            child: Text(
+              'متوسط التقييم',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
+          ),
           const SizedBox(width: 8),
-          Text(rating.toStringAsFixed(1),
-              style: const TextStyle(
-                  color: AppColors.navy,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700)),
+          Flexible(
+            flex: 2,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerEnd,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (count == 0)
+                    const Text(
+                      'لا توجد تقييمات بعد',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12.5,
+                      ),
+                    )
+                  else ...[
+                    for (var i = 1; i <= 5; i++)
+                      Icon(
+                        rating >= i
+                            ? Icons.star_rounded
+                            : (rating >= i - 0.5
+                                  ? Icons.star_half_rounded
+                                  : Icons.star_outline_rounded),
+                        color: AppColors.star,
+                        size: 18,
+                      ),
+                    const SizedBox(width: 8),
+                    Text(
+                      rating.toStringAsFixed(1),
+                      style: const TextStyle(
+                        color: AppColors.navy,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '($count)',
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -361,6 +465,7 @@ class _SalesTrendCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasSales = points.any((p) => p.value > 0);
     return AppCard(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
       child: Column(
@@ -368,13 +473,23 @@ class _SalesTrendCard extends StatelessWidget {
         children: [
           SizedBox(
             height: 140,
-            child: CustomPaint(
-              painter: _AreaLinePainter(
-                values: [for (final p in points) p.value],
-                color: AppColors.primary,
-              ),
-              child: const SizedBox.expand(),
-            ),
+            child: hasSales
+                ? CustomPaint(
+                    painter: _AreaLinePainter(
+                      values: [for (final p in points) p.value],
+                      color: AppColors.primary,
+                    ),
+                    child: const SizedBox.expand(),
+                  )
+                : const Center(
+                    child: Text(
+                      'لا توجد مبيعات في هذه الفترة بعد',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
           ),
           const SizedBox(height: 8),
           // المحور الزمني يُقرأ من اليسار لليمين مثل المنحنى.
@@ -384,10 +499,17 @@ class _SalesTrendCard extends StatelessWidget {
               children: [
                 for (final p in points)
                   Expanded(
-                    child: Text(p.label,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            color: AppColors.textSecondary, fontSize: 10)),
+                    child: Text(
+                      p.label,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.visible,
+                      softWrap: false,
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 10,
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -426,15 +548,22 @@ class _StatusCard extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('${status.total}',
-                        style: const TextStyle(
-                            color: AppColors.navy,
-                            fontSize: 22,
-                            height: 1.1,
-                            fontWeight: FontWeight.w700)),
-                    const Text('طلب',
-                        style: TextStyle(
-                            color: AppColors.textSecondary, fontSize: 11)),
+                    Text(
+                      '${status.total}',
+                      style: const TextStyle(
+                        color: AppColors.navy,
+                        fontSize: 22,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Text(
+                      'طلب',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -445,15 +574,22 @@ class _StatusCard extends StatelessWidget {
             child: Column(
               children: [
                 _LegendRow(
-                    color: _green, label: 'مكتملة', pct: status.completedPct),
+                  color: _green,
+                  label: 'مكتملة',
+                  pct: status.completedPct,
+                ),
                 const SizedBox(height: 12),
                 _LegendRow(
-                    color: AppColors.primary,
-                    label: 'قيد التنفيذ',
-                    pct: status.inProgressPct),
+                  color: AppColors.primary,
+                  label: 'قيد التنفيذ',
+                  pct: status.inProgressPct,
+                ),
                 const SizedBox(height: 12),
                 _LegendRow(
-                    color: _red, label: 'ملغاة', pct: status.cancelledPct),
+                  color: _red,
+                  label: 'ملغاة',
+                  pct: status.cancelledPct,
+                ),
               ],
             ),
           ),
@@ -464,8 +600,11 @@ class _StatusCard extends StatelessWidget {
 }
 
 class _LegendRow extends StatelessWidget {
-  const _LegendRow(
-      {required this.color, required this.label, required this.pct});
+  const _LegendRow({
+    required this.color,
+    required this.label,
+    required this.pct,
+  });
   final Color color;
   final String label;
   final double pct;
@@ -480,15 +619,25 @@ class _LegendRow extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 8),
-        Text(label,
-            style:
-                const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-        const Spacer(),
-        Text('${(pct * 100).round()}%',
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-                color: AppColors.navy,
-                fontSize: 13,
-                fontWeight: FontWeight.w700)),
+              color: AppColors.textSecondary,
+              fontSize: 13,
+            ),
+          ),
+        ),
+        Text(
+          '${(pct * 100).round()}%',
+          style: const TextStyle(
+            color: AppColors.navy,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ],
     );
   }
@@ -513,19 +662,20 @@ class _TopProductsCard extends StatelessWidget {
           if (products.isEmpty)
             const Padding(
               padding: EdgeInsets.only(bottom: 12),
-              child: Text('لا توجد مبيعات في هذه الفترة بعد',
-                  textAlign: TextAlign.center,
-                  style:
-                      TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+              child: Text(
+                'لا توجد مبيعات في هذه الفترة بعد',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              ),
             )
           else
             for (var i = 0; i < products.length; i++) ...[
               _ProductBar(
-                  rank: i + 1,
-                  name: products[i].label,
-                  value: products[i].value,
-                  fraction:
-                      maxValue == 0 ? 0 : products[i].value / maxValue),
+                rank: i + 1,
+                name: products[i].label,
+                value: products[i].value,
+                fraction: maxValue == 0 ? 0 : products[i].value / maxValue,
+              ),
               const SizedBox(height: 14),
             ],
         ],
@@ -561,26 +711,35 @@ class _ProductBar extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
-              child: Text('$rank',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: rank == 1 ? Colors.white : AppColors.primaryDark,
-                  )),
+              child: Text(
+                '$rank',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: rank == 1 ? Colors.white : AppColors.primaryDark,
+                ),
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600)),
-            ),
-            Text('${_intFmt(value)} وحدة',
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                    color: AppColors.textSecondary, fontSize: 12)),
+                  color: AppColors.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Text(
+              '${_intFmt(value)} وحدة',
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 6),
@@ -589,8 +748,7 @@ class _ProductBar extends StatelessWidget {
           child: LinearProgressIndicator(
             value: fraction.clamp(0, 1),
             backgroundColor: AppColors.water50,
-            valueColor:
-                const AlwaysStoppedAnimation<Color>(AppColors.primary),
+            valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
             minHeight: 8,
           ),
         ),
@@ -607,8 +765,9 @@ class _PeakHoursCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxValue =
-        bars.isEmpty ? 1.0 : bars.map((b) => b.value).reduce(math.max);
+    final maxValue = bars.isEmpty
+        ? 1.0
+        : bars.map((b) => b.value).reduce(math.max);
     return AppCard(
       padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
       child: SizedBox(
@@ -624,24 +783,28 @@ class _PeakHoursCard extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      Text(_intFmt(b.value),
-                          style: const TextStyle(
-                              color: AppColors.textSecondary, fontSize: 10)),
+                      Text(
+                        _intFmt(b.value),
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 10,
+                        ),
+                      ),
                       const SizedBox(height: 4),
                       Container(
                         margin: const EdgeInsets.symmetric(horizontal: 4),
-                        height: 80.0 *
-                            (maxValue == 0 ? 0.0 : (b.value / maxValue))
-                                .clamp(0.05, 1.0),
+                        height:
+                            80.0 *
+                            (maxValue == 0 ? 0.0 : (b.value / maxValue)).clamp(
+                              0.05,
+                              1.0,
+                            ),
                         decoration: BoxDecoration(
                           gradient: b.value == maxValue && maxValue > 0
                               ? const LinearGradient(
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
-                                  colors: [
-                                    AppColors.primary,
-                                    AppColors.navy
-                                  ],
+                                  colors: [AppColors.primary, AppColors.navy],
                                 )
                               : null,
                           color: b.value == maxValue && maxValue > 0
@@ -651,9 +814,13 @@ class _PeakHoursCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(b.label,
-                          style: const TextStyle(
-                              color: AppColors.textSecondary, fontSize: 10)),
+                      Text(
+                        b.label,
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 10,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -685,7 +852,8 @@ class _MiniBars extends StatelessWidget {
           Expanded(
             child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 2),
-              height: 44.0 *
+              height:
+                  44.0 *
                   (maxValue == 0 ? 0.0 : (v / maxValue)).clamp(0.08, 1.0),
               decoration: BoxDecoration(
                 color: Colors.white.withValues(alpha: 0.55),
@@ -707,15 +875,16 @@ class _AreaLinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (values.length < 2) return;
+    // المحور الصادي يبدأ من الصفر كي لا يُضخَّم فرق بسيط بين الشرائح.
     final maxValue = values.reduce(math.max);
-    final minValue = values.reduce(math.min);
-    final range = (maxValue - minValue).abs() < 1e-9 ? 1.0 : maxValue - minValue;
+    final range = maxValue <= 0 ? 1.0 : maxValue;
 
     // ملاحظة: في RTL يظل المحور السيني من اليسار لليمين زمنياً.
-    final dx = size.width / (values.length - 1);
+    // كل نقطة في منتصف خانتها كي تقع فوق عنوانها في المحور تماماً.
+    final dx = size.width / values.length;
     Offset pointAt(int i) {
-      final x = dx * i;
-      final norm = (values[i] - minValue) / range;
+      final x = dx * (i + 0.5);
+      final norm = values[i].clamp(0, range) / range;
       final y = size.height - norm * (size.height - 8) - 4;
       return Offset(x, y);
     }
@@ -729,8 +898,8 @@ class _AreaLinePainter extends CustomPainter {
     }
 
     final fill = Path.from(path)
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
+      ..lineTo(pointAt(values.length - 1).dx, size.height)
+      ..lineTo(pointAt(0).dx, size.height)
       ..close();
 
     canvas.drawPath(
