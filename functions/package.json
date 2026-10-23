@@ -2,7 +2,7 @@
   "name": "maak-functions",
   "description": "دوال غيث السحابية لإرسال إشعارات FCM عند الطلبات",
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "index.js",
   "dependencies": {
