@@ -49,10 +49,11 @@ class AddressActionController extends AsyncNotifier<void> {
 
   Future<bool> _run(Future<void> Function(String uid) action) async {
     final uid = ref.read(authRepositoryProvider).currentUserId;
-    if (uid == null) return false;
-
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => action(uid));
+    state = await AsyncValue.guard(() async {
+      if (uid == null) throw Exception('انتهت الجلسة، سجّل الدخول من جديد.');
+      await action(uid);
+    });
     return !state.hasError;
   }
 

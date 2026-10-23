@@ -50,10 +50,11 @@ class AdminPlansScreen extends ConsumerWidget {
     final stations = ref.watch(adminStationsProvider).value ?? const <Station>[];
     final repo = ref.read(adminRepositoryProvider)!;
 
+    // الاسم الحالي للمحطة أولاً (لو غيّرته بعد الاشتراك)، ثم المحفوظ فيه.
     String stationName(AdminDoc s) {
-      if (s.str('stationName').isNotEmpty) return s.str('stationName');
       final st = stations.where((x) => x.id == s.str('stationId')).firstOrNull;
-      return st?.name ?? 'محطة';
+      if (st != null && st.name.isNotEmpty) return st.name;
+      return s.str('stationName').isEmpty ? 'محطة' : s.str('stationName');
     }
 
     int count(String st) => subs.where((s) => subStatus(s) == st).length;

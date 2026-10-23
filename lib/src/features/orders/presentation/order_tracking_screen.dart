@@ -17,6 +17,7 @@ import '../../../core/ui/app_snack.dart';
 import '../../../core/ui/ds.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
+import '../../stations/application/station_providers.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 import 'chat_screen.dart';
@@ -612,8 +613,15 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     final hasDriver = (live.driverName ?? '').isNotEmpty;
     final initial = hasDriver ? live.driverName!.characters.first : '';
 
+    // رقم المحطة الحالي يغلب الرقم المحفوظ في الطلب وقت إنشائه، فلو غيّرت
+    // المحطة رقمها أثناء الطلب يتصل العميل بالرقم الصحيح.
+    final stationPhone =
+        ref.watch(stationProvider(live.stationId)).value?.phone.trim() ?? '';
+    final driverPhone =
+        stationPhone.isNotEmpty ? stationPhone : live.driverPhone;
+
     Future<void> call() async {
-      final phone = live.driverPhone;
+      final phone = driverPhone;
       // لا نترك الزر صامتاً: بدون رقم نوجّه للدردشة.
       if (phone == null || phone.isEmpty) {
         showAppSnack(context, 'رقم المندوب غير متوفر، تواصل معه عبر الدردشة.');
@@ -636,7 +644,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
               // المحطة العامة).
               title: 'مندوب التوصيل',
               role: ChatRole.customer,
-              phone: live.driverPhone,
+              phone: driverPhone,
               trackingOrder: live,
             ),
           ),

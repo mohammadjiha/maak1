@@ -93,6 +93,10 @@ class MessagesScreen extends ConsumerWidget {
     final opened = ref.watch(hiddenItemsProvider('opened_station_chats'));
     final allStations = ref.watch(stationsProvider).value ?? const [];
 
+    final phones = <String, String>{
+      for (final s in allStations) s.id: s.phone,
+    };
+
     final threads = <_Thread>[];
 
     // ١) محادثات مندوب التوصيل للطلبات الجارية.
@@ -112,18 +116,20 @@ class MessagesScreen extends ConsumerWidget {
         icon: Icons.delivery_dining,
         last: last,
         order: o,
-        phone: o.driverPhone,
+        // رقم المحطة الحالي إن غيّرته بعد الطلب، وإلا المحفوظ في الطلب.
+        phone: (phones[o.stationId] ?? '').trim().isNotEmpty
+            ? phones[o.stationId]
+            : o.driverPhone,
       ));
     }
 
     // ٢) محادثات المحطات: من طلب منها أو فتح محادثتها — التي فيها رسائل فقط.
+    // الاسم الحالي للمحطة يغلب الاسم المحفوظ في الطلب (لو غيّرت اسمها)؛
+    // اسم الطلب احتياط فقط لمحطة حُذفت.
     final names = <String, String>{
-      for (final s in allStations) s.id: s.name,
       for (final o in orders)
         if (o.stationId.isNotEmpty) o.stationId: o.stationName,
-    };
-    final phones = <String, String>{
-      for (final s in allStations) s.id: s.phone,
+      for (final s in allStations) s.id: s.name,
     };
     final stationIds = <String>{
       for (final o in orders)

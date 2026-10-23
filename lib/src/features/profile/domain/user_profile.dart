@@ -19,6 +19,7 @@ class UserProfile {
     this.photoUrl = '',
     this.blocked = false,
     this.disabled = false,
+    this.createdAt,
   });
 
   final String uid;
@@ -48,6 +49,10 @@ class UserProfile {
   final bool blocked;
   final bool disabled;
 
+  /// تاريخ إنشاء الحساب: يُكتب مرة واحدة عند إكمال التسجيل (لوحة المشرف
+  /// تعرض منه «تاريخ الانضمام» وتبني منه منحنى التسجيلات).
+  final DateTime? createdAt;
+
   bool get isSuspended => blocked || disabled;
 
   Map<String, dynamic> toMap() => {
@@ -61,7 +66,11 @@ class UserProfile {
         if (latitude != null && longitude != null)
           'location': {'lat': latitude, 'lng': longitude},
         if (stationId != null) 'stationId': stationId,
-        'photoUrl': photoUrl,
+        // الصورة يكتبها مسار رفع الصورة وحده؛ حفظ البيانات بدونها (قيمة
+        // فارغة) كان يمحو صورة المستخدم.
+        if (photoUrl.isNotEmpty) 'photoUrl': photoUrl,
+        if (createdAt != null)
+          'createdAt': createdAt!.toUtc().toIso8601String(),
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
       };
 
@@ -84,6 +93,7 @@ class UserProfile {
       photoUrl: map['photoUrl'] as String? ?? '',
       blocked: map['blocked'] as bool? ?? false,
       disabled: map['disabled'] as bool? ?? false,
+      createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
     );
   }
 }

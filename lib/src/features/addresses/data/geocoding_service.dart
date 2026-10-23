@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../core/map/map_config.dart';
+import '../../profile/domain/jordan_place_match.dart';
 import '../../profile/domain/jordan_places.dart';
 
 /// نتيجة عكس الترميز الجغرافي: تفاصيل العنوان المستنبطة من الإحداثيات.
@@ -115,6 +116,10 @@ class GeocodingService {
   /// يطابق نص الولاية القادم من OSM بإحدى محافظات الأردن.
   String? _matchGovernorate(String stateRaw) {
     if (stateRaw.isEmpty) return null;
+    // الأسماء الشائعة («عمّان»، «محافظة إربد»...) تُطابق بنفس قاموس التطبيق،
+    // وإلا بقيت محافظة التسجيل مع دبوس في محافظة أخرى.
+    final resolved = resolveJordanPlace(stateRaw, null, null).city;
+    if (resolved != null) return resolved;
     for (final gov in jordanGovernorates) {
       if (stateRaw.contains(gov) || gov.contains(stateRaw)) return gov;
     }

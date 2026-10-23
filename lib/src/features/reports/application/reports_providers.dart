@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../account_type/domain/account_type.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../onboarding/application/onboarding_providers.dart';
 import '../../orders/application/order_providers.dart';
@@ -29,9 +30,14 @@ final reportsLocalCacheProvider = Provider<ReportsLocalCache>((ref) {
 
 /// معرّف محطة صاحب الحساب الحالي، مع تراجع لمحطة العرض في وضع التطوير.
 final ownerStationIdProvider = Provider<String?>((ref) {
-  final fromProfile = ref.watch(currentProfileProvider).value?.stationId;
+  final profile = ref.watch(currentProfileProvider).value;
+  final fromProfile = profile?.stationId;
   if (fromProfile != null && fromProfile.isNotEmpty) return fromProfile;
   if (!ref.watch(firebaseReadyProvider)) return 'naqaa';
+  // معرّف المحطة = uid صاحبها (تفرضه القواعد). إن ضاع الربط من الملف (حُذف
+  // ملفه ثم أكمله من جديد، أو فشلت كتابة الربط بعد إنشاء المحطة) نجد محطته
+  // القائمة بدل أن يُطلب منه إنشاؤها ثانيةً فيُكتب فوقها.
+  if (profile?.accountType == AccountType.stationOwner) return profile!.uid;
   return null;
 });
 

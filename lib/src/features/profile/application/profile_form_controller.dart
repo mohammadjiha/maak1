@@ -48,6 +48,7 @@ class ProfileFormController extends AsyncNotifier<void> {
               region: region,
               latitude: latitude,
               longitude: longitude,
+              createdAt: DateTime.now(),
             ),
           );
 

@@ -49,13 +49,10 @@ class CustomerHomeScreen extends ConsumerWidget {
                     // الصورة تفتح تبويب «حسابي».
                     onTapAvatar: () =>
                         ref.read(customerTabIndexProvider.notifier).select(4),
-                    // العنوان المحفوظ يسبق عنوان التسجيل: هو وجهة التوصيل.
-                    address: ref.watch(selectedAddressProvider)?.label ??
-                        (profile == null
-                            ? ''
-                            : [profile.region, profile.city]
-                                .where((part) => part.isNotEmpty)
-                                .join(' — ')),
+                    // وجهة التوصيل هي العنوان المحفوظ وحده (الطلب لا يُرسل
+                    // بدونه)؛ بلا عنوان نعرض «اختر عنوان التوصيل» بدل منطقة
+                    // التسجيل التي توهم بأن العنوان محدّد.
+                    address: ref.watch(selectedAddressProvider)?.label ?? '',
                     isLive: ref.watch(usingLiveLocationProvider),
                     onTapAddress: () => Navigator.of(context).push(
                       MaterialPageRoute(

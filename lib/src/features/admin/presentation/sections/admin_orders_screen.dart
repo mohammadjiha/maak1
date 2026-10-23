@@ -29,7 +29,8 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
   String _q = '';
   _OrderFilter _filter = _OrderFilter.all;
 
-  bool _match(Order o) {
+  bool _match(Order o, Map<String, String> customers,
+      Map<String, String> stations) {
     final ok = switch (_filter) {
       _OrderFilter.all => true,
       _OrderFilter.open => o.status.isOpen,
@@ -43,6 +44,10 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
     return o.displayNumber.contains(q.toUpperCase()) ||
         o.customerName.contains(q) ||
         o.stationName.contains(q) ||
+        // الاسم المحفوظ في الطلب قديم لو غيّر العميل/المحطة الاسم لاحقاً،
+        // فنبحث بالاسم الحالي أيضاً.
+        (customers[o.customerId] ?? '').contains(q) ||
+        (stations[o.stationId] ?? '').contains(q) ||
         o.addressPhone.contains(q);
   }
 
@@ -50,7 +55,16 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen> {
   Widget build(BuildContext context) {
     final async = ref.watch(adminRecentOrdersProvider);
     final all = async.value ?? const <Order>[];
-    final list = all.where(_match).toList();
+    final customers = <String, String>{
+      for (final u in ref.watch(adminUsersByIdProvider).entries)
+        u.key: u.value.str('fullName'),
+    };
+    final stations = <String, String>{
+      for (final st in ref.watch(adminStationsProvider).value ?? const [])
+        st.id: st.name,
+    };
+    final list =
+        all.where((o) => _match(o, customers, stations)).toList();
     final repo = ref.read(adminRepositoryProvider)!;
 
     return AdminPage(

@@ -36,14 +36,38 @@ class FirestoreAddressRepository implements AddressRepository {
 
   @override
   Future<String> add(String uid, Address address) async {
-    final doc = await _collection(uid).add(address.toMap());
+    final doc = _collection(uid).doc();
+    await _write(doc, address.toMap());
     if (address.isDefault) await setDefault(uid, doc.id);
     return doc.id;
   }
 
   @override
   Future<void> update(String uid, Address address) async {
-    await _collection(uid).doc(address.id).set(address.toMap());
+    await _write(_collection(uid).doc(address.id), address.toMap());
+  }
+
+  /// يكتب العنوان ثم يتأكّد من وصوله للخادم. مع الكاش المحلي قد تكتمل الكتابة
+  /// على الجهاز فيظهر «تم الحفظ» ثم يرفضها الخادم أو لا تصله، فيختفي العنوان
+  /// عند فتح الصفحة لاحقاً بلا أي رسالة.
+  Future<void> _write(
+    DocumentReference<Map<String, dynamic>> doc,
+    Map<String, dynamic> data,
+  ) async {
+    try {
+      await doc.set(data).timeout(const Duration(seconds: 15));
+      await _firestore
+          .waitForPendingWrites()
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw Exception(
+        'تعذّر حفظ العنوان على الخادم. تحقّق من اتصالك وأعد المحاولة.',
+      );
+    }
+    final saved = await doc.get(const GetOptions(source: Source.server));
+    if (!saved.exists) {
+      throw Exception('لم يُحفظ العنوان على الخادم، أعد المحاولة.');
+    }
   }
 
   @override

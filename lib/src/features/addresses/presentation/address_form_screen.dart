@@ -7,9 +7,11 @@ import '../../../core/map/app_map_layers.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../auth/presentation/widgets/auth_text_field.dart';
 import '../../profile/application/profile_providers.dart';
+import '../../profile/domain/jordan_place_match.dart';
 import '../../profile/domain/jordan_places.dart';
 import '../application/address_providers.dart';
 import '../data/geocoding_service.dart';
@@ -124,13 +126,29 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
   @override
   void initState() {
     super.initState();
-    // أول عنوان يُنشأ افتراضياً من بيانات التسجيل، توفيراً للكتابة.
-    if (!_isEditing) {
-      final profile = ref.read(currentProfileProvider).value;
-      _city ??= profile?.city;
-      _district ??= profile?.district;
-      _region ??= profile?.region;
+    // العنوان الجديد يبدأ من مكان التسجيل، توفيراً للكتابة. ونطابق المكان مع
+    // القوائم الرسمية كما في «تعديل البيانات»: الاسم المخزّن قد يختلف كتابةً
+    // (مثل «لواء الرمثا») فيظهر اللواء والمنطقة فارغين.
+    final profile =
+        _isEditing ? null : ref.read(currentProfileProvider).value;
+    final place = resolveJordanPlace(
+      _city ?? profile?.city,
+      _district ?? profile?.district,
+      _region ?? profile?.region,
+    );
+    _city = place.city;
+    _district = place.district;
+    _region = place.region;
+  }
+
+  /// مركز الخريطة الأولي: موقع العنوان، وإلا مركز محافظته، وإلا عمّان.
+  LatLng get _initialCenter {
+    if (_latitude != null && _longitude != null) {
+      return LatLng(_latitude!, _longitude!);
     }
+    final center = _city == null ? null : jordanGovernorateCenters[_city];
+    if (center != null) return LatLng(center.lat, center.lng);
+    return const LatLng(31.9539, 35.9106);
   }
 
   @override
@@ -195,10 +213,14 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
 
   Future<void> _submit() async {
     if (!_validate()) {
-      if (_errors['location'] != null) {
-        showAppSnack(context, 'حدّد موقع البيت على الخريطة أعلى الصفحة',
-            type: SnackType.error);
-      }
+      // الخطأ قد يكون تحت حقل خارج الشاشة، فلا يظن العميل أن العنوان حُفظ.
+      final firstError = _errors.values.whereType<String>().first;
+      showAppSnack(
+          context,
+          _errors['location'] != null
+              ? 'حدّد موقع البيت على الخريطة أعلى الصفحة'
+              : 'لم يُحفظ العنوان: $firstError',
+          type: SnackType.error);
       return;
     }
     FocusScope.of(context).unfocus();
@@ -223,7 +245,15 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
     );
 
     final ok = await ref.read(addressActionProvider.notifier).save(address);
-    if (!mounted || !ok) return;
+    if (!mounted) return;
+    if (!ok) {
+      // الخطأ يظهر أيضاً أسفل النموذج، لكن الزر قد يكون بعيداً عن النظر.
+      showAppSnack(context,
+          'لم يُحفظ العنوان: ${friendlyError(ref.read(addressActionProvider).error)}',
+          type: SnackType.error);
+      return;
+    }
+    showAppSnack(context, 'تم حفظ العنوان', type: SnackType.success);
     Navigator.of(context).pop();
   }
 
@@ -263,9 +293,8 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
               child: FlutterMap(
                 mapController: _mapController,
                 options: MapOptions(
-                  initialCenter: LatLng(
-                      _latitude ?? 31.9539, _longitude ?? 35.9106),
-                  initialZoom: 14,
+                  initialCenter: _initialCenter,
+                  initialZoom: _latitude == null ? 12 : 14,
                   onTap: (_, point) => _onMapTap(point),
                 ),
                 children: [
@@ -420,7 +449,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
           if (state.hasError) ...[
             SizedBox(height: context.scale(12)),
             Text(
-              '${state.error}',
+              friendlyError(state.error),
               style: TextStyle(color: AppColors.danger, fontSize: 13),
             ),
           ],
