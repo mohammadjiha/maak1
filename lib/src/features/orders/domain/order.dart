@@ -258,6 +258,14 @@ class Order {
   final PaymentMethod paymentMethod;
   final DateTime? createdAt;
 
+  /// وقت انتهاء الطلب (تسليمه أو إلغاؤه) من سجل الحالة، وإلا وقت إنشائه.
+  DateTime? get finishedAt {
+    for (final e in statusHistory.reversed) {
+      if (e.status == status && e.at != null) return e.at;
+    }
+    return createdAt;
+  }
+
   final String? driverName;
   final String? driverPhone;
   final String? driverCarType;
