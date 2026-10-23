@@ -31,12 +31,17 @@ class CustomerShell extends ConsumerStatefulWidget {
 }
 
 class _CustomerShellState extends ConsumerState<CustomerShell> {
+  // في الشريط تظهر أيقونة التبويب وحدها (الاسم للمختار فقط)، فكل أيقونة
+  // تدلّ مباشرة على محتوى شاشتها.
   static const _tabs = [
-    (icon: Icons.home_outlined, active: Icons.home_rounded, label: 'الرئيسية'),
-    (icon: Icons.receipt_long_outlined, active: Icons.receipt_long_rounded, label: 'طلباتي'),
+    // الرئيسية: المحطات القريبة على الخريطة وفي القائمة.
+    (icon: Icons.storefront_outlined, active: Icons.storefront_rounded, label: 'الرئيسية'),
+    // طلباتي: توصيلات جارية وسابقة.
+    (icon: Icons.local_shipping_outlined, active: Icons.local_shipping_rounded, label: 'طلباتي'),
     (icon: Icons.favorite_border_rounded, active: Icons.favorite_rounded, label: 'المفضلة'),
-    (icon: Icons.chat_bubble_outline_rounded, active: Icons.chat_bubble_rounded, label: 'الرسائل'),
-    (icon: Icons.person_outline_rounded, active: Icons.person_rounded, label: 'حسابي'),
+    // الرسائل: عدة محادثات (محطات ومندوبون ودعم).
+    (icon: Icons.forum_outlined, active: Icons.forum_rounded, label: 'الرسائل'),
+    (icon: Icons.account_circle_outlined, active: Icons.account_circle_rounded, label: 'حسابي'),
   ];
 
   @override

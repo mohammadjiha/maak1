@@ -9,7 +9,7 @@ import 'admin_sections.dart';
 enum AdminSection {
   dashboard('لوحة القيادة', Icons.space_dashboard_rounded),
   orders('الطلبات', Icons.receipt_long_rounded),
-  stations('المحطات', Icons.water_drop_rounded),
+  stations('المحطات', Icons.storefront_rounded),
   users('المستخدمون', Icons.groups_rounded),
   kyc('طلبات التوثيق', Icons.verified_user_rounded),
   payments('المدفوعات والمحافظ', Icons.account_balance_wallet_rounded),
