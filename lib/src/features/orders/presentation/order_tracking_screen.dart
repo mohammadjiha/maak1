@@ -666,7 +666,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
               gradient: AppGradients.avatar,
               image: (live.driverImageUrl ?? '').isNotEmpty
                   ? DecorationImage(
-                      image: NetworkImage(live.driverImageUrl!),
+                      image: ResizeImage(NetworkImage(live.driverImageUrl!),
+                          width: 160),
                       fit: BoxFit.cover,
                     )
                   : null,

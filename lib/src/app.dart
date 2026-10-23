@@ -70,7 +70,10 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 2200), () {
+    // حدّ أدنى قصير يكفي لظهور الشعار بنعومة (700ms)؛ ما بعده انتظار حقيقي
+    // للحساب والملف (تُحمَّل بالتوازي من الآن عبر ref.listen في build) لا
+    // مهلة ثابتة تؤخّر كل فتح للتطبيق.
+    Future.delayed(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _splashDone = true);
     });
     // ضغط إشعار يفتح شاشته: الطلب، أو محادثته، أو محادثة المحطة، أو الدعم.

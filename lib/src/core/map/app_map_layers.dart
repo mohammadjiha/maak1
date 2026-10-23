@@ -11,7 +11,7 @@ class AppTileLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TileLayer(
+    final tiles = TileLayer(
       urlTemplate: MapConfig.tileUrl,
       // دقة عالية فقط لمزوّد يقدّم بلاطات @2x عبر {r}؛ محاكاتها تضاعف الطلبات
       // أربع مرات وتخالف سياسة خوادم OSM.
@@ -19,12 +19,13 @@ class AppTileLayer extends StatelessWidget {
           RetinaMode.isHighDensity(context),
       maxNativeZoom: 19,
       userAgentPackageName: MapConfig.packageName,
-      tileBuilder: MapConfig.themeTint ? _tintTile : null,
     );
+    // مرشّح لون واحد على الطبقة كلها بدل مرشّح لكل بلاطة (عشرات الطبقات
+    // المركّبة أثناء السحب والتكبير): رسم أخفّ وتمرير أنعم.
+    return MapConfig.themeTint
+        ? ColorFiltered(colorFilter: _themeFilter, child: tiles)
+        : tiles;
   }
-
-  static Widget _tintTile(BuildContext context, Widget tile, TileImage _) =>
-      ColorFiltered(colorFilter: _themeFilter, child: tile);
 
   /// يلوّن بلاطات OSM بألوان غيث (درجتان: كحلي للنصوص والخطوط، وأبيض مائل
   /// للأزرق للأرضية) مع إبقاء قليل من اللون الأصلي لتمييز الحدائق والطرق

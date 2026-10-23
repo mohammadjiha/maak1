@@ -260,6 +260,7 @@ class _AdminKycReviewScreenState extends ConsumerState<AdminKycReviewScreen> {
                               child: Image.network(url,
                                   width: 120,
                                   height: 90,
+                                  cacheWidth: 360,
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, _, _) =>
                                       const WaterThumb(size: 90)),

@@ -249,6 +249,7 @@ class _EditCartLineCard extends StatelessWidget {
                     child: Image.network(
                       product.imageUrl,
                       fit: BoxFit.cover,
+                      cacheWidth: 240,
                     ),
                   ),
           ),
