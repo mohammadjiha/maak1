@@ -8,6 +8,7 @@ import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../../core/ui/ds.dart';
 import '../../../core/ui/skeletons.dart';
+import '../../subscriptions/application/owner_finance_providers.dart';
 import '../../subscriptions/presentation/owner_finance_screen.dart';
 import '../../subscriptions/presentation/subscription_screen.dart';
 import '../../alerts/presentation/alerts_bell_button.dart';
@@ -78,7 +79,7 @@ class WalletScreen extends ConsumerWidget {
                   onAction: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => const OwnerFinanceScreen())),
                 ),
-                _DuesCard(dues: wallet.dues),
+                const _DuesCard(),
                 if (wallet.paymentMethods.isNotEmpty) ...[
                   const SectionHeader(title: 'وسائل الدفع المحفوظة'),
                   _PaymentMethodsCard(methods: wallet.paymentMethods),
@@ -156,12 +157,18 @@ class _WalletEmpty extends ConsumerWidget {
   }
 }
 
-class _BalanceCard extends StatelessWidget {
+class _BalanceCard extends ConsumerWidget {
   const _BalanceCard({required this.wallet});
   final WalletAccount wallet;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // المعلّق = طلبات السحب بانتظار الإدارة: محجوزة من الرصيد فلا تُعدّ متاحة.
+    // (طلبات الإيداع المعلّقة لا تدخل الرصيد قبل الموافقة، وتظهر في الشريط.)
+    final held = wallet.pendingBalance +
+        heldForWithdrawals(
+            ref.watch(pendingWalletRequestsProvider).value ?? const []);
+    final available = wallet.balance - held;
     final last = wallet.lastTransactionAmount;
     final lastText = '${last >= 0 ? '+' : ''}${_money(last)}';
     return Container(
@@ -223,7 +230,7 @@ class _BalanceCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(_money(wallet.balance),
+              Text(_money(available < 0 ? 0 : available),
                   style: const TextStyle(
                       color: Colors.white,
                       fontSize: 32,
@@ -245,15 +252,18 @@ class _BalanceCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: _MiniStat(
-                      label: 'رصيد معلّق',
-                      value: _money(wallet.pendingBalance)),
+                      label: 'محجوز لطلبات سحب', value: _money(held)),
                 ),
                 Container(
                     width: 1,
                     height: 30,
                     color: Colors.white.withValues(alpha: 0.2)),
                 const SizedBox(width: 14),
-                Expanded(child: _MiniStat(label: 'آخر عملية', value: lastText)),
+                Expanded(
+                    child: _MiniStat(
+                        label: 'آخر عملية',
+                        value: last == 0 ? '—' : lastText,
+                        currency: last != 0)),
               ],
             ),
           ),
@@ -264,9 +274,11 @@ class _BalanceCard extends StatelessWidget {
 }
 
 class _MiniStat extends StatelessWidget {
-  const _MiniStat({required this.label, required this.value});
+  const _MiniStat(
+      {required this.label, required this.value, this.currency = true});
   final String label;
   final String value;
+  final bool currency;
 
   @override
   Widget build(BuildContext context) {
@@ -276,7 +288,7 @@ class _MiniStat extends StatelessWidget {
         Text(label,
             style: const TextStyle(color: Colors.white70, fontSize: 12)),
         const SizedBox(height: 2),
-        Text('$value $kCurrencySymbol',
+        Text(currency ? '$value $kCurrencySymbol' : value,
             style: const TextStyle(
                 color: Colors.white,
                 fontSize: 15,
@@ -470,14 +482,25 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
-class _DuesCard extends StatelessWidget {
-  const _DuesCard({required this.dues});
-  final Dues dues;
+/// المستحقات بنفس حساب المشرف (العمولة على المبيعات المُسلَّمة ناقص ما
+/// حُصّل)، فتطابق شاشة «التفاصيل» ولوحة الإدارة.
+class _DuesCard extends ConsumerWidget {
+  const _DuesCard();
+
+  static String _nextLabel(OwnerFinance fin) {
+    final next = fin.nextSettlement(DateTime.now());
+    if (next != null) return _date(next);
+    return switch (fin.rule) {
+      'cycle10' => 'كل ١٠ أيام',
+      _ => 'عند بلوغ الحد',
+    };
+  }
 
   @override
-  Widget build(BuildContext context) {
-    final hasDebt = dues.currentDebt > 0;
-    final danger = dues.progress >= 0.8;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fin = ref.watch(ownerFinanceProvider);
+    final hasDebt = fin.debt > 0.009;
+    final danger = fin.progress >= 0.8;
     return AppCard(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -493,7 +516,7 @@ class _DuesCard extends StatelessWidget {
                         style: TextStyle(
                             color: AppColors.textSecondary, fontSize: 12.5)),
                     const SizedBox(height: 2),
-                    Text('${_money(dues.currentDebt)} $kCurrencySymbol',
+                    Text('${_money(fin.debt)} $kCurrencySymbol',
                         style: TextStyle(
                             color: hasDebt
                                 ? AppColors.dangerInk
@@ -510,8 +533,7 @@ class _DuesCard extends StatelessWidget {
                       style: TextStyle(
                           color: AppColors.textSecondary, fontSize: 12.5)),
                   const SizedBox(height: 2),
-                  Text(_date(dues.nextSettlementAt),
-                      textDirection: TextDirection.ltr,
+                  Text(_nextLabel(fin),
                       style: const TextStyle(
                           color: AppColors.textPrimary,
                           fontSize: 14,
@@ -524,7 +546,7 @@ class _DuesCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
-              value: dues.progress,
+              value: fin.progress,
               backgroundColor: AppColors.water50,
               valueColor: AlwaysStoppedAnimation<Color>(
                   danger ? AppColors.danger : AppColors.primary),
@@ -533,23 +555,14 @@ class _DuesCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'بلغت ${_money(dues.currentDebt)} من أصل ${_money(dues.suspensionLimit)} $kCurrencySymbol — عند بلوغ الحد تتوقف المحطة مؤقتاً عن استقبال الطلبات.',
+            fin.commission <= 0
+                ? 'عمولة المنصّة ${(fin.rate * 100).round()}% من مبيعاتك المُسلَّمة، وتظهر هنا مع أول طلب يُسلَّم.'
+                : 'عمولة المنصّة ${(fin.rate * 100).round()}% من مبيعاتك المُسلَّمة. '
+                    'بلغت ${_money(fin.debt)} من حد ${_money(fin.threshold)} $kCurrencySymbol — '
+                    'عند بلوغ الحد تطلب الإدارة التسوية، وقد تُوقف المحطة مؤقتاً حتى السداد.',
             style: const TextStyle(
                 color: AppColors.textSecondary, fontSize: 12, height: 1.5),
           ),
-          if (hasDebt) ...[
-            const SizedBox(height: 14),
-            // التسديد يتم بشحن الرصيد؛ تُخصم المستحقات منه.
-            ElevatedButton.icon(
-              onPressed: () => showWalletAmountSheet(context, deposit: true),
-              icon: const Icon(Icons.payments_outlined, size: 19),
-              label: const Text('شحن الرصيد لتسديد المستحقات'),
-              style: ElevatedButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-                backgroundColor: AppColors.navy,
-              ),
-            ),
-          ],
         ],
       ),
     );

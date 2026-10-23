@@ -103,6 +103,11 @@ class WalletActionsController extends AsyncNotifier<void> {
       _apply(TxType.withdraw, amount, note);
 }
 
+/// مجموع طلبات السحب المعلّقة: محجوز من الرصيد حتى تبتّ فيه الإدارة.
+double heldForWithdrawals(List<WalletRequest> pending) => pending
+    .where((r) => r.type == TxType.withdraw)
+    .fold<double>(0, (s, r) => s + r.amount);
+
 /// طلبات الإيداع/السحب المعلّقة للمستخدم الحالي.
 final pendingWalletRequestsProvider =
     StreamProvider<List<WalletRequest>>((ref) {
