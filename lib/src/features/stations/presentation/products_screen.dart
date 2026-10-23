@@ -247,10 +247,11 @@ class _ProductCard extends ConsumerWidget {
                       color: AppColors.textSecondary),
                   onSelected: (v) {
                     if (v == 'edit') _edit(context);
+                    if (v == 'availability') _toggleAvailable(context, ref);
                     if (v == 'delete') _confirmDelete(context, ref);
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
                       value: 'edit',
                       child: Row(children: [
                         Icon(Icons.edit_outlined, size: 19),
@@ -258,7 +259,23 @@ class _ProductCard extends ConsumerWidget {
                         Text('تعديل'),
                       ]),
                     ),
+                    // التوفّر يتغيّر يومياً (نفد المخزون/وصل)، فلا يحتاج فتح
+                    // نموذج التعديل كاملاً.
                     PopupMenuItem(
+                      value: 'availability',
+                      child: Row(children: [
+                        Icon(
+                            product.isAvailable
+                                ? Icons.remove_shopping_cart_outlined
+                                : Icons.check_circle_outline_rounded,
+                            size: 19),
+                        const SizedBox(width: 10),
+                        Text(product.isAvailable
+                            ? 'تعليم كغير متوفر'
+                            : 'تعليم كمتوفر'),
+                      ]),
+                    ),
+                    const PopupMenuItem(
                       value: 'delete',
                       child: Row(children: [
                         Icon(Icons.delete_outline_rounded,
@@ -297,9 +314,7 @@ class _ProductCard extends ConsumerWidget {
             // تبديل النشر: سطر كامل قابل للمس بدل مفتاح صغير.
             InkWell(
               borderRadius: BorderRadius.circular(10),
-              onTap: () => ref
-                  .read(productAdminProvider.notifier)
-                  .setPublished(product, !product.published),
+              onTap: () => _setPublished(context, ref, !product.published),
               child: Row(
                 children: [
                   Icon(
@@ -328,9 +343,7 @@ class _ProductCard extends ConsumerWidget {
                   ),
                   Switch(
                     value: product.published,
-                    onChanged: (v) => ref
-                        .read(productAdminProvider.notifier)
-                        .setPublished(product, v),
+                    onChanged: (v) => _setPublished(context, ref, v),
                   ),
                 ],
               ),
@@ -350,10 +363,41 @@ class _ProductCard extends ConsumerWidget {
       icon: Icons.delete_outline,
     );
     if (!ok) return;
-    await ref.read(productAdminProvider.notifier).delete(product.id);
-    if (context.mounted) {
-      showAppSnack(context, 'تم حذف المنتج', type: SnackType.success);
+    final deleted =
+        await ref.read(productAdminProvider.notifier).delete(product.id);
+    if (!context.mounted) return;
+    deleted
+        ? showAppSnack(context, 'تم حذف المنتج', type: SnackType.success)
+        : showAppSnack(context, 'تعذّر حذف المنتج، حاول مرة أخرى',
+            type: SnackType.error);
+  }
+
+  Future<void> _setPublished(
+      BuildContext context, WidgetRef ref, bool published) async {
+    final ok = await ref
+        .read(productAdminProvider.notifier)
+        .setPublished(product, published);
+    if (!ok && context.mounted) {
+      showAppSnack(context, 'تعذّر تغيير حالة النشر، حاول مرة أخرى',
+          type: SnackType.error);
     }
+  }
+
+  Future<void> _toggleAvailable(BuildContext context, WidgetRef ref) async {
+    final available = !product.isAvailable;
+    final ok = await ref
+        .read(productAdminProvider.notifier)
+        .save(product.copyWith(isAvailable: available));
+    if (!context.mounted) return;
+    ok
+        ? showAppSnack(
+            context,
+            available
+                ? 'صار «${product.name}» متوفراً'
+                : 'صار «${product.name}» غير متوفر — يظهر للعملاء لكن لا يمكن طلبه',
+            type: SnackType.success)
+        : showAppSnack(context, 'تعذّر تغيير التوفّر، حاول مرة أخرى',
+            type: SnackType.error);
   }
 }
 
