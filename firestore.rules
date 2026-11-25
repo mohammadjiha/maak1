@@ -76,8 +76,13 @@ service cloud.firestore {
       allow get: if true;
       allow list: if false;
 
+      // لا يُسجَّل إلا الرقم الذي تحقّق منه صاحبه برسالة SMS: البصمة تطابق
+      // رقم الجوال في توكن الدخول، فلا يحجز أحدٌ رقم غيره.
       allow create: if request.auth != null
-        && request.resource.data.uid == request.auth.uid;
+        && request.resource.data.uid == request.auth.uid
+        && request.auth.token.phone_number is string
+        && fingerprint == hashing.sha256(request.auth.token.phone_number)
+          .toHexString().lower();
 
       // الرقم يبقى مرتبطاً بصاحبه؛ المشرف وحده يفكّ الارتباط (حساب محذوف
       // أو رقم انتقل لشخص آخر).
@@ -95,17 +100,21 @@ service cloud.firestore {
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.get('isVerified', false) == false
         && request.resource.data.get('blocked', false) == false
+        && request.resource.data.get('rating', 0) == 0
+        && request.resource.data.get('ratingCount', 0) == 0
+        && !request.resource.data.keys().hasAny(stationAdminKeys())
         && isActiveAccount();
 
       // صاحب المحطة يعدّل بياناته، لكن لا يوثّق محطته ولا يرفع حظرها ولا
-      // ينقل ملكيتها. المشرف يعدّل كل شيء.
+      // ينقل ملكيتها، ولا يغيّر نسبة عمولته أو تقييمه أو قرار المراجعة.
+      // المشرف يعدّل كل شيء.
       allow update: if request.auth != null
         && (
           (
             resource.data.ownerId == request.auth.uid
-            && request.resource.data.ownerId == resource.data.ownerId
-            && request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
-            && request.resource.data.get('blocked', false) == resource.data.get('blocked', false)
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['ownerId', 'isVerified', 'blocked', 'rating', 'ratingCount']
+                  .concat(stationAdminKeys()))
             && isActiveAccount()
           )
           || isAdmin()
@@ -113,6 +122,22 @@ service cloud.firestore {
 
       // الحذف النهائي للمشرف وحده (من لوحة السوبر أدمن بعد تأكيد).
       allow delete: if isAdmin();
+
+      // مستندات التوثيق (روابط صورة الهوية والترخيص): خاصة بصاحب المحطة
+      // والمشرف، لأن وثيقة المحطة نفسها يقرأها كل مستخدم مسجّل.
+      match /private/{docId} {
+        allow read: if request.auth != null
+          && (isStationOwner(stationId) || isAdmin());
+        allow create, update: if request.auth != null
+          && (
+            (docId == 'kyc'
+              && isStationOwner(stationId)
+              && request.resource.data.keys().hasOnly(['idImageUrl', 'licensePdfUrl'])
+              && isActiveAccount())
+            || isAdmin()
+          );
+        allow delete: if isAdmin();
+      }
 
       // منتجات المحطة يضبطها صاحبها من لوحته (والمشرف)؛ يقرأها الجميع.
       match /products/{productId} {
@@ -212,11 +237,13 @@ service cloud.firestore {
               // إلغاء قبل القبول — ويُسجَّل العميل نفسه كمن ألغى.
               (resource.data.status == 'pending'
                 && request.resource.data.status == 'cancelled'
-                && request.resource.data.get('cancelledBy', 'customer') == 'customer')
+                && request.resource.data.get('cancelledBy', 'customer') == 'customer'
+                && orderCoreUnchanged())
               // تأكيد الاستلام بعد الوصول — ويُسجَّل العميل كمن أكّد.
               || (resource.data.status == 'arrived'
                 && request.resource.data.status == 'delivered'
-                && request.resource.data.get('deliveredBy', 'customer') == 'customer')
+                && request.resource.data.get('deliveredBy', 'customer') == 'customer'
+                && orderCoreUnchanged())
               // تعديل الطلب قبل قبوله (العنوان/الأصناف) مع بقائه معلّقاً
               // ومنع تغيير مالكه أو محطته.
               || (resource.data.status == 'pending'
@@ -230,6 +257,9 @@ service cloud.firestore {
             get(/databases/$(database)/documents/stations/$(resource.data.stationId))
               .data.get('ownerId', '') == request.auth.uid
             && isActiveAccount()
+            // صاحب المحطة يحدّث الحالة والتوصيل فقط: لا ينقل الطلب لعميل أو
+            // محطة أخرى، ولا يغيّر مبلغه (أساس العمولة) ولا يجعله تجريبياً.
+            && orderCoreUnchanged()
             // الطلب المنتهي (موصَّل/ملغى) لا تُغيَّر حالته: يمنع جهازاً بقائمة
             // قديمة من «قبول» طلب ألغاه العميل أو إعادة فتح طلب مُسلَّم.
             && (
@@ -346,15 +376,16 @@ service cloud.firestore {
           isAdmin()
           || (request.resource.data.ownerId == request.auth.uid
             && request.resource.data.get('isTrial', false) == false
+            && isValidSelfSubscription(request.resource.data)
             && isActiveAccount())
         );
+      // صاحب المحطة يغيّر التجديد التلقائي فقط؛ المدة والسعر والحالة للمشرف.
       allow update: if request.auth != null
         && (
           isAdmin()
           || (resource.data.get('ownerId', '') == request.auth.uid
-            && request.resource.data.ownerId == resource.data.ownerId
-            && request.resource.data.get('isTrial', false)
-              == resource.data.get('isTrial', false)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['autoRenew'])
             && isActiveAccount())
         );
       allow delete: if isAdmin();
@@ -443,6 +474,35 @@ service cloud.firestore {
       return !exists(path)
         || (!get(path).data.get('blocked', false)
           && !get(path).data.get('disabled', false));
+    }
+
+    // حقول المحطة التي يضبطها المشرف وحده.
+    function stationAdminKeys() {
+      return ['commissionRate', 'reviewStatus', 'reviewNote',
+        'idImageUrl', 'licensePdfUrl'];
+    }
+
+    // أطراف الطلب ومبلغه ثابتة بعد إنشائه (إلا تعديل العميل لطلبه المعلّق).
+    function orderCoreUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['customerId', 'stationId', 'isTest', 'total', 'subtotal',
+          'deliveryFee', 'items']);
+    }
+
+    // اشتراك ينشئه صاحب المحطة بنفسه: باقة مفعّلة موجودة، بسعرها ومدتها،
+    // وتاريخ انتهاء لا يتجاوز مدة الباقة.
+    function isValidSelfSubscription(data) {
+      let planPath = /databases/$(database)/documents/plans/$(data.planId);
+      let plan = get(planPath).data;
+      return data.planId is string
+        && exists(planPath)
+        && plan.get('active', true) == true
+        && data.status == 'active'
+        && data.price == plan.get('price', 0)
+        && data.durationMonths == plan.get('durationMonths', 1)
+        && data.expiresAt is timestamp
+        && data.expiresAt <= request.time
+          + duration.value(plan.get('durationMonths', 1) * 31 + 1, 'd');
     }
 
     // هل الطالب مشرف عام؟ (وجود وثيقة admins/{uid}).

@@ -1,0 +1,14 @@
+{
+  "name": "maak-rules-test",
+  "private": true,
+  "type": "module",
+  "description": "اختبارات قواعد Firestore و Storage على المحاكي",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore,storage --project demo-maak \"node security_rules_test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.14.1",
+    "firebase-tools": "^13.35.1"
+  }
+}

@@ -147,6 +147,15 @@ class _AdminKycReviewScreenState extends ConsumerState<AdminKycReviewScreen> {
         : ref.watch(adminDocProvider('users/${station.ownerId}')).value;
     final products = ref
         .watch(adminSubCollectionProvider('stations/${station.id}/products'));
+    // المستندات في الوثيقة الخاصة؛ الطلبات القديمة قد تبقى على وثيقة المحطة.
+    final kyc =
+        ref.watch(adminDocProvider('stations/${station.id}/private/kyc')).value;
+    String kycUrl(String key) {
+      final v = kyc?.str(key) ?? '';
+      return v.isNotEmpty ? v : (doc?.str(key) ?? '');
+    }
+    final idUrl = kycUrl('idImageUrl');
+    final licenseUrl = kycUrl('licensePdfUrl');
 
     Widget kv(String k, String v, {bool ltr = false, VoidCallback? onTap}) =>
         AdminInfoRow(k, v.isEmpty ? 'غير مُدخل' : v,
@@ -205,11 +214,10 @@ class _AdminKycReviewScreenState extends ConsumerState<AdminKycReviewScreen> {
           child: Column(children: [
             kv('السجل التجاري', doc?.str('commercialRegister') ?? ''),
             kv('انتهاء الترخيص', doc?.str('licenseExpiry') ?? ''),
-            kv('صورة الهوية', (doc?.str('idImageUrl') ?? '').isEmpty ? '' : 'عرض',
-                onTap: () => adminOpenUrl(doc!.str('idImageUrl'))),
-            kv('ترخيص البلدية',
-                (doc?.str('licensePdfUrl') ?? '').isEmpty ? '' : 'فتح الملف',
-                onTap: () => adminOpenUrl(doc!.str('licensePdfUrl'))),
+            kv('صورة الهوية', idUrl.isEmpty ? '' : 'عرض',
+                onTap: () => adminOpenUrl(idUrl)),
+            kv('ترخيص البلدية', licenseUrl.isEmpty ? '' : 'فتح الملف',
+                onTap: () => adminOpenUrl(licenseUrl)),
           ]),
         ),
         AdminPanel(

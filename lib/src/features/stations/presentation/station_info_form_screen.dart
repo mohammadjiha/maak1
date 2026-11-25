@@ -586,8 +586,9 @@ class _StationInfoFormScreenState
 
     final ok = await ref.read(saveStationInfoProvider.notifier).save(updated);
 
-    // مستندات التوثيق تُكتب مباشرة على مستند المحطة (خارج نموذج البيانات)
-    // ليطّلع عليها المشرف في صفحة KYC. نكتب المرفوع فقط كي لا نمحو السابق.
+    // مستندات التوثيق (صورة الهوية والترخيص) تُكتب في وثيقة خاصة
+    // stations/{id}/private/kyc لا يقرأها إلا صاحب المحطة والمشرف، لا على
+    // وثيقة المحطة التي يقرأها كل المستخدمين. نكتب المرفوع فقط كي لا نمحو السابق.
     final kyc = <String, dynamic>{
       if (_idUrl.isNotEmpty) 'idImageUrl': _idUrl,
       if (_licenseUrl.isNotEmpty) 'licensePdfUrl': _licenseUrl,
@@ -597,6 +598,8 @@ class _StationInfoFormScreenState
         await FirebaseFirestore.instance
             .collection('stations')
             .doc(widget.station.id)
+            .collection('private')
+            .doc('kyc')
             .set(kyc, SetOptions(merge: true));
       } catch (_) {}
     }
