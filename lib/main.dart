@@ -1,5 +1,9 @@
+import 'dart:ui';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -63,6 +67,8 @@ Future<bool> _initFirebase() async {
     debugPrint('تعذّرت تهيئة Firebase: $error');
     return false;
   }
+  _initCrashReporting();
+  await _initAppCheck();
   try {
     FirebaseFirestore.instance.settings = const Settings(
       persistenceEnabled: true,
@@ -72,4 +78,44 @@ Future<bool> _initFirebase() async {
     debugPrint('تعذّر ضبط كاش Firestore: $error');
   }
   return true;
+}
+
+/// تتبّع الأعطال (Crashlytics): أي خطأ غير ملتقط في الواجهة أو في الكود
+/// غير المتزامن بيوصل لوحة Firebase مع مكانه، بدل ما نعرف عنه من شكوى عميل.
+/// على الويب (لوحة الأدمن) Crashlytics غير مدعوم فنتجاوزه، وبوضع التطوير
+/// ما نرسل شيء كي لا تمتلئ اللوحة بأخطاء التجارب.
+void _initCrashReporting() {
+  if (kIsWeb) return;
+  final crashlytics = FirebaseCrashlytics.instance;
+  crashlytics.setCrashlyticsCollectionEnabled(!kDebugMode).catchError(
+        (Object e) => debugPrint('تعذّر ضبط Crashlytics: $e'),
+      );
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    crashlytics.recordFlutterFatalError(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    crashlytics.recordError(error, stack, fatal: true);
+    return true;
+  };
+}
+
+/// App Check: كل طلب لـ Firestore و Storage والدوال بيحمل إثبات إنه جاي من
+/// نسخة التطبيق الأصلية (Play Integrity على أندرويد، App Attest على iOS)،
+/// مش من سكربت بيستعمل مفاتيح المشروع. ما بيمنع شي لحد ما يتفعّل «الإلزام»
+/// من لوحة Firebase، فتفعيله هنا آمن للنسخ الحالية.
+Future<void> _initAppCheck() async {
+  if (kIsWeb) return;
+  try {
+    await FirebaseAppCheck.instance.activate(
+      providerAndroid: kDebugMode
+          ? const AndroidDebugProvider()
+          : const AndroidPlayIntegrityProvider(),
+      providerApple: kDebugMode
+          ? const AppleDebugProvider()
+          : const AppleAppAttestWithDeviceCheckFallbackProvider(),
+    );
+  } catch (error) {
+    debugPrint('تعذّر تفعيل App Check: $error');
+  }
 }

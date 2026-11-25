@@ -25,6 +25,17 @@ const db = getFirestore();
 /** مدة انتظار رد المحطة قبل الإلغاء التلقائي. */
 const PENDING_TIMEOUT_MIN = 30;
 
+/**
+ * حد الطلبات المفتوحة لكل عميل (rate limit). حساب واحد ما بيقدر يغرق
+ * المحطات بطلبات وهمية: الطلب اللي بيتخطى الحد بينلغى فوراً قبل ما يوصل
+ * إشعاره للمحطة.
+ */
+const MAX_PENDING_PER_CUSTOMER = 3;
+
+/** حد ثاني للطلبات المتتالية بسرعة: كم طلب مسموح خلال نافذة قصيرة. */
+const BURST_WINDOW_MIN = 10;
+const MAX_ORDERS_PER_BURST = 5;
+
 /** يعيد قائمة توكنات FCM لمستخدم. */
 async function tokensForUser(uid) {
   if (!uid) return [];
@@ -146,6 +157,8 @@ exports.onNewOrder = onDocumentCreated("orders/{orderId}", async (event) => {
   const order = event.data && event.data.data();
   if (!order || !order.stationId || order.isTest) return;
   const {orderId} = event.params;
+  const limited = await enforceOrderRateLimit(event.data.ref, order);
+  if (limited) return;
   const ownerId = await stationOwner(order.stationId);
   const total = Number(order.total || 0).toFixed(2);
   const who = order.customerName ? ` من ${order.customerName}` : "";
@@ -153,6 +166,66 @@ exports.onNewOrder = onDocumentCreated("orders/{orderId}", async (event) => {
       `طلب ${num(order)}${who} بقيمة ${total} د.أ — بانتظار قبولك`,
       orderData(orderId), `order_${orderId}_new`);
 });
+
+/**
+ * يلغي الطلب الجديد إن تخطى العميل حد الطلبات المفتوحة أو حد الطلبات
+ * المتتالية. يعيد true إن أُلغي الطلب.
+ *
+ * الاستعلام بحقل مساواة واحد (customerId) فلا يحتاج فهرساً مركّباً، والفلترة
+ * بالحالة والوقت هنا.
+ */
+async function enforceOrderRateLimit(ref, order) {
+  const customerId = order.customerId;
+  if (!customerId) return false;
+  // طلبات المشرف (لوحة الإدارة) لا تخضع للحد.
+  if ((await db.collection("admins").doc(customerId).get()).exists) {
+    return false;
+  }
+  const snap = await db.collection("orders")
+      .where("customerId", "==", customerId).get();
+  const since = Date.now() - BURST_WINDOW_MIN * 60 * 1000;
+  let pending = 0;
+  let recent = 0;
+  snap.forEach((doc) => {
+    const o = doc.data();
+    if (o.isTest) return;
+    if (o.status === "pending") pending++;
+    const created = o.serverCreatedAt instanceof Timestamp ?
+      o.serverCreatedAt.toMillis() :
+      Date.parse(o.createdAt || "");
+    if (created && created >= since) recent++;
+  });
+  let reason = null;
+  if (pending > MAX_PENDING_PER_CUSTOMER) {
+    reason = `عندك ${MAX_PENDING_PER_CUSTOMER} طلبات بانتظار رد المحطات. ` +
+      "استنى رد عليهم أو ألغِ واحد قبل طلب جديد.";
+  } else if (recent > MAX_ORDERS_PER_BURST) {
+    reason = `طلبات كثيرة خلال ${BURST_WINDOW_MIN} دقائق. جرّب بعد شوي.`;
+  }
+  if (!reason) return false;
+  const nowIso = new Date().toISOString();
+  try {
+    // فقط إن بقي الطلب «قيد المراجعة» (ما قبلته محطة بنفس اللحظة).
+    await db.runTransaction(async (tx) => {
+      const cur = await tx.get(ref);
+      if (!cur.exists || cur.get("status") !== "pending") return;
+      tx.update(ref, {
+        status: "cancelled",
+        cancelledBy: "system",
+        cancelReason: reason,
+        rateLimited: true,
+        statusUpdatedAt: nowIso,
+        statusHistory: FieldValue.arrayUnion(
+            {status: "cancelled", at: nowIso}),
+      });
+    });
+  } catch (error) {
+    console.error("rate limit cancel failed", ref.path, error);
+    return false;
+  }
+  console.warn("order rate limited", {customerId, order: ref.id, reason});
+  return true;
+}
 
 /** يعيد حساب متوسط تقييم المحطة وعدد تقييماتها من وثائق التقييم. */
 async function recomputeRating(stationId) {
@@ -237,6 +310,10 @@ exports.onOrderStatusChange = onDocumentUpdated(
           if (o.cancelledBy === "customer") {
             return toOwner("ألغى العميل طلبه",
                 `أُلغي الطلب ${num(o)} من العميل${reasonSuffix(o)}`);
+          }
+          if (o.cancelledBy === "system" && o.rateLimited) {
+            // المحطة ما وصلها إشعار الطلب أصلاً، فما في داعي نبلّغها.
+            return toCustomer("ما انبعت طلبك", o.cancelReason || "");
           }
           if (o.cancelledBy === "system") {
             await toOwner("أُلغي طلب تلقائياً",

@@ -60,3 +60,7 @@ android/key.properties
 
 # اعتماديات Cloud Functions — تُثبَّت بـ npm install
 functions/node_modules/
+
+# اعتماديات اختبارات القواعد — تُثبَّت بـ npm install
+tool/rules_test/node_modules/
+/node_modules/
