@@ -1,0 +1,23 @@
+# فحص أسبوعي للاعتماديات: أي ثغرة معروفة (مثل npm audit) أو تحديث أمني
+# بيوصل كـ Pull Request لحاله بدل ما نتذكر نفحص.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /functions
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /tool/rules_test
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

@@ -1,0 +1,45 @@
+# فحوصات قبل الدمج: ثغرات الاعتماديات (npm audit) واختبارات قواعد الأمان.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  functions-audit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      # يفشل الفحص عند أي ثغرة عالية أو حرجة في اعتماديات الدوال المنشورة.
+      - run: npm audit --omit=dev --audit-level=high
+      - run: node -e "require('./index.js')"
+        env:
+          GCLOUD_PROJECT: demo-maak
+
+  security-rules:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tool/rules_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm test
