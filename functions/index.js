@@ -395,15 +395,35 @@ exports.onStationUpdated = onDocumentUpdated(
             `review_${stationId}_${st.reviewStatus}`);
       }
 
+      // نسخ قديمة من التطبيق كانت تكتب المستندات على وثيقة المحطة نفسها.
       const newDocs = KYC_DOCS.some((k) => st[k] && st[k] !== before[k]);
-      if (newDocs && !st.isVerified && !st.blocked) {
-        await sendToAdmins("مستندات توثيق جديدة",
-            `أرسلت ${st.name || "محطة"} مستندات للمراجعة`,
-            adminData("kyc", stationId),
-            `kyc_${stationId}_` + createHash("sha1")
-                .update(KYC_DOCS.map((k) => st[k] || "").join("|"))
-                .digest("hex").slice(0, 12));
-      }
+      if (newDocs) await notifyKycDocs(stationId, st, st);
+    },
+);
+
+/** يبلّغ المشرفين بمستندات توثيق جديدة من محطة لم تُوثَّق بعد. */
+async function notifyKycDocs(stationId, st, docs) {
+  if (!st || st.isVerified || st.blocked) return;
+  await sendToAdmins("مستندات توثيق جديدة",
+      `أرسلت ${st.name || "محطة"} مستندات للمراجعة`,
+      adminData("kyc", stationId),
+      `kyc_${stationId}_` + createHash("sha1")
+          .update(KYC_DOCS.map((k) => docs[k] || "").join("|"))
+          .digest("hex").slice(0, 12));
+}
+
+// مستندات التوثيق في الوثيقة الخاصة stations/{id}/private/kyc (لا يقرأها
+// إلا صاحب المحطة والمشرف) ← إشعار المشرفين بالمستند الجديد.
+exports.onStationKycDocs = onDocumentWritten(
+    "stations/{stationId}/private/kyc",
+    async (event) => {
+      const before = (event.data.before && event.data.before.data()) || {};
+      const after = event.data.after && event.data.after.data();
+      if (!after) return;
+      if (!KYC_DOCS.some((k) => after[k] && after[k] !== before[k])) return;
+      const {stationId} = event.params;
+      const st = (await db.collection("stations").doc(stationId).get()).data();
+      await notifyKycDocs(stationId, st, after);
     },
 );
 

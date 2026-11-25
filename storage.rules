@@ -5,21 +5,59 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
 
-    // صور المحطة: يقرأها الجميع، ويكتبها صاحب المحطة فقط في مجلّده.
-    match /stations/{userId}/{allPaths=**} {
-      allow read: if true;
-      allow write: if request.auth != null
-        && request.auth.uid == userId
+    // هل الطالب مشرف عام؟ (وجود وثيقة admins/{uid} في Firestore).
+    function isAdmin() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+
+    function isImageUpload() {
+      return request.resource != null
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
     }
 
-    // صور المنتجات: يقرأها الجميع، ويكتبها أي مستخدم مسجّل (صاحب محطة).
-    match /products/{allPaths=**} {
+    // مستندات التوثيق (الهوية والترخيص): صاحب المحطة والمشرف فقط، لا قراءة
+    // ولا سرد للعامة. هذه القاعدة أخص من التي تحتها فتسري على مجلّد kyc.
+    match /stations/{userId}/kyc/{file} {
+      allow read: if request.auth != null
+        && (request.auth.uid == userId || isAdmin());
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && isImageUpload();
+    }
+
+    // صور واجهة المحطة وشعارها: يقرأها الجميع، ويكتبها صاحب المحطة فقط.
+    match /stations/{userId}/{file} {
       allow read: if true;
       allow write: if request.auth != null
-        && request.resource.size < 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        && request.auth.uid == userId
+        && isImageUpload();
+    }
+
+    // صور المنتجات: كل صاحب محطة في مجلّده، فلا يستبدل أحدٌ صور غيره.
+    match /products/{userId}/{file} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && isImageUpload();
+    }
+
+    // صور المنتجات القديمة (قبل مجلّد لكل محطة): تبقى مقروءة، ويُسمح برفع
+    // ملف جديد فقط دون استبدال ملف موجود (لنسخ التطبيق القديمة).
+    match /products/{file} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && resource == null
+        && isImageUpload();
+    }
+
+    // صورة الملف الشخصي: يقرأها المسجّلون، ويكتبها صاحبها فقط.
+    match /users/{userId}/avatar/{file} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && isImageUpload();
     }
 
     match /{allPaths=**} {
