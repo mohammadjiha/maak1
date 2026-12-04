@@ -128,11 +128,34 @@ class PushService {
       if (_uid != null) _store(_uid!, t);
       if (_uid != null && _admin) _storeAdmin(_uid!, t);
     });
+    final token = await _tokenWithRetry();
+    // خرج أو بدّل الحساب أثناء الانتظار: لا نربط الجهاز بحساب لم يعد عليه.
+    if (token == null || _uid != uid) return;
     try {
-      final token = await _messaging.getToken();
-      if (token != null) await _store(uid, token);
+      await _store(uid, token);
     } catch (error) {
       debugPrint('تعذّر حفظ توكن FCM: $error');
+    }
+  }
+
+  /// على آيفون لا يجهز توكن FCM إلا بعد أن تعطي Apple الجهاز رمز APNs، وهذا
+  /// قد يتأخر ثوانيَ بعد أول تشغيل أو بعد السماح بالإشعارات على تلفون جديد.
+  /// بدون إعادة المحاولة يبقى الجهاز الجديد بلا إشعارات حتى يعيد فتح التطبيق.
+  Future<String?> _tokenWithRetry() async {
+    const delays = [
+      Duration(seconds: 2),
+      Duration(seconds: 5),
+      Duration(seconds: 10),
+    ];
+    for (var attempt = 0; ; attempt++) {
+      try {
+        final token = await _messaging.getToken();
+        if (token != null) return token;
+      } catch (error) {
+        debugPrint('توكن FCM غير جاهز بعد (محاولة ${attempt + 1}): $error');
+      }
+      if (attempt >= delays.length || _uid == null) return null;
+      await Future<void>.delayed(delays[attempt]);
     }
   }
 
@@ -142,8 +165,8 @@ class PushService {
     _uid = uid;
     _admin = true;
     try {
-      final token = await _messaging.getToken();
-      if (token == null) return;
+      final token = await _tokenWithRetry();
+      if (token == null || _uid != uid) return;
       await _storeAdmin(uid, token);
     } catch (error) {
       debugPrint('تعذّر حفظ توكن المشرف: $error');

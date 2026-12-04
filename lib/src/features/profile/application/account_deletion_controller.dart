@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/notifications/push_service.dart';
+import '../../alerts/data/alerts_remote.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/domain/auth_failure.dart';
 
@@ -45,6 +46,8 @@ class AccountDeletionController extends AsyncNotifier<void> {
         // نفصل توكن الجهاز قبل حذف الملف، فلا يُعاد إنشاؤه عند تجديد التوكن.
         if (!kIsWeb) await ref.read(pushServiceProvider).forgetDevice();
         final db = FirebaseFirestore.instance;
+        // سجل التنبيهات على الحساب.
+        await FirestoreAlertsRemote(db).clear(uid);
         // حذف العناوين (مجموعة فرعية) ثم مستند المستخدم.
         final addresses =
             await db.collection('users').doc(uid).collection('addresses').get();
