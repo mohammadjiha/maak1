@@ -64,7 +64,9 @@ void main() {
     tester,
   ) async {
     final repo = DevAuthRepository();
-    await repo.registerWithEmail(email: 'a@b.co', password: 'old-pass');
+    // نسخة التطوير تنتظر بـ Future.delayed، والوقت داخل testWidgets وهمي.
+    await tester.runAsync(
+        () => repo.registerWithEmail(email: 'a@b.co', password: 'old-pass'));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [authRepositoryProvider.overrideWithValue(repo)],
