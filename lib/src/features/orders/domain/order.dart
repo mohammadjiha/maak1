@@ -201,6 +201,8 @@ class Order {
     this.driverImageUrl,
     this.driverLat,
     this.driverLng,
+    this.driverSpeed,
+    this.driverHeading,
     this.stationLat,
     this.stationLng,
     this.cancelReason,
@@ -273,6 +275,10 @@ class Order {
   final String? driverImageUrl;
   final double? driverLat;
   final double? driverLng;
+
+  /// سرعة المندوب (م/ث) واتجاهه (درجات من الشمال) مع آخر موقع، إن توفّرا.
+  final double? driverSpeed;
+  final double? driverHeading;
   
   final double? stationLat;
   final double? stationLng;
@@ -340,6 +346,8 @@ class Order {
     String? driverImageUrl,
     double? driverLat,
     double? driverLng,
+    double? driverSpeed,
+    double? driverHeading,
     double? stationLat,
     double? stationLng,
     String? cancelReason,
@@ -378,6 +386,8 @@ class Order {
       driverImageUrl: driverImageUrl ?? this.driverImageUrl,
       driverLat: driverLat ?? this.driverLat,
       driverLng: driverLng ?? this.driverLng,
+      driverSpeed: driverSpeed ?? this.driverSpeed,
+      driverHeading: driverHeading ?? this.driverHeading,
       stationLat: stationLat ?? this.stationLat,
       stationLng: stationLng ?? this.stationLng,
       cancelReason: cancelReason ?? this.cancelReason,
@@ -431,7 +441,12 @@ class Order {
         if (driverRating != null) 'driverRating': driverRating,
         if (driverImageUrl != null) 'driverImageUrl': driverImageUrl,
         if (driverLat != null && driverLng != null)
-          'driverLocation': {'lat': driverLat, 'lng': driverLng},
+          'driverLocation': {
+            'lat': driverLat,
+            'lng': driverLng,
+            if (driverSpeed != null) 'speed': driverSpeed,
+            if (driverHeading != null) 'heading': driverHeading,
+          },
         if (stationLat != null && stationLng != null)
           'stationLocation': {'lat': stationLat, 'lng': stationLng},
         if (cancelReason != null) 'cancelReason': cancelReason,
@@ -482,6 +497,10 @@ class Order {
       driverImageUrl: map['driverImageUrl'] as String?,
       driverLat: ((map['driverLocation'] as Map?)?['lat'] as num?)?.toDouble(),
       driverLng: ((map['driverLocation'] as Map?)?['lng'] as num?)?.toDouble(),
+      driverSpeed:
+          ((map['driverLocation'] as Map?)?['speed'] as num?)?.toDouble(),
+      driverHeading:
+          ((map['driverLocation'] as Map?)?['heading'] as num?)?.toDouble(),
       stationLat: ((map['stationLocation'] as Map?)?['lat'] as num?)?.toDouble(),
       stationLng: ((map['stationLocation'] as Map?)?['lng'] as num?)?.toDouble(),
       cancelReason: map['cancelReason'] as String?,

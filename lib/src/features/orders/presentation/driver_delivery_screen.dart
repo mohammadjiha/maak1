@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +15,7 @@ import '../../../core/routing/route_path.dart';
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../application/live_location.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 
@@ -34,6 +34,7 @@ class DriverDeliveryScreen extends ConsumerStatefulWidget {
 class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
   final _map = MapController();
   StreamSubscription<Position>? _sub;
+  final _throttle = LiveLocationThrottle();
   LatLng? _myPos;
   bool _sharing = false;
 
@@ -159,9 +160,16 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
       locationSettings: _locationSettings(),
     ).listen((pos) {
       _myPos = LatLng(pos.latitude, pos.longitude);
-      ref
-          .read(orderRepositoryProvider)
-          .updateDriverLocation(order.id, pos.latitude, pos.longitude);
+      // نكتب مرة في الثانية على الأكثر وفقط عند حركة فعلية.
+      if (_throttle.shouldSend(_myPos!, DateTime.now())) {
+        ref.read(orderRepositoryProvider).updateDriverLocation(
+              order.id,
+              pos.latitude,
+              pos.longitude,
+              speed: pos.speed,
+              heading: pos.heading,
+            );
+      }
       // تنبيه لمسي مرة واحدة عند الاقتراب من بيت العميل.
       final d = _distanceKm;
       if (!_nearNotified && d != null && d <= _nearKm) {
@@ -172,42 +180,15 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     });
   }
 
-  /// إعدادات موقع تُبقي البثّ شغّالاً حتى في الخلفية أو والشاشة مقفلة:
-  /// - أندرويد: خدمة أمامية بإشعار دائم يبقيها حيّة أثناء التوصيل.
-  /// - iOS: تحديثات في الخلفية مع مؤشّر الموقع الأزرق.
-  LocationSettings _locationSettings() {
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return AndroidSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
-        // تحديث كل ثانيتين تقريباً لتتبّع لحظي سلس عند العميل.
-        intervalDuration: const Duration(seconds: 2),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'غيث — مشاركة موقع التوصيل',
-          notificationText: 'يتم بثّ موقعك للعميل أثناء توصيل الطلب',
-          enableWakeLock: true,
-          setOngoing: true,
-        ),
+  LocationSettings _locationSettings() => LiveLocationPolicy.settings(
+        notificationTitle: 'غيث — مشاركة موقع التوصيل',
+        notificationText: 'يتم بثّ موقعك للعميل أثناء توصيل الطلب',
       );
-    }
-    if (defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS) {
-      return AppleSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
-        activityType: ActivityType.automotiveNavigation,
-        allowBackgroundLocationUpdates: true,
-        pauseLocationUpdatesAutomatically: false,
-        showBackgroundLocationIndicator: true,
-      );
-    }
-    return const LocationSettings(
-        accuracy: LocationAccuracy.high, distanceFilter: 5);
-  }
 
   void _stopSharing() {
     _sub?.cancel();
     _sub = null;
+    _throttle.reset();
     if (mounted) setState(() => _sharing = false);
   }
 

@@ -20,6 +20,7 @@ import '../domain/order.dart';
 import 'chat_screen.dart';
 import 'driver_delivery_screen.dart';
 import 'widgets/cancel_reason_sheet.dart';
+import 'widgets/live_driver_map.dart';
 import 'widgets/order_ui.dart';
 
 String _money(double v) => '${v.toStringAsFixed(2)} د.أ';
@@ -73,6 +74,8 @@ class OwnerOrderDetailsScreen extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
           _StatusCard(order: live),
+          // موقع المركبة لحظياً أثناء التوصيل (يختفي خارج «في الطريق/وصل»).
+          LiveDriverMap(order: live),
           const SectionHeader(title: 'العميل'),
           _CustomerCard(order: live),
           const SizedBox(height: 12),

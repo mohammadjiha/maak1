@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -14,6 +13,7 @@ import '../../../core/location/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../reports/application/reports_providers.dart';
+import '../application/live_location.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 
@@ -34,6 +34,7 @@ class BatchDeliveryScreen extends ConsumerStatefulWidget {
 class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
   final _map = MapController();
   StreamSubscription<Position>? _sub;
+  final _throttle = LiveLocationThrottle();
   LatLng? _myPos;
   bool _sharing = false;
   bool _started = false;
@@ -175,10 +176,15 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
         .listen((pos) {
       _myPos = LatLng(pos.latitude, pos.longitude);
       final repo = ref.read(orderRepositoryProvider);
+      // نكتب مرة في الثانية على الأكثر وفقط عند حركة فعلية (لكل الجولة معاً).
+      final send = _throttle.shouldSend(_myPos!, DateTime.now());
       // نكتب الموقع إلى كل طلب لا يزال «في الطريق» ضمن الجولة.
       for (final o in _liveOrders()) {
         if (o.status == OrderStatus.onTheWay && _locked.contains(o.id)) {
-          repo.updateDriverLocation(o.id, pos.latitude, pos.longitude);
+          if (send) {
+            repo.updateDriverLocation(o.id, pos.latitude, pos.longitude,
+                speed: pos.speed, heading: pos.heading);
+          }
           // تنبيه لمسي عند الاقتراب من أي محطة توقّف.
           final d = _distanceTo(o);
           if (d != null && d <= _nearKm && _nearNotified.add(o.id)) {
@@ -190,34 +196,10 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     });
   }
 
-  LocationSettings _locationSettings() {
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return AndroidSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
-        intervalDuration: const Duration(seconds: 2),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'غيث — جولة توصيل',
-          notificationText: 'يتم بثّ موقعك لعملاء الجولة أثناء التوصيل',
-          enableWakeLock: true,
-          setOngoing: true,
-        ),
+  LocationSettings _locationSettings() => LiveLocationPolicy.settings(
+        notificationTitle: 'غيث — جولة توصيل',
+        notificationText: 'يتم بثّ موقعك لعملاء الجولة أثناء التوصيل',
       );
-    }
-    if (defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS) {
-      return AppleSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
-        activityType: ActivityType.automotiveNavigation,
-        allowBackgroundLocationUpdates: true,
-        pauseLocationUpdatesAutomatically: false,
-        showBackgroundLocationIndicator: true,
-      );
-    }
-    return const LocationSettings(
-        accuracy: LocationAccuracy.high, distanceFilter: 5);
-  }
 
   void _releaseAll() {
     final repo = ref.read(orderRepositoryProvider);
