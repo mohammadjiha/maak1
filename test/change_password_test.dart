@@ -84,11 +84,13 @@ void main() {
     await tester.enterText(fields.at(0), 'wrong-pass');
     await tester.enterText(fields.at(1), 'new-pass');
     await tester.enterText(fields.at(2), 'other');
+    await tester.ensureVisible(find.text('حفظ كلمة المرور'));
     await tester.tap(find.text('حفظ كلمة المرور'));
     await tester.pump();
     expect(find.text('كلمتا المرور غير متطابقتين.'), findsOneWidget);
 
     await tester.enterText(fields.at(2), 'new-pass');
+    await tester.ensureVisible(find.text('حفظ كلمة المرور'));
     await tester.tap(find.text('حفظ كلمة المرور'));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('كلمة المرور الحالية غير صحيحة.'), findsOneWidget);
