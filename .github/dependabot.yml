@@ -17,6 +17,15 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # حزم FlutterFire تُرفع معاً في PR واحد: رفع firebase_auth لوحده
+    # بدون firebase_core كسر بناء أندرويد.
+    groups:
+      flutterfire:
+        patterns:
+          - "firebase_*"
+          - "cloud_firestore"
+          - "cloud_functions"
+          - "_flutterfire_internals"
   - package-ecosystem: github-actions
     directory: /
     schedule:
