@@ -59,6 +59,15 @@ await t('email user cannot squat a phone', assertFails(setDoc(doc(cust,'phone_in
 const ph = env.authenticatedContext('ph',{phone_number:'+962791111111'}).firestore();
 await t('phone user registers own number', assertSucceeds(setDoc(doc(ph,'phone_index/'+fp('+962791111111')),{uid:'ph'})));
 await t('phone user cannot register other number', assertFails(setDoc(doc(ph,'phone_index/'+fp('+962792222222')),{uid:'ph'})));
+// in-app alerts history (moves with the account to a new phone)
+const alertDoc = {kind:'general',title:'T',body:'B',createdAt:'2026-12-04T12:00:00.000',at:Timestamp.now(),read:false};
+await t('user writes own alert', assertSucceeds(setDoc(doc(cust,'users/cust/alerts/a1'),alertDoc)));
+await t('user reads own alerts', assertSucceeds(import('firebase/firestore').then(m=>m.getDocs(m.collection(cust,'users/cust/alerts')))));
+await t('user marks own alert read', assertSucceeds(updateDoc(doc(cust,'users/cust/alerts/a1'),{read:true})));
+await t('other user cannot read alerts', assertFails(import('firebase/firestore').then(m=>m.getDocs(m.collection(owner,'users/cust/alerts')))));
+await t('other user cannot plant an alert', assertFails(setDoc(doc(owner,'users/cust/alerts/x'),alertDoc)));
+await t('alert rejects unknown fields', assertFails(setDoc(doc(cust,'users/cust/alerts/a2'),{...alertDoc,evil:1})));
+await t('user deletes own alert', assertSucceeds(import('firebase/firestore').then(m=>m.deleteDoc(doc(cust,'users/cust/alerts/a1')))));
 // storage
 const sc = env.authenticatedContext('cust').storage();
 const so = env.authenticatedContext('owner').storage();
