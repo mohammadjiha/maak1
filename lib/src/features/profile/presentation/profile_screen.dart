@@ -461,7 +461,8 @@ class _ProfileHeader extends StatelessWidget {
                             gradient: AppGradients.avatar,
                             image: profile.photoUrl.isNotEmpty
                                 ? DecorationImage(
-                                    image: NetworkImage(profile.photoUrl),
+                                    image: ResizeImage(NetworkImage(profile.photoUrl),
+                                        width: 300),
                                     fit: BoxFit.cover,
                                   )
                                 : null,
