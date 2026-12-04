@@ -18,7 +18,10 @@ abstract class OrderRepository {
   Stream<Order?> watchOne(String orderId);
 
   /// يحدّث موقع السائق أثناء التوصيل — يبثّه صاحب المحطة/السائق.
-  Future<void> updateDriverLocation(String orderId, double lat, double lng);
+  /// [speed] بالمتر/ثانية و[heading] بالدرجات (0 = شمال) إن توفّرا، ليقدّر
+  /// المستقبِل موضع المركبة الآن بين التحديثات.
+  Future<void> updateDriverLocation(String orderId, double lat, double lng,
+      {double? speed, double? heading});
 
   /// يحجز توصيل الطلب لهذا الجهاز فيمنع بثّ جهاز آخر. يعيد true إن نجح الحجز
   /// (لا جهاز آخر يحجزه)، وfalse إن كان محجوزاً من جهاز مختلف.
@@ -139,9 +142,15 @@ class FirestoreOrderRepository implements OrderRepository {
   }
 
   @override
-  Future<void> updateDriverLocation(String orderId, double lat, double lng) {
+  Future<void> updateDriverLocation(String orderId, double lat, double lng,
+      {double? speed, double? heading}) {
     return _orders.doc(orderId).update({
-      'driverLocation': {'lat': lat, 'lng': lng},
+      'driverLocation': {
+        'lat': lat,
+        'lng': lng,
+        if (speed != null && speed >= 0) 'speed': speed,
+        if (heading != null && heading >= 0) 'heading': heading,
+      },
       // وقت الخادم لآخر موقع: يكشف للعميل انقطاع إشارة المندوب، ويُعدّ نبضاً
       // يُبقي الحجز حيّاً.
       'driverLocationAt': FieldValue.serverTimestamp(),
@@ -283,12 +292,16 @@ class DevOrderRepository implements OrderRepository {
   }
 
   @override
-  Future<void> updateDriverLocation(
-      String orderId, double lat, double lng) async {
+  Future<void> updateDriverLocation(String orderId, double lat, double lng,
+      {double? speed, double? heading}) async {
     final index = _orders.indexWhere((o) => o.id == orderId);
     if (index == -1) return;
     _orders[index] = _orders[index].copyWith(
-        driverLat: lat, driverLng: lng, driverLocationAt: DateTime.now());
+        driverLat: lat,
+        driverLng: lng,
+        driverSpeed: speed,
+        driverHeading: heading,
+        driverLocationAt: DateTime.now());
     _emit();
   }
 

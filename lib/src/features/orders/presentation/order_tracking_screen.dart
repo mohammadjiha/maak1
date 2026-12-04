@@ -18,6 +18,7 @@ import '../../../core/ui/ds.dart';
 import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
 import '../../stations/application/station_providers.dart';
+import '../application/live_location.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 import 'chat_screen.dart';
@@ -85,7 +86,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
   LatLng? get _shownDriver {
     if (_onPath) return _path!.pointAt(_shownAlong);
     if (_fromPos == null || _toPos == null) return _toPos;
-    final t = Curves.easeInOut.transform(_anim.value);
+    final t = _anim.value; // خطّي: حركة متّصلة بلا توقّف بين التحديثات.
     return LatLng(
       _fromPos!.latitude + (_toPos!.latitude - _fromPos!.latitude) * t,
       _fromPos!.longitude + (_toPos!.longitude - _fromPos!.longitude) * t,
@@ -113,7 +114,12 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
   }
 
   /// يستقبل موقعاً جديداً للمندوب ويثبّته على الطريق.
-  void _onDriverFix(LatLng raw, LatLng customer) {
+  ///
+  /// لا نعرض المركبة حيث كانت لحظة الإرسال بل حيث يُتوقّع أن تكون حين يصل
+  /// التحديث التالي (بسرعتها على الطريق نفسه)، فتبدو الحركة لحظية ومتّصلة
+  /// بدل أن تتأخّر عن الواقع بفاصل تحديث كامل. التحديث التالي يصحّح أي فرق.
+  void _onDriverFix(LatLng raw, LatLng customer,
+      {double? speed, double? heading}) {
     if (_lastFix != null &&
         const Distance().as(LengthUnit.Meter, _lastFix!, raw) < 1) {
       return;
@@ -121,6 +127,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     final first = _lastFix == null;
     _lastFix = raw;
     final duration = _stepDuration();
+    final leadSec = duration.inMilliseconds / 1000;
 
     final path = _path;
     if (path != null) {
@@ -129,8 +136,13 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
       var snap = path.snap(raw, fromAlong: math.max(0, current - 40));
       if (snap == null || snap.offset > _offRouteM) snap = path.snap(raw);
       if (snap != null && snap.offset <= _offRouteM) {
-        var target = snap.along;
-        if (target < current && current - target < _jitterM) target = current;
+        final lead = LiveLocationPolicy.leadMeters(speed, leadSec);
+        var target = math.min(path.length, snap.along + lead);
+        // لا نرجع المركبة للخلف بسبب اهتزاز GPS أو تقدير سبق الواقع قليلاً
+        // (توقّف مفاجئ): تنتظر مكانها حتى يلحقها الموقع الحقيقي.
+        if (target < current && current - target < _jitterM + lead + 10) {
+          target = current;
+        }
         _fromAlong = first || !_onPath ? target : current;
         _toAlong = target;
         _fromPos = null;
@@ -145,7 +157,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     _maybeReroute(raw, customer);
     if (_path == null) {
       _fromPos = _shownDriver ?? raw;
-      _toPos = raw;
+      _toPos = LiveLocationPolicy.projectAhead(raw,
+          speed: speed, heading: heading, seconds: leadSec);
       _anim.duration = duration;
       _anim.forward(from: 0);
     }
@@ -254,7 +267,10 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     // (قبل الانطلاق يُحسب المسار من المحطة).
     if (live.status.isOpen && driver != _lastFix) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _onDriverFix(driver, customer);
+        if (mounted) {
+          _onDriverFix(driver, customer,
+              speed: live.driverSpeed, heading: live.driverHeading);
+        }
       });
     }
     final shownDriver = _shownDriver ?? driver;
