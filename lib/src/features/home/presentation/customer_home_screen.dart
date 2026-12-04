@@ -110,6 +110,8 @@ class _MapAndList extends ConsumerWidget {
             child: StationsMap(
               stations: stations,
               center: origin,
+              // نتتبّع موقعك الحيّ فقط وتبويب الرئيسية ظاهر.
+              followMe: ref.watch(customerTabIndexProvider) == 0,
               onStationTap: (station) => _openStation(context, station),
               onLocateMe: () =>
                   ref.read(deviceLocationProvider.notifier).refresh(),
