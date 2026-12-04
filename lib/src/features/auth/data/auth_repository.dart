@@ -81,12 +81,21 @@ abstract class AuthRepository {
 }
 
 class FirebaseAuthRepository implements AuthRepository {
-  FirebaseAuthRepository(this._auth, {this.beforeSignOut});
+  FirebaseAuthRepository(this._auth, {this.beforeSignOut, this.afterSignIn});
 
   final FirebaseAuth _auth;
 
   /// يُنفَّذ والمستخدم ما يزال مسجّلاً (مثل فصل توكن الإشعارات عن حسابه).
   final Future<void> Function()? beforeSignOut;
+
+  /// يُنفَّذ بعد كل دخول ناجح (بريد أو رمز جوال) دون انتظاره، مثل طلب إيميل
+  /// تنبيه الدخول. إنشاء حساب جديد بالبريد ما بيعتبر دخولاً.
+  final Future<void> Function()? afterSignIn;
+
+  void _signedIn() {
+    final hook = afterSignIn;
+    if (hook != null) unawaited(hook());
+  }
 
   @override
   Stream<String?> authStateChanges() =>
@@ -123,6 +132,7 @@ class FirebaseAuthRepository implements AuthRepository {
       verificationCompleted: (credential) async {
         try {
           final result = await _auth.signInWithCredential(credential);
+          _signedIn();
           await onAutoVerified
               ?.call(result.additionalUserInfo?.isNewUser ?? false);
           // التحقق الفوري يحدث أحياناً دون codeSent: ننهي الانتظار هنا.
@@ -178,6 +188,7 @@ class FirebaseAuthRepository implements AuthRepository {
         smsCode: code,
       );
       final result = await _auth.signInWithCredential(credential);
+      _signedIn();
       return result.additionalUserInfo?.isNewUser ?? false;
     } on FirebaseAuthException catch (e) {
       throw AuthFailure.fromCode(e.code);
@@ -200,6 +211,7 @@ class FirebaseAuthRepository implements AuthRepository {
   }) async {
     try {
       await _auth.signInWithEmailAndPassword(email: email, password: password);
+      _signedIn();
     } on FirebaseAuthException catch (e) {
       throw AuthFailure.fromCode(e.code);
     }

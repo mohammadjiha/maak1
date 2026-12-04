@@ -676,3 +676,233 @@ exports.adminPasswordAction = onCall(async (request) => {
   }
   throw new HttpsError("invalid-argument", "إجراء غير معروف.");
 });
+
+// ـــــــــ تنبيه تسجيل الدخول ـــــــــ
+
+// إيميل مع كل تسجيل دخول ناجح (حتى من نفس الجهاز)، وزر «مش أنا» يفتح صفحة
+// تؤمّن الحساب. الإرسال عبر SMTP: `firebase functions:secrets:set SMTP_URL`
+// بصيغة smtps://user:pass@smtp.example.com:465 (التفاصيل في docs/login-alerts.md).
+const {defineSecret} = require("firebase-functions/params");
+const {onRequest} = require("firebase-functions/v2/https");
+const nodemailer = require("nodemailer");
+const alert = require("./login_alert");
+
+const SMTP_URL = defineSecret("SMTP_URL");
+
+const PROJECT_ID = process.env.GCLOUD_PROJECT ||
+  JSON.parse(process.env.FIREBASE_CONFIG || "{}").projectId;
+
+/** رابط صفحة «مش أنا» (دالة notMe) على المشروع الحقيقي أو المحاكي. */
+function notMeBaseUrl() {
+  if (process.env.FUNCTIONS_EMULATOR === "true") {
+    return `http://127.0.0.1:5001/${PROJECT_ID}/us-central1/notMe`;
+  }
+  return `https://us-central1-${PROJECT_ID}.cloudfunctions.net/notMe`;
+}
+
+/**
+ * عنوان المرسل: MAIL_FROM من functions/.env (اختياري، مثل
+ * `MAIL_FROM="غيث <no-reply@example.com>"`)، وإلا حساب SMTP نفسه.
+ */
+function mailFrom(smtpUrl) {
+  const from = process.env.MAIL_FROM;
+  if (from) return from;
+  try {
+    const user = decodeURIComponent(new URL(smtpUrl).username);
+    return user.includes("@") ? `غيث <${user}>` : undefined;
+  } catch (e) {
+    return undefined;
+  }
+}
+
+/** بريد التنبيه: بريد الدخول المؤكَّد، أو بريد الملف الشخصي لحساب الجوال. */
+async function alertEmailFor(user) {
+  const hasPassword = user.providerData.some((p) => p.providerId === "password");
+  // حساب بريد لم يُؤكَّد: العنوان قد لا يكون لصاحبه، والتطبيق مقفل أصلاً.
+  if (user.email && (user.emailVerified || !hasPassword)) return user.email;
+  if (hasPassword) return "";
+  const profile = await db.collection("users").doc(user.uid).get();
+  const email = String(profile.get("email") || "").trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "";
+}
+
+exports.notifySignIn = onCall({secrets: [SMTP_URL]}, async (request) => {
+  const auth = request.auth;
+  if (!auth) throw new HttpsError("unauthenticated", "سجّل الدخول أولاً.");
+  const uid = auth.uid;
+  const authTime = Number(auth.token.auth_time) || 0;
+  const now = Date.now();
+  // التنبيه لدخول حصل للتو فقط؛ جلسة قديمة مستعادة ما بتعتبر دخولاً جديداً.
+  if (!authTime || now / 1000 - authTime > alert.MAX_SIGN_IN_AGE_S) {
+    return {sent: false, reason: "stale"};
+  }
+
+  // وثيقة لكل دخول (uid + وقته): التطبيق لو نادى مرتين ما بيوصل إيميلين.
+  const ref = db.collection("loginAlerts").doc(`${uid}_${authTime}`);
+  const {token, hash} = alert.newToken();
+  const raw = request.rawRequest;
+  const userAgent = (raw && raw.get && raw.get("user-agent")) || "";
+  const ip = String((raw && raw.ip) || "").replace(/^::ffff:/, "");
+  const signedInAt = new Date(authTime * 1000);
+  const device = alert.describeDevice(request.data && request.data.device,
+      userAgent);
+  const method = alert.describeMethod(auth.token.firebase &&
+      auth.token.firebase.sign_in_provider);
+  try {
+    await ref.create({
+      uid,
+      tokenHash: hash,
+      signedInAt: Timestamp.fromDate(signedInAt),
+      expiresAt: Timestamp.fromMillis(now + alert.NOT_ME_TTL_MS),
+      device,
+      method,
+      ip,
+      status: "pending",
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch (e) {
+    if (e.code === 6) return {sent: false, reason: "duplicate"}; // ALREADY_EXISTS
+    throw e;
+  }
+
+  const user = await getAuth().getUser(uid);
+  const to = await alertEmailFor(user);
+  if (!to) {
+    await ref.update({status: "no-email"});
+    return {sent: false, reason: "no-email"};
+  }
+  const profile = await db.collection("users").doc(uid).get();
+  const name = alert.clean(String(profile.get("fullName") || ""), 40)
+      .split(" ")[0];
+  const mail = alert.renderLoginAlertEmail({
+    name,
+    when: alert.formatAmmanTime(signedInAt),
+    device,
+    method,
+    ip,
+    notMeUrl: `${notMeBaseUrl()}?t=${token}`,
+  });
+
+  const smtpUrl = SMTP_URL.value();
+  if (!smtpUrl) {
+    console.warn("SMTP_URL غير مضبوط: تنبيه الدخول لم يُرسل", uid);
+    await ref.update({status: "smtp-not-configured", to});
+    return {sent: false, reason: "smtp-not-configured"};
+  }
+  try {
+    await nodemailer.createTransport(smtpUrl).sendMail({
+      from: mailFrom(smtpUrl),
+      to,
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.text,
+    });
+  } catch (e) {
+    console.error("فشل إرسال تنبيه الدخول", uid, e.message);
+    await ref.update({status: "failed", to, error: String(e.message).slice(0, 200)});
+    return {sent: false, reason: "send-failed"};
+  }
+  await ref.update({status: "sent", to, sentAt: FieldValue.serverTimestamp()});
+  return {sent: true};
+});
+
+/** رؤوس صفحة «مش أنا»: الرمز في الرابط، فلا كاش ولا Referer ولا إطارات. */
+function securePage(res, status, html) {
+  res.set({
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy":
+      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://*.firebaseapp.com; frame-ancestors 'none'",
+  });
+  res.status(status).send(html);
+}
+
+const expiredPage = () => alert.renderPage({
+  title: "الرابط غير صالح",
+  tone: "danger",
+  body: "<p>هذا الرابط منتهي أو غير صحيح. إذا شاكك بدخول غريب، افتح التطبيق وغيّر كلمة المرور من «حسابي»، أو اطلب رابط استعادة كلمة المرور من شاشة الدخول.</p>",
+});
+
+// صفحة «مش أنا». الفتح (GET) يعرض التفاصيل وزر تأكيد فقط، لأن برامج حماية
+// البريد تفتح الروابط تلقائياً؛ التأمين الفعلي بعد الضغط (POST).
+exports.notMe = onRequest(async (req, res) => {
+  if (req.method !== "GET" && req.method !== "POST") {
+    res.status(405).send("");
+    return;
+  }
+  const token = String((req.method === "POST" ? req.body && req.body.t :
+    req.query.t) || "");
+  if (!/^[A-Za-z0-9_-]{30,60}$/.test(token)) {
+    securePage(res, 400, expiredPage());
+    return;
+  }
+  const snap = await db.collection("loginAlerts")
+      .where("tokenHash", "==", alert.hashToken(token)).limit(1).get();
+  const doc = snap.docs[0];
+  if (!doc || doc.get("expiresAt").toMillis() < Date.now()) {
+    securePage(res, 410, expiredPage());
+    return;
+  }
+  const a = doc.data();
+
+  if (req.method === "GET") {
+    securePage(res, 200, alert.renderPage({
+      title: "ما تعرّفت على هذا الدخول؟",
+      body: `
+<p>هاي العملية اللي وصلك عنها التنبيه:</p>
+<div class="box">
+  <div><b>الوقت:</b> ${alert.esc(alert.formatAmmanTime(a.signedInAt.toDate()))}</div>
+  <div><b>الجهاز:</b> ${alert.esc(a.device)}</div>
+</div>
+<p>لما تضغط «أمّن حسابي»:</p>
+<ul>
+  <li>بنسجّل خروج حسابك من <b>كل الأجهزة</b>، ومنها الجهاز الغريب.</li>
+  <li>بننقلك لصفحة Firebase الآمنة لتختار <b>كلمة مرور جديدة</b>.</li>
+</ul>
+<form method="POST">
+  <input type="hidden" name="t" value="${alert.esc(token)}">
+  <button type="submit">أمّن حسابي</button>
+</form>
+<p class="muted" style="margin-top:14px">إذا كنت أنت اللي دخلت، سكّر هاي الصفحة وما في داعي تعمل شي.</p>`,
+    }));
+    return;
+  }
+
+  // POST: خروج من كل الأجهزة، وفصل إشعارات الأجهزة كلها (كل جهاز يسجّل
+  // توكنه من جديد لما صاحبه يدخل)، ثم رابط تغيير كلمة المرور.
+  const uid = a.uid;
+  let user;
+  try {
+    user = await getAuth().getUser(uid);
+  } catch (e) {
+    securePage(res, 410, expiredPage());
+    return;
+  }
+  await getAuth().revokeRefreshTokens(uid);
+  await db.collection("users").doc(uid).update({fcmTokens: []}).catch(() => {});
+  await doc.ref.update({
+    notMeAt: FieldValue.serverTimestamp(),
+    notMeCount: FieldValue.increment(1),
+  });
+  console.warn("مش أنا: تم تأمين الحساب", uid, doc.id);
+
+  const hasPassword = user.providerData.some((p) => p.providerId === "password");
+  if (hasPassword && user.email) {
+    const link = await getAuth().generatePasswordResetLink(user.email);
+    res.set({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"});
+    res.redirect(303, `${link}&lang=ar`);
+    return;
+  }
+  // حساب الجوال يدخل برمز SMS على رقمه، فما إله كلمة مرور تتغيّر.
+  securePage(res, 200, alert.renderPage({
+    title: "تم تأمين حسابك",
+    tone: "ok",
+    body: `
+<p>سجّلنا خروج حسابك من كل الأجهزة. الجهاز الغريب بيطلع من الحساب خلال دقائق.</p>
+<p>حسابك بيدخل برمز يوصل على رقم جوالك فقط، فما في كلمة مرور تتغيّر. ادخل من جديد من التطبيق برقمك.</p>
+<p class="muted">إذا وصلك رمز دخول ما طلبته، لا تعطيه لحدا أبداً.</p>`,
+  }));
+});

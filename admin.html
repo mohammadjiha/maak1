@@ -171,6 +171,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-functions-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -256,6 +257,9 @@ async function doLogin(){
   btn.disabled = true; btn.textContent = 'جارٍ الدخول…';
   try{
     await auth.signInWithEmailAndPassword($('email').value.trim(), $('password').value);
+    // إيميل «تسجيل دخول إلى حسابك» لصاحب الحساب؛ فشله لا يوقف الدخول.
+    firebase.functions().httpsCallable('notifySignIn')({device: {platform: 'web'}})
+      .catch(() => {});
   }catch(e){
     err.textContent = 'تعذّر الدخول: تحقّق من البريد وكلمة المرور.';
     err.classList.remove('hidden');
