@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/notifications/push_service.dart';
 import '../data/auth_repository.dart';
 import '../data/phone_index_repository.dart';
+import '../data/sign_in_alert.dart';
 
 /// يُضبط في [main]: هل نجحت تهيئة Firebase؟
 /// إن لم تنجح نستخدم نسخة تطوير محلية حتى تبقى الواجهات قابلة للتشغيل.
@@ -20,6 +21,8 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
       beforeSignOut: kIsWeb
           ? null
           : () => ref.read(pushServiceProvider).forgetDevice(),
+      // إيميل «تسجيل دخول إلى حسابك» مع كل دخول ناجح.
+      afterSignIn: () => SignInAlert().notify(),
     );
   }
   debugPrint('Firebase غير مهيّأ — يعمل التطبيق بوضع التطوير (رمز التحقق 123456)');

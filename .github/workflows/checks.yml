@@ -63,6 +63,9 @@ jobs:
         working-directory: tool/rules_test
       - run: npm run test:auth
         working-directory: tool/rules_test
+      # إيميل تنبيه الدخول مع خادم SMTP وهمي، وصفحة «مش أنا».
+      - run: npm run test:login-alert
+        working-directory: tool/rules_test
 
   flutter-tests:
     runs-on: ubuntu-latest

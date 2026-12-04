@@ -64,3 +64,7 @@ functions/node_modules/
 # اعتماديات اختبارات القواعد — تُثبَّت بـ npm install
 tool/rules_test/node_modules/
 /node_modules/
+
+# أسرار الدوال المحلية (المحاكي) ونماذج اختبار تنبيه الدخول
+functions/.secret.local
+tool/rules_test/*_sample.html
