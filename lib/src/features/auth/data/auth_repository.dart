@@ -58,6 +58,25 @@ abstract class AuthRepository {
 
   Future<void> sendPasswordResetEmail(String email);
 
+  /// هل للحساب كلمة مرور؟ حساب الجوال يدخل برمز SMS فقط، فلا كلمة مرور له.
+  bool get hasPassword;
+
+  /// حساب بريد لم يؤكّد صاحبه بريده بعد (الضغط على رابط التأكيد).
+  bool get needsEmailVerification;
+
+  /// يرسل رابط تأكيد البريد للبريد المسجّل في الحساب الحالي.
+  Future<void> sendEmailVerification();
+
+  /// يحدّث بيانات الحساب من الخادم ويعيد true إن أُكّد البريد.
+  Future<bool> reloadEmailVerified();
+
+  /// يغيّر كلمة المرور بعد التحقق من الحالية. Firebase يُلغي جلسات الحساب
+  /// على الأجهزة الأخرى بعد التغيير، والقديمة تُرفض بكل الواجهات.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  });
+
   Future<void> signOut();
 }
 
@@ -199,12 +218,82 @@ class FirebaseAuthRepository implements AuthRepository {
     } on FirebaseAuthException catch (e) {
       throw AuthFailure.fromCode(e.code);
     }
+    // رابط التأكيد يثبت أن البريد لصاحبه؛ التطبيق لا يفتح قبل الضغط عليه.
+    // فشل الإرسال هنا لا يلغي الحساب: شاشة التأكيد فيها «إعادة الإرسال».
+    try {
+      await sendEmailVerification();
+    } on AuthFailure {
+      // يُعاد من شاشة التأكيد.
+    }
   }
 
   @override
   Future<void> sendPasswordResetEmail(String email) async {
     try {
+      // قالب رسالة Firebase يتبع لغة الطلب: نطلبها بالعربي بدل الإنجليزي.
+      await _auth.setLanguageCode('ar');
       await _auth.sendPasswordResetEmail(email: email);
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure.fromCode(e.code);
+    }
+  }
+
+  @override
+  bool get hasPassword =>
+      _auth.currentUser?.providerData
+          .any((p) => p.providerId == EmailAuthProvider.PROVIDER_ID) ??
+      false;
+
+  @override
+  bool get needsEmailVerification {
+    final user = _auth.currentUser;
+    return user != null && hasPassword && !user.emailVerified;
+  }
+
+  @override
+  Future<void> sendEmailVerification() async {
+    try {
+      await _auth.setLanguageCode('ar');
+      await _auth.currentUser?.sendEmailVerification();
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure.fromCode(e.code);
+    }
+  }
+
+  @override
+  Future<bool> reloadEmailVerified() async {
+    try {
+      await _auth.currentUser?.reload();
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure.fromCode(e.code);
+    }
+    return !needsEmailVerification;
+  }
+
+  @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null || !hasPassword) {
+      throw const AuthFailure('هذا الحساب يدخل برقم الجوال وما إله كلمة مرور.');
+    }
+    try {
+      // Firebase يطلب دخولاً حديثاً لتغيير كلمة المرور؛ التحقق من الحالية
+      // يحقق ذلك ويمنع من يمسك الجهاز مفتوحاً من تغييرها.
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: currentPassword),
+      );
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        throw AuthFailure('كلمة المرور الحالية غير صحيحة.', e.code);
+      }
+      throw AuthFailure.fromCode(e.code);
+    }
+    try {
+      await user.updatePassword(newPassword);
     } on FirebaseAuthException catch (e) {
       throw AuthFailure.fromCode(e.code);
     }
@@ -292,7 +381,12 @@ class DevAuthRepository implements AuthRepository {
     required String password,
   }) async {
     await _delay();
-    if (password.length < 6) throw AuthFailure.fromCode('wrong-password');
+    final known = _passwords[email];
+    if (password.length < 6 || (known != null && known != password)) {
+      throw AuthFailure.fromCode('wrong-password');
+    }
+    _passwords[email] = password;
+    _email = email;
     _emit('dev-user');
   }
 
@@ -302,12 +396,53 @@ class DevAuthRepository implements AuthRepository {
     required String password,
   }) async {
     await _delay();
+    if (_passwords.containsKey(email)) {
+      throw AuthFailure.fromCode('email-already-in-use');
+    }
+    _passwords[email] = password;
+    _email = email;
     _emit('dev-user');
   }
 
   @override
   Future<void> sendPasswordResetEmail(String email) => _delay();
 
+  /// كلمات مرور حسابات البريد في نسخة التطوير، لتجربة تغيير كلمة المرور.
+  final _passwords = <String, String>{};
+  String? _email;
+
   @override
-  Future<void> signOut() async => _emit(null);
+  bool get hasPassword => _userId != null && _email != null;
+
+  @override
+  bool get needsEmailVerification => false;
+
+  @override
+  Future<void> sendEmailVerification() => _delay();
+
+  @override
+  Future<bool> reloadEmailVerified() async => true;
+
+  @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _delay();
+    final email = _email;
+    if (_userId == null || email == null) {
+      throw const AuthFailure('هذا الحساب يدخل برقم الجوال وما إله كلمة مرور.');
+    }
+    if (_passwords[email] != currentPassword) {
+      throw const AuthFailure('كلمة المرور الحالية غير صحيحة.', 'wrong-password');
+    }
+    if (newPassword.length < 6) throw AuthFailure.fromCode('weak-password');
+    _passwords[email] = newPassword;
+  }
+
+  @override
+  Future<void> signOut() async {
+    _email = null;
+    _emit(null);
+  }
 }

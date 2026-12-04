@@ -22,6 +22,7 @@ import '../application/account_deletion_controller.dart';
 import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/domain/auth_failure.dart';
+import '../../auth/presentation/change_password_screen.dart';
 import '../../legal/legal_screen.dart';
 import '../../payments/presentation/payment_methods_screen.dart';
 import '../../payments/presentation/payment_history_screen.dart';
@@ -177,6 +178,13 @@ class ProfileScreen extends ConsumerWidget {
                     icon: Icons.person_outline_rounded,
                     onTap: () => push(EditProfileScreen(profile: profile)),
                   ),
+                  // حساب الجوال يدخل برمز SMS فقط، فما إله كلمة مرور يغيّرها.
+                  if (ref.watch(authRepositoryProvider).hasPassword)
+                    _SettingsTile(
+                      title: 'تغيير كلمة المرور',
+                      icon: Icons.password_rounded,
+                      onTap: () => push(const ChangePasswordScreen()),
+                    ),
                   _SettingsTile(
                     title: 'العناوين المحفوظة',
                     icon: Icons.place_outlined,

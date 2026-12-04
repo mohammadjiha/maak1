@@ -8,16 +8,33 @@ const {
   onDocumentWritten,
 } = require("firebase-functions/v2/firestore");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
+const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {setGlobalOptions} = require("firebase-functions/v2");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
+const {getAuth} = require("firebase-admin/auth");
 const {createHash} = require("crypto");
 
 initializeApp();
+
+// حد أعلى للنسخ لكل دالة حتى لا يتخطى النشر حصة الـ CPU في المنطقة.
+setGlobalOptions({maxInstances: 10});
 const db = getFirestore();
 
 /** مدة انتظار رد المحطة قبل الإلغاء التلقائي. */
 const PENDING_TIMEOUT_MIN = 30;
+
+/**
+ * حد الطلبات المفتوحة لكل عميل (rate limit). حساب واحد ما بيقدر يغرق
+ * المحطات بطلبات وهمية: الطلب اللي بيتخطى الحد بينلغى فوراً قبل ما يوصل
+ * إشعاره للمحطة.
+ */
+const MAX_PENDING_PER_CUSTOMER = 3;
+
+/** حد ثاني للطلبات المتتالية بسرعة: كم طلب مسموح خلال نافذة قصيرة. */
+const BURST_WINDOW_MIN = 10;
+const MAX_ORDERS_PER_BURST = 5;
 
 /** يعيد قائمة توكنات FCM لمستخدم. */
 async function tokensForUser(uid) {
@@ -140,6 +157,8 @@ exports.onNewOrder = onDocumentCreated("orders/{orderId}", async (event) => {
   const order = event.data && event.data.data();
   if (!order || !order.stationId || order.isTest) return;
   const {orderId} = event.params;
+  const limited = await enforceOrderRateLimit(event.data.ref, order);
+  if (limited) return;
   const ownerId = await stationOwner(order.stationId);
   const total = Number(order.total || 0).toFixed(2);
   const who = order.customerName ? ` من ${order.customerName}` : "";
@@ -147,6 +166,66 @@ exports.onNewOrder = onDocumentCreated("orders/{orderId}", async (event) => {
       `طلب ${num(order)}${who} بقيمة ${total} د.أ — بانتظار قبولك`,
       orderData(orderId), `order_${orderId}_new`);
 });
+
+/**
+ * يلغي الطلب الجديد إن تخطى العميل حد الطلبات المفتوحة أو حد الطلبات
+ * المتتالية. يعيد true إن أُلغي الطلب.
+ *
+ * الاستعلام بحقل مساواة واحد (customerId) فلا يحتاج فهرساً مركّباً، والفلترة
+ * بالحالة والوقت هنا.
+ */
+async function enforceOrderRateLimit(ref, order) {
+  const customerId = order.customerId;
+  if (!customerId) return false;
+  // طلبات المشرف (لوحة الإدارة) لا تخضع للحد.
+  if ((await db.collection("admins").doc(customerId).get()).exists) {
+    return false;
+  }
+  const snap = await db.collection("orders")
+      .where("customerId", "==", customerId).get();
+  const since = Date.now() - BURST_WINDOW_MIN * 60 * 1000;
+  let pending = 0;
+  let recent = 0;
+  snap.forEach((doc) => {
+    const o = doc.data();
+    if (o.isTest) return;
+    if (o.status === "pending") pending++;
+    const created = o.serverCreatedAt instanceof Timestamp ?
+      o.serverCreatedAt.toMillis() :
+      Date.parse(o.createdAt || "");
+    if (created && created >= since) recent++;
+  });
+  let reason = null;
+  if (pending > MAX_PENDING_PER_CUSTOMER) {
+    reason = `عندك ${MAX_PENDING_PER_CUSTOMER} طلبات بانتظار رد المحطات. ` +
+      "استنى رد عليهم أو ألغِ واحد قبل طلب جديد.";
+  } else if (recent > MAX_ORDERS_PER_BURST) {
+    reason = `طلبات كثيرة خلال ${BURST_WINDOW_MIN} دقائق. جرّب بعد شوي.`;
+  }
+  if (!reason) return false;
+  const nowIso = new Date().toISOString();
+  try {
+    // فقط إن بقي الطلب «قيد المراجعة» (ما قبلته محطة بنفس اللحظة).
+    await db.runTransaction(async (tx) => {
+      const cur = await tx.get(ref);
+      if (!cur.exists || cur.get("status") !== "pending") return;
+      tx.update(ref, {
+        status: "cancelled",
+        cancelledBy: "system",
+        cancelReason: reason,
+        rateLimited: true,
+        statusUpdatedAt: nowIso,
+        statusHistory: FieldValue.arrayUnion(
+            {status: "cancelled", at: nowIso}),
+      });
+    });
+  } catch (error) {
+    console.error("rate limit cancel failed", ref.path, error);
+    return false;
+  }
+  console.warn("order rate limited", {customerId, order: ref.id, reason});
+  return true;
+}
 
 /** يعيد حساب متوسط تقييم المحطة وعدد تقييماتها من وثائق التقييم. */
 async function recomputeRating(stationId) {
@@ -231,6 +310,10 @@ exports.onOrderStatusChange = onDocumentUpdated(
           if (o.cancelledBy === "customer") {
             return toOwner("ألغى العميل طلبه",
                 `أُلغي الطلب ${num(o)} من العميل${reasonSuffix(o)}`);
+          }
+          if (o.cancelledBy === "system" && o.rateLimited) {
+            // المحطة ما وصلها إشعار الطلب أصلاً، فما في داعي نبلّغها.
+            return toCustomer("ما انبعت طلبك", o.cancelReason || "");
           }
           if (o.cancelledBy === "system") {
             await toOwner("أُلغي طلب تلقائياً",
@@ -389,15 +472,35 @@ exports.onStationUpdated = onDocumentUpdated(
             `review_${stationId}_${st.reviewStatus}`);
       }
 
+      // نسخ قديمة من التطبيق كانت تكتب المستندات على وثيقة المحطة نفسها.
       const newDocs = KYC_DOCS.some((k) => st[k] && st[k] !== before[k]);
-      if (newDocs && !st.isVerified && !st.blocked) {
-        await sendToAdmins("مستندات توثيق جديدة",
-            `أرسلت ${st.name || "محطة"} مستندات للمراجعة`,
-            adminData("kyc", stationId),
-            `kyc_${stationId}_` + createHash("sha1")
-                .update(KYC_DOCS.map((k) => st[k] || "").join("|"))
-                .digest("hex").slice(0, 12));
-      }
+      if (newDocs) await notifyKycDocs(stationId, st, st);
+    },
+);
+
+/** يبلّغ المشرفين بمستندات توثيق جديدة من محطة لم تُوثَّق بعد. */
+async function notifyKycDocs(stationId, st, docs) {
+  if (!st || st.isVerified || st.blocked) return;
+  await sendToAdmins("مستندات توثيق جديدة",
+      `أرسلت ${st.name || "محطة"} مستندات للمراجعة`,
+      adminData("kyc", stationId),
+      `kyc_${stationId}_` + createHash("sha1")
+          .update(KYC_DOCS.map((k) => docs[k] || "").join("|"))
+          .digest("hex").slice(0, 12));
+}
+
+// مستندات التوثيق في الوثيقة الخاصة stations/{id}/private/kyc (لا يقرأها
+// إلا صاحب المحطة والمشرف) ← إشعار المشرفين بالمستند الجديد.
+exports.onStationKycDocs = onDocumentWritten(
+    "stations/{stationId}/private/kyc",
+    async (event) => {
+      const before = (event.data.before && event.data.before.data()) || {};
+      const after = event.data.after && event.data.after.data();
+      if (!after) return;
+      if (!KYC_DOCS.some((k) => after[k] && after[k] !== before[k])) return;
+      const {stationId} = event.params;
+      const st = (await db.collection("stations").doc(stationId).get()).data();
+      await notifyKycDocs(stationId, st, after);
     },
 );
 
@@ -434,6 +537,19 @@ exports.onWalletRequestUpdated = onDocumentUpdated(
         return sendToUser(r.uid, `رُفض طلب ال${walletLabel(r)}`,
             `${money(r)} — تواصل مع الدعم للاستفسار`, {}, tag);
       }
+    },
+);
+
+// تجربة مجانية فعّلها المشرف ← صاحب المحطة.
+exports.onTrialActivated = onDocumentCreated(
+    "subscriptions/{subId}",
+    async (event) => {
+      const sub = event.data && event.data.data();
+      if (!sub || !sub.isTrial) return;
+      const days = sub.durationDays ? ` لمدة ${sub.durationDays} يوم` : "";
+      await sendToUser(sub.ownerId, "تفعّلت التجربة المجانية لمحطتك 🎁",
+          `اشتراكك مجاني${days} من إدارة غيث`, {},
+          `trial_${event.params.subId}`);
     },
 );
 
@@ -512,3 +628,51 @@ exports.onTicketMessage = onDocumentCreated(
       }
     },
 );
+
+// ـــــــــ كلمة المرور من لوحة المشرف ـــــــــ
+
+// إدارة دخول مستخدم بكلمة المرور (للمشرف وحده): معرفة حالة حساب الدخول،
+// توليد رابط إعادة تعيين يبعته المشرف للمستخدم بنفسه (واتساب مثلاً)، أو تعيين
+// كلمة مرور جديدة مباشرة. يحتاج Admin SDK فلا يُنفَّذ من التطبيق.
+exports.adminPasswordAction = onCall(async (request) => {
+  const caller = request.auth && request.auth.uid;
+  if (!caller || !(await db.collection("admins").doc(caller).get()).exists) {
+    throw new HttpsError("permission-denied", "هذا الإجراء للمشرف فقط.");
+  }
+  const {uid, action, password} = request.data || {};
+  if (typeof uid !== "string" || !uid) {
+    throw new HttpsError("invalid-argument", "معرّف المستخدم ناقص.");
+  }
+
+  let user;
+  try {
+    user = await getAuth().getUser(uid);
+  } catch (e) {
+    throw new HttpsError("not-found",
+        "ما في حساب دخول لهذا المستخدم (يمكن انحذف من Firebase Authentication).");
+  }
+  const email = user.email || "";
+  const hasPassword = user.providerData.some((p) => p.providerId === "password");
+
+  if (action === "status") {
+    return {email, hasPassword, phone: user.phoneNumber || ""};
+  }
+  if (!email) {
+    throw new HttpsError("failed-precondition",
+        "هذا الحساب بيدخل برقم الجوال وما إله بريد، فما في كلمة مرور.");
+  }
+  if (action === "link") {
+    const link = await getAuth().generatePasswordResetLink(email);
+    return {email, link};
+  }
+  if (action === "set") {
+    if (typeof password !== "string" || password.length < 6 ||
+        password.length > 128) {
+      throw new HttpsError("invalid-argument",
+          "كلمة المرور لازم تكون 6 أحرف على الأقل.");
+    }
+    await getAuth().updateUser(uid, {password});
+    return {email, ok: true};
+  }
+  throw new HttpsError("invalid-argument", "إجراء غير معروف.");
+});

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'admin_nav.dart';
 import 'sections/admin_analytics_screen.dart';
 import 'sections/admin_announcements_screen.dart';
+import 'sections/admin_chats_screen.dart';
 import 'sections/admin_coverage_screen.dart';
 import 'sections/admin_dashboard_screen.dart';
 import 'sections/admin_finance_screen.dart';
@@ -28,6 +29,7 @@ Widget adminSectionScreen(AdminSection s) => switch (s) {
       AdminSection.finance => const AdminFinanceScreen(),
       AdminSection.plans => const AdminPlansScreen(),
       AdminSection.support => const AdminSupportScreen(),
+      AdminSection.chats => const AdminChatsScreen(),
       AdminSection.reviews => const AdminReviewsScreen(),
       AdminSection.reports => const AdminReportsScreen(),
       AdminSection.announcements => const AdminAnnouncementsScreen(),

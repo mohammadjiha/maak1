@@ -32,13 +32,17 @@ class OwnerShell extends ConsumerStatefulWidget {
 
 class _OwnerShellState extends ConsumerState<OwnerShell> {
 
+  // في الشريط تظهر أيقونة التبويب وحدها (الاسم للمختار فقط)، فكل أيقونة
+  // تدلّ مباشرة على محتوى شاشتها.
   static const _tabs = [
-    // «الرئيسية» هي لوحة التقارير والتحليلات، فأيقونتها تعبّر عن ذلك.
-    (icon: Icons.insights_outlined, active: Icons.insights_rounded, label: 'الرئيسية'),
-    (icon: Icons.receipt_long_outlined, active: Icons.receipt_long_rounded, label: 'الطلبات'),
-    (icon: Icons.water_drop_outlined, active: Icons.water_drop_rounded, label: 'المنتجات'),
+    // «الرئيسية» هي لوحة التقارير والتحليلات.
+    (icon: Icons.analytics_outlined, active: Icons.analytics_rounded, label: 'الرئيسية'),
+    // الطلبات: صندوق الطلبات الواردة، وعليه شارة الجديد منها.
+    (icon: Icons.move_to_inbox_outlined, active: Icons.move_to_inbox_rounded, label: 'الطلبات'),
+    // المنتجات: كتالوج المحطة ومخزونها.
+    (icon: Icons.inventory_2_outlined, active: Icons.inventory_2_rounded, label: 'المنتجات'),
     (icon: Icons.account_balance_wallet_outlined, active: Icons.account_balance_wallet_rounded, label: 'المحفظة'),
-    (icon: Icons.person_outline_rounded, active: Icons.person_rounded, label: 'حسابي'),
+    (icon: Icons.account_circle_outlined, active: Icons.account_circle_rounded, label: 'حسابي'),
   ];
 
   @override

@@ -200,62 +200,60 @@ class _CountryPicker extends StatelessWidget {
   final Country value;
   final ValueChanged<Country> onChanged;
 
+  // قائمة منبثقة بدل DropdownButton: عرض قائمة الأخير يساوي عرض الزر
+  // (العلم والمفتاح فقط) فيفيض اسم الدولة، أما هذه فتأخذ عرض محتواها.
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 10, end: 4),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<Country>(
-          value: value,
-          borderRadius: AppRadius.control,
-          dropdownColor: AppColors.surface,
-          icon: const Icon(Icons.keyboard_arrow_down_rounded,
-              color: AppColors.textSecondary),
-          onChanged: (country) {
-            if (country != null) onChanged(country);
-          },
-          // في القائمة المفتوحة: العلم والاسم والمفتاح؛ في الحقل: العلم والمفتاح.
-          selectedItemBuilder: (_) => [
-            for (final country in supportedCountries)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(country.flag, style: const TextStyle(fontSize: 20)),
-                  const SizedBox(width: 6),
-                  Text(
-                    country.dialCode,
-                    textDirection: TextDirection.ltr,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
+    return PopupMenuButton<Country>(
+      initialValue: value,
+      onSelected: onChanged,
+      tooltip: 'مفتاح الدولة',
+      color: AppColors.surface,
+      position: PopupMenuPosition.under,
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.control),
+      itemBuilder: (_) => [
+        for (final country in supportedCountries)
+          PopupMenuItem(
+            value: country,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(country.flag, style: const TextStyle(fontSize: 20)),
+                const SizedBox(width: 10),
+                Text(country.name),
+                const SizedBox(width: 12),
+                Text(
+                  country.dialCode,
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
                   ),
-                ],
-              ),
-          ],
-          items: [
-            for (final country in supportedCountries)
-              DropdownMenuItem(
-                value: country,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(country.flag, style: const TextStyle(fontSize: 20)),
-                    const SizedBox(width: 8),
-                    Text(country.name),
-                    const SizedBox(width: 8),
-                    Text(
-                      country.dialCode,
-                      textDirection: TextDirection.ltr,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
                 ),
+              ],
+            ),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(
+            start: 12, end: 6, top: 14, bottom: 14),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(value.flag, style: const TextStyle(fontSize: 20)),
+            const SizedBox(width: 6),
+            Text(
+              value.dialCode,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
               ),
+            ),
+            const SizedBox(width: 2),
+            const Icon(Icons.keyboard_arrow_down_rounded,
+                color: AppColors.textSecondary),
           ],
         ),
       ),

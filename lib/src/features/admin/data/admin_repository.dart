@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../auth/data/phone_index_repository.dart';
 import '../../orders/domain/order.dart';
 import '../../support/data/ticket_repository.dart';
 import '../../support/domain/ticket.dart';
@@ -93,6 +95,31 @@ class AdminRepository {
       .orderBy('createdAt')
       .snapshots()
       .map((s) => s.docs.map(AdminDoc.fromSnapshot).toList());
+
+  /// رسائل أي محادثة (طلب، أو محادثة عامة بين عميل ومحطة) بترتيب زمني.
+  Stream<List<AdminDoc>> watchMessages(String path) => _db
+      .collection(path)
+      .orderBy('createdAt')
+      .snapshots()
+      .map((s) => s.docs.map(AdminDoc.fromSnapshot).toList());
+
+  /// كل المحادثات العامة بين العملاء والمحطات (collectionGroup).
+  Stream<List<AdminDoc>> watchAllStationChats() => _db
+      .collectionGroup('customerChats')
+      .snapshots()
+      .map((s) => s.docs.map(AdminDoc.fromSnapshot).toList());
+
+  /// آخر عمليات محفظة مستخدم.
+  Stream<List<AdminDoc>> watchWalletTransactions(String uid,
+          {int limit = 30}) =>
+      _db
+          .collection('wallets')
+          .doc(uid)
+          .collection('transactions')
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .snapshots()
+          .map((s) => s.docs.map(AdminDoc.fromSnapshot).toList());
 
   Future<List<AdminDoc>> fetchSub(String path, {int limit = 20}) async {
     final s = await _db.collection(path).limit(limit).get();
@@ -190,6 +217,57 @@ class AdminRepository {
     });
   }
 
+  /// تعديل رصيد محفظة يدوياً من الإدارة (إضافة أو خصم) مع قيد في سجل
+  /// العمليات، ذرّياً. تُنشأ المحفظة إن لم تكن موجودة.
+  Future<void> adjustWallet(String uid, double delta, String note) async {
+    if (delta == 0) return;
+    final walletRef = _db.collection('wallets').doc(uid);
+    await _db.runTransaction((t) async {
+      final wallet = await t.get(walletRef);
+      final balance = (wallet.data()?['balance'] as num?)?.toDouble() ?? 0;
+      if (balance + delta < 0) throw Exception('الرصيد ما بيكفي للخصم');
+      final data = {
+        'balance': balance + delta,
+        'lastTransactionAmount': delta,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      if (wallet.exists) {
+        t.update(walletRef, data);
+      } else {
+        t.set(walletRef, {
+          'publicId': uid,
+          'pendingBalance': 0,
+          'dues': {'currentDebt': 0, 'suspensionLimit': 0},
+          ...data,
+        });
+      }
+      t.set(walletRef.collection('transactions').doc(), {
+        'type': delta > 0 ? 'deposit' : 'withdraw',
+        'amount': delta.abs(),
+        'note': note.isEmpty ? 'تعديل من الإدارة' : note,
+        'byAdmin': true,
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+      });
+    });
+  }
+
+  /// ضبط مديونية المحفظة (مستحقات المحطة للمنصّة) على قيمة محددة.
+  Future<void> setWalletDebt(String uid, double debt) =>
+      _db.collection('wallets').doc(uid).set({
+        'dues': {'currentDebt': debt},
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+  /// فكّ ارتباط رقم جوال بحسابه في فهرس الأرقام، ليقدر يسجّل فيه من جديد.
+  /// يعيد false إن لم يكن الرقم مسجّلاً لهذا الحساب.
+  Future<bool> releasePhone(String phoneE164, String uid) async {
+    final ref = _db.collection('phone_index').doc(phoneFingerprint(phoneE164));
+    final doc = await ref.get();
+    if (!doc.exists || doc.data()?['uid'] != uid) return false;
+    await ref.delete();
+    return true;
+  }
+
   /// رد الدعم الفني على تذكرة: نفس مسار رسائل العميل (فتظهر عنده فوراً)،
   /// وتصبح «بانتظار ردك» مع علامة «رد جديد» عند صاحبها.
   Future<void> replyTicket(String ticketId, String body) {
@@ -209,8 +287,58 @@ class AdminRepository {
   Future<void> markTicketRead(String ticketId) =>
       TicketRepository(_db).markReadBySupport(ticketId);
 
-  Future<void> sendPasswordReset(String email) =>
-      FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+  /// يبعت رسالة إعادة التعيين من Firebase على بريد المستخدم، بالعربي.
+  Future<void> sendPasswordReset(String email) async {
+    await FirebaseAuth.instance.setLanguageCode('ar');
+    await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+  }
+
+  /// حالة حساب الدخول من Firebase Authentication: بريده الفعلي، وهل إله
+  /// كلمة مرور أصلاً (حساب الجوال بيدخل برمز ما بكلمة مرور).
+  Future<AuthLoginStatus> loginStatus(String uid) async {
+    final data = await _passwordAction(uid, 'status');
+    return AuthLoginStatus(
+      email: data['email'] as String? ?? '',
+      hasPassword: data['hasPassword'] as bool? ?? false,
+    );
+  }
+
+  /// رابط إعادة تعيين حقيقي يولّده الخادم، يبعته المشرف للمستخدم بنفسه.
+  Future<String> passwordResetLink(String uid) async =>
+      (await _passwordAction(uid, 'link'))['link'] as String? ?? '';
+
+  /// يعيّن كلمة مرور جديدة للمستخدم مباشرة (6 أحرف على الأقل).
+  Future<void> setPassword(String uid, String password) =>
+      _passwordAction(uid, 'set', password);
+
+  Future<Map<String, dynamic>> _passwordAction(String uid, String action,
+      [String? password]) async {
+    try {
+      final result = await FirebaseFunctions.instance
+          .httpsCallable('adminPasswordAction')
+          .call<Object?>({
+        'uid': uid,
+        'action': action,
+        'password': ?password,
+      });
+      return Map<String, dynamic>.from(result.data as Map? ?? const {});
+    } on FirebaseFunctionsException catch (e) {
+      // رسائل الدالة نفسها بالعربي؛ غيرها غالباً يعني إن الدالة مش مرفوعة.
+      final message = e.message ?? '';
+      if (RegExp(r'[\u0600-\u06FF]').hasMatch(message)) {
+        throw Exception(message);
+      }
+      throw Exception(
+          'تعذّر الوصول لدالة كلمة المرور. تأكد إنها مرفوعة (firebase deploy --only functions).');
+    }
+  }
 
   static Object get serverTime => FieldValue.serverTimestamp();
+}
+
+/// حالة دخول مستخدم بكلمة المرور كما يراها Firebase Authentication.
+class AuthLoginStatus {
+  const AuthLoginStatus({required this.email, required this.hasPassword});
+  final String email;
+  final bool hasPassword;
 }

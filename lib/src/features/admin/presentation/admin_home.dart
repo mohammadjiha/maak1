@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/presentation/change_password_screen.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/ui/ds.dart';
@@ -57,8 +58,8 @@ class _MobileLayout extends ConsumerWidget {
             label: 'الطلبات',
           ),
           FloatingNavItem(
-            icon: Icons.water_drop_outlined,
-            activeIcon: Icons.water_drop_rounded,
+            icon: Icons.storefront_outlined,
+            activeIcon: Icons.storefront_rounded,
             label: 'المحطات',
             badge: attention.pendingKyc,
           ),
@@ -164,6 +165,16 @@ class AdminMoreScreen extends ConsumerWidget {
           );
         }),
         const SizedBox(height: 18),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const ChangePasswordScreen())),
+          icon: const Icon(Icons.password_rounded),
+          label: const Text('تغيير كلمة المرور'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(50),
+          ),
+        ),
+        const SizedBox(height: 10),
         OutlinedButton.icon(
           onPressed: () => runAdminAction(
             context,

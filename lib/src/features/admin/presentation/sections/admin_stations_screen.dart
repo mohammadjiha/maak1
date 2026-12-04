@@ -18,6 +18,8 @@ import '../../domain/admin_doc.dart';
 import '../admin_nav.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_dashboard_screen.dart';
+import 'admin_password_panel.dart';
+import 'admin_station_panels.dart';
 import 'admin_users_screen.dart';
 
 enum _StationFilter { all, verified, pending, blocked, closed }
@@ -133,8 +135,6 @@ class AdminStationDetailScreen extends ConsumerWidget {
         : ref.watch(adminDocProvider('users/${station.ownerId}')).value;
     final orders =
         ref.watch(adminStationOrdersProvider(stationId)).value ?? const <Order>[];
-    final products =
-        ref.watch(adminSubCollectionProvider('stations/$stationId/products'));
     final repo = ref.read(adminRepositoryProvider);
     final ownerEmail = owner?.str('email') ?? '';
     final rate = doc?.data['commissionRate'] is num
@@ -304,22 +304,18 @@ class AdminStationDetailScreen extends ConsumerWidget {
                       ? null
                       : () => adminCall(owner!.str('phone'))),
               AdminInfoRow('البريد', ownerEmail, ltr: true),
-              if (ownerEmail.isNotEmpty)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: () => runAdminAction(
-                      context,
-                      () => repo!.sendPasswordReset(ownerEmail),
-                      success: 'أُرسل رابط تعيين كلمة المرور',
-                      confirmTitle: 'إرسال رابط كلمة المرور؟',
-                      confirmMessage: ownerEmail,
-                      confirmIcon: Icons.key_rounded,
-                    ),
-                    icon: const Icon(Icons.key_rounded, size: 18),
-                    label: const Text('إرسال رابط تعيين كلمة المرور'),
-                  ),
+              if (station.ownerId.isNotEmpty)
+                AdminPasswordControls(
+                    uid: station.ownerId, fallbackEmail: ownerEmail),
+              if (owner != null) ...[
+                const SizedBox(height: 8),
+                AccountClosureControl(
+                  uid: station.ownerId,
+                  user: owner,
+                  owner: true,
+                  stationId: stationId,
                 ),
+              ],
             ],
           ),
         ),
@@ -405,35 +401,15 @@ class AdminStationDetailScreen extends ConsumerWidget {
           icon: Icons.insights_rounded,
           child: _Last7(orders: orders),
         ),
-        AdminPanel(
-          title: 'المنتجات',
-          icon: Icons.inventory_2_outlined,
-          child: products.when(
-            loading: () => const Padding(
-              padding: EdgeInsets.all(12),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            error: (_, _) => const Text('تعذّر تحميل المنتجات'),
-            data: (list) => list.isEmpty
-                ? const Text('لم تُضف منتجات بعد',
-                    style: TextStyle(color: AppColors.textSecondary))
-                : Column(
-                    children: [
-                      for (final p in list)
-                        AdminInfoRow(
-                          '${p.str('name')}${p.flag('published', fallback: true) ? '' : ' (مخفي)'}',
-                          adminMoney(p.number('price'), digits: 2),
-                        ),
-                    ],
-                  ),
-          ),
-        ),
+        AdminProductsPanel(stationId: stationId),
+        AdminStationAccountPanel(station: station),
         const SectionHeader(title: 'آخر الطلبات'),
         if (orders.isEmpty)
           const AdminEmptyLine('لا طلبات لهذه المحطة بعد')
         else
           for (final o in orders.take(10))
             AdminOrderTile(order: o, showStation: false),
+        AdminStationActivityPanels(stationId: stationId),
       ],
     );
   }
