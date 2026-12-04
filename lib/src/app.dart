@@ -18,6 +18,7 @@ import 'features/admin/presentation/admin_web_gate.dart';
 import 'features/alerts/application/alerts_providers.dart';
 import 'features/alerts/presentation/notification_router.dart';
 import 'features/auth/application/auth_providers.dart';
+import 'features/auth/presentation/verify_email_screen.dart';
 import 'features/home/presentation/customer_shell.dart';
 import 'features/legal/legal_documents.dart';
 import 'features/stations/presentation/owner_gate.dart';
@@ -205,6 +206,10 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
 
   /// تدفّق الحساب العادي: إكمال الملف ← لوحة صاحب المحطة أو العميل.
   Widget _profileFlow() {
+    // حساب بريد لم يؤكّد صاحبه بريده لا يدخل: أي شخص يقدر يكتب بريد غيره.
+    if (ref.watch(needsEmailVerificationProvider)) {
+      return const VerifyEmailScreen();
+    }
     return ref.watch(currentProfileProvider).when(
           loading: () => const SplashScreen(),
           error: (error, stack) => _ProfileLoadError(error: error),

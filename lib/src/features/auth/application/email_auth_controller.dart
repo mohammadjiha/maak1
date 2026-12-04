@@ -37,6 +37,18 @@ class EmailAuthController extends AsyncNotifier<void> {
     );
   }
 
+  Future<bool> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) {
+    return _run(
+      () => ref.read(authRepositoryProvider).changePassword(
+            currentPassword: currentPassword,
+            newPassword: newPassword,
+          ),
+    );
+  }
+
   void clearError() {
     if (state.hasError) state = const AsyncValue.data(null);
   }
