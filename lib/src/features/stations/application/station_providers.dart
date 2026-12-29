@@ -49,8 +49,14 @@ final visibleStationsProvider = Provider<List<Station>>((ref) {
 
   // نعرض للعميل المحطات الموثّقة فقط، التي لها موقع وغير محظورة — كي لا يطلب
   // من محطة صاحبها لا يزال قيد المراجعة ولا يستطيع معالجة الطلب.
-  final located =
-      stations.where((s) => s.hasLocation && !s.blocked && s.isVerified);
+  // ومع Firebase: المحطة بلا صاحب حساب (ownerId) كالمحطات التجريبية من
+  // tool/seed_stations.js لا أحد يستقبل طلبها، والقواعد ترفضه، فلا نعرضها.
+  final live = ref.watch(firebaseReadyProvider);
+  final located = stations.where((s) =>
+      s.hasLocation &&
+      !s.blocked &&
+      s.isVerified &&
+      (!live || s.ownerId.isNotEmpty));
 
   final filtered = located.where((s) => stationMatchesQuery(s, query));
   return sortStations(filtered, sort, origin.lat, origin.lng);

@@ -1,4 +1,6 @@
 // بذر محطات تجريبية في Firestore.
+// تحذير: بيانات تجريبية بلا ownerId. لا تشغّله على مشروع الإنتاج؛ لإزالة ما أنشأه
+// راجع tool/ownerless_stations.js.
 // التشغيل:  node tool/seed_stations.js
 // يعتمد على اعتماد التطبيق الافتراضي (gcloud/firebase CLI).
 const { initializeApp } = require('firebase-admin/app');
