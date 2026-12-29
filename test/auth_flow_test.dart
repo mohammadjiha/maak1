@@ -28,6 +28,7 @@ class _AutoVerifyAuthRepository extends DevAuthRepository {
     String phoneE164, {
     int? resendToken,
     AutoVerifiedCallback? onAutoVerified,
+    bool Function()? isCurrent,
   }) async {
     final session = await super.sendOtp(phoneE164);
     Future<void> autoVerify() async {
@@ -177,7 +178,9 @@ void main() {
       );
     });
 
-    test('لا يُرسل رمزاً عند الدخول برقم غير مسجّل', () async {
+    test('الدخول برقم غير مسجّل يُرفض بعد الرمز ولا يبقى حساب', () async {
+      // الفهرس لا يحكم قبل الإرسال (حسابات أقدم منه ليست فيه)؛ الحكم بعد
+      // الرمز من Firebase: رقم جديد في وضع الدخول يُحذف حسابه فوراً.
       final container = await makeContainer();
       addTearDown(container.dispose);
       final controller = container.read(phoneAuthControllerProvider.notifier);
@@ -186,12 +189,15 @@ void main() {
         '+962794444444',
         mode: AuthMode.signIn,
       );
+      expect(sent, isTrue);
 
-      expect(sent, isFalse);
+      final ok = await controller.verifyOtp(DevAuthRepository.devOtpCode);
+      expect(ok, isFalse);
       expect(
         container.read(phoneAuthControllerProvider).error.toString(),
         contains('لا يوجد حساب'),
       );
+      expect(container.read(authRepositoryProvider).currentUserId, isNull);
     });
 
     test('بصمة الرقم ثابتة ولا تكشف الرقم نفسه', () {

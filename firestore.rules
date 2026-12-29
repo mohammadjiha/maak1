@@ -26,15 +26,23 @@ service cloud.firestore {
       allow read: if request.auth != null
         && (request.auth.uid == userId || isAdmin());
 
+      // الملف يُنشأ لهوية مُثبتة فقط: رقم جوال تحقّق برسالة، أو بريد ضغط
+      // صاحبه رابط التأكيد. التطبيق يحجب شاشة الإكمال قبل التأكيد، وهذا
+      // يفرضه على الخادم أيضاً فلا يُنشأ ملف لبريد غير مملوك عبر الـ API.
       allow create: if request.auth != null
         && request.auth.uid == userId
-        && isValidProfile(request.resource.data);
+        && isVerifiedIdentity()
+        && isValidProfile(request.resource.data)
+        && ownStationLink(request.resource.data.get('stationId', null), userId);
 
       allow update: if request.auth != null
         && (
           (
             request.auth.uid == userId
             && isValidProfile(request.resource.data)
+            && (request.resource.data.get('stationId', null)
+                == resource.data.get('stationId', null)
+              || ownStationLink(request.resource.data.get('stationId', null), userId))
             // منع ترقية الحساب لصاحب محطة دون مراجعة إدارية.
             && request.resource.data.accountType == resource.data.accountType
             // الحظر والتعطيل يضبطهما المشرف وحده: لا يرفعهما المستخدم عن نفسه.
@@ -120,7 +128,8 @@ service cloud.firestore {
         && request.resource.data.get('rating', 0) == 0
         && request.resource.data.get('ratingCount', 0) == 0
         && !request.resource.data.keys().hasAny(stationAdminKeys())
-        && isActiveAccount();
+        && isActiveAccount()
+        && isOwnerAccount();
 
       // صاحب المحطة يعدّل بياناته، لكن لا يوثّق محطته ولا يرفع حظرها ولا
       // ينقل ملكيتها، ولا يغيّر نسبة عمولته أو تقييمه أو قرار المراجعة.
@@ -133,6 +142,10 @@ service cloud.firestore {
                 .hasAny(['ownerId', 'isVerified', 'blocked', 'rating', 'ratingCount']
                   .concat(stationAdminKeys()))
             && isActiveAccount()
+            && isOwnerAccount()
+            // المحطة التي أغلقها المشرف تبقى مقفلة: صاحبها لا يعيد فتحها
+            // (isOpen) ولا يعدّلها حتى يرفع المشرف الإغلاق.
+            && !resource.data.get('blocked', false)
           )
           || isAdmin()
         );
@@ -150,7 +163,8 @@ service cloud.firestore {
             (docId == 'kyc'
               && isStationOwner(stationId)
               && request.resource.data.keys().hasOnly(['idImageUrl', 'licensePdfUrl'])
-              && isActiveAccount())
+              && isActiveAccount()
+              && isOwnerAccount())
             || isAdmin()
           );
         allow delete: if isAdmin();
@@ -163,7 +177,10 @@ service cloud.firestore {
           && (
             (get(/databases/$(database)/documents/stations/$(stationId))
               .data.get('ownerId', '') == request.auth.uid
-              && isActiveAccount())
+              && !get(/databases/$(database)/documents/stations/$(stationId))
+                .data.get('blocked', false)
+              && isActiveAccount()
+              && isOwnerAccount())
             || isAdmin()
           );
       }
@@ -239,6 +256,8 @@ service cloud.firestore {
             && request.resource.data.status == 'pending'
             && request.resource.data.get('isTest', false) == false
             && isActiveAccount()
+            // الطلب يذهب لمحطة معتمدة وغير مغلقة فقط، كما في قائمة العميل.
+            && isOrderableStation(request.resource.data.stationId)
           )
           || isAdmin()
         );
@@ -394,7 +413,8 @@ service cloud.firestore {
           || (request.resource.data.ownerId == request.auth.uid
             && request.resource.data.get('isTrial', false) == false
             && isValidSelfSubscription(request.resource.data)
-            && isActiveAccount())
+            && isActiveAccount()
+            && isOwnerAccount())
         );
       // صاحب المحطة يغيّر التجديد التلقائي فقط؛ المدة والسعر والحالة للمشرف.
       allow update: if request.auth != null
@@ -485,12 +505,44 @@ service cloud.firestore {
 
     // هل حساب الطالب مفتوح؟ الحساب اللي سكّره المشرف (blocked) أو أوقفه
     // مؤقتاً (disabled) ما بيكتب شي، حتى لو تخطّى شاشة الإغلاق بالتطبيق.
-    // من لم يُكمل ملفه بعد يُعدّ مفتوحاً.
+    // هوية بلا ملف (تحقّقت من الرقم أو البريد ولم تكمل التسجيل، أو دخلت
+    // من «استعادة الحساب» برقم غير مسجّل) ليست حساباً بعد: لا تطلب ولا
+    // تنشئ محطة ولا تراسل حتى تكمل ملفها.
     function isActiveAccount() {
       let path = /databases/$(database)/documents/users/$(request.auth.uid);
-      return !exists(path)
-        || (!get(path).data.get('blocked', false)
-          && !get(path).data.get('disabled', false));
+      return exists(path)
+        && !get(path).data.get('blocked', false)
+        && !get(path).data.get('disabled', false);
+    }
+
+    // نوع الحساب من ملفه المخزّن (لا من اختيار التطبيق): عمليات المحطة
+    // لصاحب محطة فقط، فالعميل لا ينشئ محطة ولا يديرها ولو عدّل التطبيق.
+    function isOwnerAccount() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid))
+        .data.get('accountType', '') == 'station_owner';
+    }
+
+    // هوية مُثبتة: رقم جوال تحقّق برسالة، أو بريد مؤكَّد برابط.
+    function isVerifiedIdentity() {
+      return request.auth.token.get('phone_number', null) is string
+        || request.auth.token.get('email_verified', false) == true;
+    }
+
+    // ربط الملف بمحطة: محطة صاحب الحساب نفسه (معرّفها uid) أو محطة مسجّلة
+    // باسمه، فلا يربط أحد ملفه بمحطة غيره ليفتح لوحتها.
+    function ownStationLink(stationId, userId) {
+      return stationId == null || stationId == userId
+        || get(/databases/$(database)/documents/stations/$(stationId))
+          .data.get('ownerId', '') == userId;
+    }
+
+    // محطة يمكن الطلب منها: موجودة ومعتمدة وغير مغلقة.
+    function isOrderableStation(stationId) {
+      let path = /databases/$(database)/documents/stations/$(stationId);
+      return stationId is string
+        && exists(path)
+        && get(path).data.get('isVerified', false) == true
+        && !get(path).data.get('blocked', false);
     }
 
     // حقول المحطة التي يضبطها المشرف وحده.

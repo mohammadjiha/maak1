@@ -47,12 +47,19 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
 
   PhoneAuthState get _current => state.value ?? const PhoneAuthState();
 
+  /// رقم المحاولة الحالية: كل إرسال جديد (رقم آخر أو إعادة إرسال) يُبطل
+  /// نتائج المحاولات السابقة التي قد تصل متأخرة (تحقق أندرويد التلقائي).
+  int _attempt = 0;
+
   /// يرسل رمز التحقق. يعيد true عند النجاح.
   Future<bool> sendOtp(
     String phoneE164, {
     required AuthMode mode,
     int? resendToken,
   }) async {
+    // ضغطة ثانية أثناء الإرسال لا تطلب رسالة ثانية.
+    if (state.isLoading) return false;
+    final attempt = ++_attempt;
     state = const AsyncValue.loading();
     var autoVerified = false;
     final result = await AsyncValue.guard(() async {
@@ -62,6 +69,7 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
       final session = await ref.read(authRepositoryProvider).sendOtp(
             phoneE164,
             resendToken: resendToken,
+            isCurrent: () => attempt == _attempt,
             // التحقق التلقائي على أندرويد يمرّ بنفس فحص النيّة.
             onAutoVerified: (isNewUser) {
               autoVerified = true;
@@ -77,8 +85,17 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     });
     // التحقق التلقائي حسم النتيجة بنفسه (نجاحاً أو رفضاً)؛ لا نعيدها لـ«أُرسل الرمز».
     if (autoVerified) return !state.hasError;
+    // بدأت محاولة أحدث أثناء الانتظار: نتيجتها هي المعتمدة.
+    if (attempt != _attempt) return false;
     state = result;
     return !result.hasError;
+  }
+
+  /// يبدأ محاولة جديدة من الصفر (اختيار نوع حساب، خروج): لا يبقى رقم أو
+  /// رمز أو خطأ محاولة سابقة، ولا يُقبل تحقق متأخر منها.
+  void reset() {
+    _attempt++;
+    state = const AsyncValue.data(PhoneAuthState());
   }
 
   /// أندرويد التقط الرمز أو تحقق من الرقم فوراً وسجّل الدخول. نطبّق نفس
@@ -110,12 +127,16 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
         resendToken: _current.resendToken,
       );
 
-  /// يمنع إرسال رمز لا فائدة منه: رقم مسجّل عند إنشاء حساب، أو رقم غير
-  /// مسجّل عند تسجيل الدخول. فشل الفحص نفسه لا يوقف العملية لأن التحقق
-  /// النهائي يتم بعد إدخال الرمز على أي حال.
+  /// يمنع إرسال رمز لا فائدة منه: رقم مسجّل عند إنشاء حساب. فشل الفحص
+  /// نفسه لا يوقف العملية لأن التحقق النهائي يتم بعد إدخال الرمز.
+  ///
+  /// الدخول/الاستعادة ([AuthMode.signIn]) لا يُرفض هنا: الحسابات الأقدم من
+  /// فهرس الأرقام ليست فيه، فرفضها قبل الإرسال يقفل أصحابها خارج حساباتهم.
+  /// الحكم بعد الرمز ([_confirmIntent]) من Firebase نفسه: الرقم الجديد يُحذف
+  /// حسابه فوراً ولا يصير حساب عميل أو صاحب محطة.
   Future<void> _guardBeforeSending(String phoneE164, AuthMode mode) async {
     // الوضع التلقائي يقبل الرقم المسجّل والجديد معاً.
-    if (mode == AuthMode.auto) return;
+    if (mode != AuthMode.signUp) return;
     final bool registered;
     try {
       registered =
@@ -127,11 +148,6 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     if (mode == AuthMode.signUp && registered) {
       throw const AuthFailure(
         'هذا الرقم مسجّل مسبقاً. اختر "تسجيل الدخول" بدل إنشاء حساب.',
-      );
-    }
-    if (mode == AuthMode.signIn && !registered) {
-      throw const AuthFailure(
-        'لا يوجد حساب بهذا الرقم. اختر "إنشاء حساب" أولاً.',
       );
     }
   }
@@ -156,7 +172,13 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
 
     if (mode == AuthMode.signIn && isNew) {
       // نحذف الحساب الذي أنشأه Firebase تلقائياً حتى لا يبقى بلا بيانات.
-      await auth.deleteCurrentUser();
+      // إن تعذّر الحذف (انقطاع مثلاً) نخرج على الأقل: لا يبقى داخل التطبيق
+      // بهوية لم يطلب إنشاءها، ولا صلاحيات لها بلا ملف.
+      try {
+        await auth.deleteCurrentUser();
+      } catch (_) {
+        await auth.signOut();
+      }
       throw const AuthFailure(
         'لا يوجد حساب بهذا الرقم. اختر "إنشاء حساب" أولاً.',
       );
@@ -164,16 +186,16 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
 
     // نُسجّل الرقم فور نجاح التحقق لا عند إكمال البيانات، وإلا بقي من يترك
     // التسجيل في منتصفه قادراً على "إنشاء حساب" بنفس الرقم مرة أخرى.
-    // للحسابات الجديدة فقط: القواعد تسمح بالإنشاء لا بالتعديل.
-    if (!isNew) return;
-
+    // القواعد تسمح بالإنشاء لا بالتعديل: الحساب القائم يُفهرس فقط إن لم
+    // يكن في الفهرس (حسابات أقدم منه)، فيعمل فحص «إنشاء حساب» على رقمه.
     final uid = auth.currentUserId;
     final phone = auth.currentUserPhone ?? phoneE164 ?? _current.phoneE164;
     if (uid != null && phone.isNotEmpty) {
+      final index = ref.read(phoneIndexRepositoryProvider);
       try {
-        await ref
-            .read(phoneIndexRepositoryProvider)
-            .register(phoneE164: phone, uid: uid);
+        if (isNew || !await index.isRegistered(phone)) {
+          await index.register(phoneE164: phone, uid: uid);
+        }
       } catch (_) {
         // فشل الفهرسة لا يمنع الدخول؛ الفحص البعدي يبقى خط الدفاع.
       }
@@ -185,6 +207,8 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
   /// تسجيل الدخول بالهاتف عملية واحدة تُنشئ الحساب إن لم يوجد، لذا نتحقق
   /// بعدها من مطابقة النتيجة لنيّة المستخدم ونتراجع عند عدم التطابق.
   Future<bool> verifyOtp(String code) async {
+    // اكتمال الخانات وضغط «تحقق» معاً لا يرسلان الرمز مرتين.
+    if (state.isLoading) return false;
     final verificationId = _current.verificationId;
     if (verificationId == null) {
       state = AsyncValue.error(
@@ -195,6 +219,7 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     }
 
     final previous = _current;
+    final attempt = _attempt;
     state = const AsyncValue.loading();
     final result = await AsyncValue.guard(() async {
       final isNewUser = await ref.read(authRepositoryProvider).verifyOtp(
@@ -204,6 +229,7 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
       await _confirmIntent(previous.mode, isNewUser: isNewUser);
       return previous.copyWith(verified: true);
     });
+    if (attempt != _attempt) return false;
     state = result;
     return !result.hasError;
   }

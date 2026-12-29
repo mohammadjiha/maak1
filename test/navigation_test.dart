@@ -91,8 +91,9 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'إنشاء حساب'));
     await tester.pumpAndSettle();
 
-    expect(find.text('إنشاء حساب جديد'), findsOneWidget);
-    expect(find.text('لديك حساب بالفعل؟'), findsOneWidget);
+    // المسار الموحّد: الرقم الجديد ينشئ حساباً والمسجّل يدخل حسابه.
+    expect(find.text('أدخل رقم هاتفك'), findsOneWidget);
+    expect(find.text('ليس لديك حساب؟'), findsNothing);
   });
 
   testWidgets('شاشة البريد بوضع التسجيل تطلب تأكيد كلمة المرور', (tester) async {

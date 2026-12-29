@@ -37,10 +37,13 @@ abstract class AuthRepository {
 
   /// يرسل رمز التحقق. [resendToken] يُمرّر عند إعادة الإرسال،
   /// و[onAutoVerified] تُستدعى إذا التقط أندرويد الرمز وسجّل الدخول تلقائياً.
+  /// [isCurrent] يمنع تحققاً تلقائياً متأخراً لمحاولة قديمة (رقم عدّله
+  /// المستخدم أو شاشة تركها) من تسجيل الدخول بدل المحاولة الحالية.
   Future<OtpSession> sendOtp(
     String phoneE164, {
     int? resendToken,
     AutoVerifiedCallback? onAutoVerified,
+    bool Function()? isCurrent,
   });
 
   /// يتحقق من الرمز ويعيد true إن كان الحساب أُنشئ للتوّ.
@@ -69,6 +72,10 @@ abstract class AuthRepository {
 
   /// يحدّث بيانات الحساب من الخادم ويعيد true إن أُكّد البريد.
   Future<bool> reloadEmailVerified();
+
+  /// يجدّد رمز الجلسة. بعد تأكيد البريد يبقى الرمز القديم يقول «غير مؤكّد»
+  /// حتى ساعة، فترفض قواعد الخادم إنشاء الملف رغم أن البريد تأكّد.
+  Future<void> refreshSession();
 
   /// يغيّر كلمة المرور بعد التحقق من الحالية. Firebase يُلغي جلسات الحساب
   /// على الأجهزة الأخرى بعد التغيير، والقديمة تُرفض بكل الواجهات.
@@ -122,6 +129,7 @@ class FirebaseAuthRepository implements AuthRepository {
     String phoneE164, {
     int? resendToken,
     AutoVerifiedCallback? onAutoVerified,
+    bool Function()? isCurrent,
   }) async {
     final completer = Completer<OtpSession>();
 
@@ -130,6 +138,8 @@ class FirebaseAuthRepository implements AuthRepository {
       forceResendingToken: resendToken,
       // أندرويد قد يلتقط الرمز من الرسالة ويكمل التحقق دون إدخال يدوي.
       verificationCompleted: (credential) async {
+        // محاولة قديمة: لا ندخل برقم تركه المستخدم.
+        if (isCurrent != null && !isCurrent()) return;
         try {
           final result = await _auth.signInWithCredential(credential);
           _signedIn();
@@ -246,6 +256,8 @@ class FirebaseAuthRepository implements AuthRepository {
       await _auth.setLanguageCode('ar');
       await _auth.sendPasswordResetEmail(email: email);
     } on FirebaseAuthException catch (e) {
+      // لا نكشف لغير المسجّل إن كان البريد مسجّلاً: نفس رد النجاح للجميع.
+      if (e.code == 'user-not-found') return;
       throw AuthFailure.fromCode(e.code);
     }
   }
@@ -280,6 +292,15 @@ class FirebaseAuthRepository implements AuthRepository {
       throw AuthFailure.fromCode(e.code);
     }
     return !needsEmailVerification;
+  }
+
+  @override
+  Future<void> refreshSession() async {
+    try {
+      await _auth.currentUser?.getIdToken(true);
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure.fromCode(e.code);
+    }
   }
 
   @override
@@ -361,6 +382,7 @@ class DevAuthRepository implements AuthRepository {
     String phoneE164, {
     int? resendToken,
     AutoVerifiedCallback? onAutoVerified,
+    bool Function()? isCurrent,
   }) async {
     await _delay();
     _pendingPhone = phoneE164;
@@ -434,6 +456,9 @@ class DevAuthRepository implements AuthRepository {
 
   @override
   Future<bool> reloadEmailVerified() async => true;
+
+  @override
+  Future<void> refreshSession() async {}
 
   @override
   Future<void> changePassword({

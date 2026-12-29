@@ -29,6 +29,8 @@ class ProfileFormController extends AsyncNotifier<void> {
     double? latitude,
     double? longitude,
   }) async {
+    // الضغط المتكرر على «إنشاء الحساب» لا يرسل طلباً ثانياً.
+    if (state.isLoading) return false;
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
       final uid = ref.read(authRepositoryProvider).currentUserId;
@@ -36,7 +38,13 @@ class ProfileFormController extends AsyncNotifier<void> {
         throw const AuthFailure('انتهت الجلسة، سجّل الدخول من جديد.');
       }
 
-      await ref.read(profileRepositoryProvider).save(
+      // القواعد تقبل الملف من هوية مؤكّدة فقط، وتقرأ ذلك من رمز الجلسة.
+      await ref.read(authRepositoryProvider).refreshSession();
+
+      // إنشاء فقط: إن كان للحساب ملف على الخادم (حساب قائم ظهرت له الشاشة
+      // من كاش فارغ، أو ضغطة مكررة) لا نكتب فوقه نوع الحساب ولا بياناته،
+      // ولا نضيف عنواناً ثانياً؛ مزوّد الملف ينقله لواجهته الصحيحة.
+      final created = await ref.read(profileRepositoryProvider).createIfAbsent(
             UserProfile(
               uid: uid,
               fullName: fullName,
@@ -51,6 +59,7 @@ class ProfileFormController extends AsyncNotifier<void> {
               createdAt: DateTime.now(),
             ),
           );
+      if (!created) return;
 
       // للعميل: نبذر عنوان توصيل افتراضي من بيانات التسجيل، فيصبح دفتر
       // العناوين هو المصدر الوحيد لموقع التوصيل (الطلب يقرأ منه).

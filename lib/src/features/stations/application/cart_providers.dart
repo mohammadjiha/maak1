@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/application/auth_providers.dart';
 import '../domain/product.dart';
 
 @immutable
@@ -25,7 +26,11 @@ class CartNotifier extends Notifier<List<CartLine>> {
   final String stationId;
 
   @override
-  List<CartLine> build() => const [];
+  List<CartLine> build() {
+    // السلة لصاحبها: تبديل الحساب على نفس الجهاز يبدأ بسلة فارغة.
+    ref.watch(authStateProvider.select((user) => user.value));
+    return const [];
+  }
 
   void setQuantity(Product product, int quantity) {
     final next = [

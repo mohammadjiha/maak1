@@ -5,7 +5,7 @@
   "description": "اختبارات قواعد Firestore و Storage على المحاكي",
   "scripts": {
     "test": "firebase emulators:exec --only firestore,storage --project demo-maak \"node security_rules_test.mjs\"",
-    "test:auth": "firebase emulators:exec --only auth,firestore,functions --project demo-maak \"node auth_e2e_test.mjs\"",
+    "test:auth": "firebase emulators:exec --only auth,firestore,functions --project demo-maak \"node auth_e2e_test.mjs && node role_matrix_e2e_test.mjs\"",
     "test:login-alert": "printf 'SMTP_URL=smtp://127.0.0.1:2525\\n' > ../../functions/.secret.local && firebase emulators:exec --only auth,firestore,functions --project demo-maak \"node login_alert_e2e_test.mjs\""
   },
   "devDependencies": {

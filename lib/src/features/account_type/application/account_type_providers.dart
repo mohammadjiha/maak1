@@ -28,3 +28,20 @@ class AccountTypeNotifier extends Notifier<AccountType?> {
     state = type;
   }
 }
+
+/// اختار المستخدم نوعاً ودخل لحساب مسجّل بالنوع الآخر: نوع الحساب الفعلي
+/// (من ملفه على الخادم) لتعرض له شاشة توضيح قبل فتح واجهته. لا يغيّر هذا
+/// شيئاً في الحساب؛ هو تنبيه لهذا الدخول فقط ويُمسح بالمتابعة أو الخروج.
+final roleMismatchProvider =
+    NotifierProvider<RoleMismatchNotifier, AccountType?>(
+  RoleMismatchNotifier.new,
+);
+
+class RoleMismatchNotifier extends Notifier<AccountType?> {
+  @override
+  AccountType? build() => null;
+
+  void report(AccountType actual) => state = actual;
+
+  void clear() => state = null;
+}

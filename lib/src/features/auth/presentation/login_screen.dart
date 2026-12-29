@@ -153,7 +153,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             onSwitch: () => Navigator.of(context).pushReplacement(
               MaterialPageRoute(
                 builder: (_) => LoginScreen(
-                  mode: isSignUp ? AuthMode.signIn : AuthMode.signUp,
+                  // إنشاء الحساب بالهاتف عبر المسار الموحّد: فحص الفهرس في
+                  // signUp يرفض رقماً حُذف حسابه، والدخول يقول «لا حساب»،
+                  // فيعلق صاحبه بينهما.
+                  mode: isSignUp ? AuthMode.signIn : AuthMode.auto,
                 ),
               ),
             ),

@@ -24,6 +24,19 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- رجوع التحقق برقم الجوال (reCAPTCHA) إلى التطبيق: معرّف تطبيق iOS في
+	     Firebase مرمّزاً، كما في firebase.json. بدونه يفشل إرسال الرمز. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>app-1-84763629903-ios-274ff43e58c556ae8d4d3a</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
