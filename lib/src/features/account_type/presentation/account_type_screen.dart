@@ -6,13 +6,13 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../auth/application/email_auth_controller.dart';
 import '../../auth/application/phone_auth_controller.dart';
-import '../../auth/domain/auth_mode.dart';
 import '../../auth/presentation/login_screen.dart';
 import '../../auth/presentation/widgets/auth_scaffold.dart';
 import '../application/account_type_providers.dart';
 import '../domain/account_type.dart';
 
-/// أول شاشة لغير المسجّل: يختار عميل أو صاحب محطة ثم «متابعة» برقمه.
+/// أول شاشة لغير المسجّل: يختار عميل أو صاحب محطة ثم ينشئ
+/// حساباً برقمه أو يسجّل دخوله.
 class AccountTypeScreen extends ConsumerStatefulWidget {
   const AccountTypeScreen({super.key});
 
@@ -23,14 +23,14 @@ class AccountTypeScreen extends ConsumerStatefulWidget {
 class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
   AccountType _selected = AccountType.customer;
 
-  Future<void> _openAuth(AuthMode mode) async {
+  Future<void> _openAuth({bool createAccount = false}) async {
     // كل محاولة تبدأ نظيفة: لا رقم ولا رمز ولا خطأ من محاولة أو مستخدم سابق.
     ref.read(phoneAuthControllerProvider.notifier).reset();
     ref.invalidate(emailAuthControllerProvider);
     await ref.read(accountTypeProvider.notifier).select(_selected);
     if (!mounted) return;
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => LoginScreen(mode: mode)),
+      MaterialPageRoute(builder: (_) => LoginScreen(createAccount: createAccount)),
     );
   }
 
@@ -46,15 +46,13 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ElevatedButton(
-            // الوضع التلقائي: الرقم المسجّل يدخل حسابه والجديد ينشئ حساباً.
-            onPressed: () => _openAuth(AuthMode.auto),
-            child: const Text('متابعة'),
+            onPressed: () => _openAuth(createAccount: true),
+            child: const Text('إنشاء حساب بالرقم'),
           ),
           const SizedBox(height: 10),
-          const Text(
-            'عندك حساب؟ كمّل برقمك وبندخّلك عليه مباشرة.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          OutlinedButton(
+            onPressed: _openAuth,
+            child: const Text('تسجيل الدخول'),
           ),
         ],
       ),
