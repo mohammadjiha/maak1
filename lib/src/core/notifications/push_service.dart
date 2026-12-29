@@ -125,8 +125,12 @@ class PushService {
     _admin = false; // يعيده saveTokenForAdmin إن كان الحساب مشرفاً.
     await _refreshSub?.cancel();
     _refreshSub = _messaging.onTokenRefresh.listen((t) {
-      if (_uid != null) _store(_uid!, t);
-      if (_uid != null && _admin) _storeAdmin(_uid!, t);
+      final uid = _uid;
+      if (uid == null) return;
+      void failed(Object error) =>
+          debugPrint('تعذّر حفظ توكن FCM المجدَّد: $error');
+      _store(uid, t).catchError(failed);
+      if (_admin) _storeAdmin(uid, t).catchError(failed);
     });
     final token = await _tokenWithRetry();
     // خرج أو بدّل الحساب أثناء الانتظار: لا نربط الجهاز بحساب لم يعد عليه.
@@ -209,13 +213,13 @@ class PushService {
     }
   }
 
+  /// تحديث لملف موجود فقط، لا `set(merge)`: الأخير على حساب جديد يُظهر محلياً
+  /// ملفاً ناقصاً بلا نوع حساب إلى أن يرفضه الخادم، فكان حساب المحطة الجديد
+  /// يُقرأ «عميل» ويُنشأ كذلك.
   Future<void> _store(String uid, String token) {
-    return FirebaseFirestore.instance.collection('users').doc(uid).set(
-      {
-        'fcmTokens': FieldValue.arrayUnion([token]),
-      },
-      SetOptions(merge: true),
-    );
+    return FirebaseFirestore.instance.collection('users').doc(uid).update({
+      'fcmTokens': FieldValue.arrayUnion([token]),
+    });
   }
 
   Future<void> _storeAdmin(String uid, String token) {

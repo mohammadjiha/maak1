@@ -95,6 +95,10 @@ class _ProfileCompletionScreenState
       _errors['phone'] = _phoneController.text.trim().isEmpty
           ? null
           : validatePhone(_country, _phoneController.text);
+      // لا نفترض «عميل» إن لم يُعرف الاختيار: النوع لا يتغيّر بعد الإنشاء.
+      _errors['type'] = ref.read(accountTypeProvider) == null
+          ? 'اختر نوع حسابك: عميل أو صاحب محطة.'
+          : null;
       _showTermsError = !_agreedToTerms;
     });
 
@@ -103,13 +107,15 @@ class _ProfileCompletionScreenState
 
   Future<void> _submit() async {
     if (!_validate()) return;
+    final accountType = ref.read(accountTypeProvider);
+    if (accountType == null) return;
     FocusScope.of(context).unfocus();
 
     final auth = ref.read(authRepositoryProvider);
     // عند النجاح يتغيّر مزوّد الملف الشخصي فينتقل المستخدم تلقائياً للرئيسية.
     await ref.read(profileFormControllerProvider.notifier).submit(
           fullName: _nameController.text.trim(),
-          accountType: ref.read(accountTypeProvider) ?? AccountType.customer,
+          accountType: accountType,
           city: _city!,
           district: _district!,
           region: _region!,
@@ -142,7 +148,7 @@ class _ProfileCompletionScreenState
 
   /// تغيير نوع الحساب دون مغادرة الشاشة أو فقدان ما أُدخل.
   Future<void> _changeAccountType() async {
-    final current = ref.read(accountTypeProvider) ?? AccountType.customer;
+    final current = ref.read(accountTypeProvider);
     final selected = await showModalBottomSheet<AccountType>(
       context: context,
       showDragHandle: true,
@@ -180,13 +186,14 @@ class _ProfileCompletionScreenState
 
     if (selected != null) {
       await ref.read(accountTypeProvider.notifier).select(selected);
+      if (mounted) setState(() => _errors['type'] = null);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(profileFormControllerProvider);
-    final accountType = ref.watch(accountTypeProvider) ?? AccountType.customer;
+    final accountType = ref.watch(accountTypeProvider);
     final districts = _city == null
         ? const <String>[]
         : jordanPlaces[_city]!.keys.toList();
@@ -214,6 +221,13 @@ class _ProfileCompletionScreenState
             : 'لنُعِدّ حسابك لتجربة توصيل مياه سلسة.',
         children: [
           _AccountTypeChip(type: accountType, onChange: _changeAccountType),
+          if (_errors['type'] case final error?) ...[
+            const SizedBox(height: 6),
+            Text(
+              error,
+              style: const TextStyle(fontSize: 12.5, color: AppColors.danger),
+            ),
+          ],
           const SizedBox(height: 20),
           AuthTextField(
             label: isOwner ? 'اسم صاحب المحطة' : 'الاسم الكامل',
@@ -339,7 +353,8 @@ class _ProfileCompletionScreenState
 class _AccountTypeChip extends StatelessWidget {
   const _AccountTypeChip({required this.type, required this.onChange});
 
-  final AccountType type;
+  /// null: لم يُعرف الاختيار بعد (جهاز بلا تفضيلات محفوظة).
+  final AccountType? type;
   final VoidCallback onChange;
 
   @override
@@ -374,7 +389,7 @@ class _AccountTypeChip extends StatelessWidget {
                       TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
                 Text(
-                  type.title,
+                  type?.title ?? 'اختر نوع حسابك',
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -384,7 +399,7 @@ class _AccountTypeChip extends StatelessWidget {
               ],
             ),
           ),
-          TextButton(onPressed: onChange, child: const Text('تغيير')),
+          TextButton(onPressed: onChange, child: Text(type == null ? 'اختيار' : 'تغيير')),
         ],
       ),
     );

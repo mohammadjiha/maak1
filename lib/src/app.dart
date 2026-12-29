@@ -110,10 +110,17 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
       openNotificationPayload(ref, payload, () => appNavigatorKey.currentState);
 
   /// يربط توكن هذا الجهاز بالحساب الحالي — إلا إن أوقف المستخدم الإشعارات.
+  ///
+  /// بعد وجود الملف فقط (المشرف لا ملف له): حساب جديد لم يكمل بياناته لا
+  /// مكان لتوكنه بعد، ويُربط فور إنشاء ملفه.
   void _syncPushToken() {
     if (kIsWeb || !ref.read(firebaseReadyProvider)) return;
     final uid = ref.read(authStateProvider).value;
     if (uid == null || !ref.read(notificationsEnabledProvider)) return;
+    if (ref.read(currentProfileProvider).value?.uid != uid &&
+        ref.read(isAdminProvider).value != true) {
+      return;
+    }
     // الحساب الموقوف لا يدخل التطبيق، فلا معنى لوصول إشعاراته لهذا الجهاز.
     if (ref.read(currentProfileProvider).value?.isSuspended ?? false) return;
     final push = ref.read(pushServiceProvider);

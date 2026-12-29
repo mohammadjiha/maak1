@@ -11,7 +11,7 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc,
-  runTransaction,
+  runTransaction, onSnapshot, arrayUnion,
 } from 'firebase/firestore';
 
 const PROJECT = 'demo-maak', AUTH = 'http://127.0.0.1:9099', KEY = 'fake-api-key';
@@ -199,6 +199,38 @@ for (const type of TYPES) {
     await allowed(updateDoc(doc(p.db, 'users', p.auth.currentUser.uid), {phone}))
       && !await allowed(getDoc(doc(p.db, 'users', uid)))
       && !await allowed(updateDoc(doc(p.db, 'users', uid), {fullName: 'someone else'})));
+}
+
+// حساب جديد، وتوكن الإشعارات يصل قبل اكتمال الملف (PushService._store): لا يظهر
+// أي ملف مؤقت بلا نوع حساب، والحساب يُنشأ بالنوع المختار، والبريد لا يُسجَّل
+// مرة ثانية من أي مسار.
+for (const type of TYPES) {
+  const d = device();
+  const email = `signup-${type}-${run}@example.com`;
+  await createUserWithEmailAndPassword(d.auth, email, 'first-pass');
+  const uid = d.auth.currentUser.uid;
+  const ref = doc(d.db, 'users', uid);
+  const seen = [];
+  const stop = onSnapshot(ref, {includeMetadataChanges: true},
+    s => { if (s.exists()) seen.push(s.data().accountType ?? 'بلا نوع'); });
+  ok(`${type} جديد: توكن قبل اكتمال الملف يُرفض`,
+    !await allowed(updateDoc(ref, {fcmTokens: arrayUnion('t1')})));
+  ok(`${type} جديد: لا ملف مؤقت بلا نوع`, seen.length === 0, JSON.stringify(seen));
+  await createIfAbsent(d, type);
+  ok(`${type} جديد: توكن بعد اكتمال الملف يُحفظ`,
+    await allowed(updateDoc(ref, {fcmTokens: arrayUnion('t1')})));
+  stop();
+  ok(`${type} جديد: النوع على الخادم وكل ما ظهر للتطبيق`,
+    (await stored(d)).accountType === type && seen.every(t => t === type),
+    JSON.stringify(seen));
+  for (const path of TYPES) {
+    const again = device();
+    const code = await createUserWithEmailAndPassword(again.auth, email, 'other-pass')
+      .then(() => 'created', e => e.code);
+    ok(`بريد ${type} مسجّل: إنشاء ثانٍ من مسار ${path} يُرفض`,
+      code === 'auth/email-already-in-use' && !again.auth.currentUser, code);
+  }
+  ok(`${type}: المحاولات لم تغيّر الحساب`, (await stored(d)).accountType === type);
 }
 
 console.log(`\nمصفوفة الأدوار: ${rows.filter(r => r[3]).length}/${rows.length} | ${pass} PASS / ${fail} FAIL`);
