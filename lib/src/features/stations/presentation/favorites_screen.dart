@@ -32,8 +32,12 @@ class FavoritesScreen extends ConsumerWidget {
                 onRetry: () => ref.invalidate(stationsProvider),
               ),
               data: (stations) {
-                final favStations =
-                    stations.where((s) => favoriteIds.contains(s.id)).toList();
+                // نفس شرط الظهور في الرئيسية: المحطة الموقوفة أو غير الموثّقة
+                // لا تظهر في المفضلة (وتعود تلقائياً عند رفع الإيقاف).
+                final favStations = stations
+                    .where((s) =>
+                        favoriteIds.contains(s.id) && s.isVerified && !s.blocked)
+                    .toList();
                 final favs = ref.read(favoritesProvider.notifier);
 
                 return PagedList<Station>(

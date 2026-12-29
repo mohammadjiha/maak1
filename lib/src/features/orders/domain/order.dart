@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../stations/domain/product.dart';
+
 /// مراحل الطلب كما يراها العميل وصاحب المحطة.
 enum OrderStatus {
   pending('قيد المراجعة'),
@@ -70,10 +72,25 @@ const kOrderEditableFields = <String>[
   'addressLandmark',
   'location',
   'floorNumber',
+  'floorFee',
+  'floorFeeProductId',
   'note',
   'paymentMethod',
   'editedAt',
 ];
+
+/// رسوم الطابق للطلب: مرة واحدة، أعلى رسوم بين المنتجات التي تدعم التوصيل
+/// للطابق. null = لا منتج في الطلب يدعمه، فلا يُعرض الخيار.
+({String productId, double fee})? floorQuote(Iterable<Product> products) {
+  ({String productId, double fee})? best;
+  for (final p in products) {
+    if (!p.floorDeliveryAvailable) continue;
+    if (best == null || p.floorDeliveryFee > best.fee) {
+      best = (productId: p.id, fee: p.floorDeliveryFee);
+    }
+  }
+  return best;
+}
 
 /// مدة صلاحية حجز التوصيل بلا نبض: بعدها يستطيع جهاز آخر استلام الطلب
 /// (مثلاً إن انطفأ جهاز المندوب أو أُغلق التطبيق فجأة).
@@ -206,6 +223,8 @@ class Order {
     this.latitude,
     this.longitude,
     this.floorNumber,
+    this.floorFee = 0.0,
+    this.floorFeeProductId = '',
     this.discount = 0.0,
     this.note = '',
     this.isTest = false,
@@ -269,6 +288,12 @@ class Order {
   final double? longitude;
 
   final String? floorNumber;
+
+  /// رسوم التوصيل للطابق: تُحسب مرة واحدة للطلب، وهي أعلى رسوم طابق بين
+  /// أصناف السلة التي تدعمه ([floorFeeProductId] = المنتج صاحب هذه الرسوم).
+  /// صفر بلا توصيل للطابق.
+  final double floorFee;
+  final String floorFeeProductId;
   final double discount;
   final String note;
 
@@ -352,6 +377,8 @@ class Order {
     double? latitude,
     double? longitude,
     String? floorNumber,
+    double? floorFee,
+    String? floorFeeProductId,
     double? discount,
     String? note,
     PaymentMethod? paymentMethod,
@@ -392,6 +419,8 @@ class Order {
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       floorNumber: floorNumber ?? this.floorNumber,
+      floorFee: floorFee ?? this.floorFee,
+      floorFeeProductId: floorFeeProductId ?? this.floorFeeProductId,
       discount: discount ?? this.discount,
       note: note ?? this.note,
       paymentMethod: paymentMethod ?? this.paymentMethod,
@@ -422,7 +451,7 @@ class Order {
   double get subtotal =>
       items.fold<double>(0, (sum, item) => sum + item.total);
 
-  double get total => subtotal + deliveryFee - discount;
+  double get total => subtotal + deliveryFee + floorFee - discount;
 
   int get itemCount =>
       items.fold<int>(0, (sum, item) => sum + item.quantity);
@@ -447,6 +476,12 @@ class Order {
           'location': {'lat': latitude, 'lng': longitude},
         if (floorNumber != null && floorNumber!.isNotEmpty)
           'floorNumber': floorNumber,
+        if (floorNumber != null &&
+            floorNumber!.isNotEmpty &&
+            floorFeeProductId.isNotEmpty) ...{
+          'floorFee': floorFee,
+          'floorFeeProductId': floorFeeProductId,
+        },
         'discount': discount,
         'note': note,
         if (isTest) 'isTest': true,
@@ -500,6 +535,8 @@ class Order {
       latitude: (location?['lat'] as num?)?.toDouble(),
       longitude: (location?['lng'] as num?)?.toDouble(),
       floorNumber: map['floorNumber'] as String?,
+      floorFee: (map['floorFee'] as num?)?.toDouble() ?? 0.0,
+      floorFeeProductId: map['floorFeeProductId'] as String? ?? '',
       discount: (map['discount'] as num?)?.toDouble() ?? 0.0,
       note: map['note'] as String? ?? '',
       isTest: map['isTest'] as bool? ?? false,

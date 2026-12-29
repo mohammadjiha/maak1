@@ -673,6 +673,13 @@ class _BillCard extends StatelessWidget {
             value:
                 order.deliveryFee == 0 ? 'مجاني' : _money(order.deliveryFee),
           ),
+          if (order.floorFeeProductId.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _BillRow(
+              label: 'التوصيل للطابق',
+              value: order.floorFee == 0 ? 'مجاني' : _money(order.floorFee),
+            ),
+          ],
           if (order.discount > 0) ...[
             const SizedBox(height: 10),
             _BillRow(label: 'الخصم', value: '-${_money(order.discount)}'),

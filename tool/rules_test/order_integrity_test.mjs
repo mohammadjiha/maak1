@@ -34,7 +34,8 @@ await env.withSecurityRulesDisabled(async c => {
   await setDoc(doc(db, 'stations/stSusp/products/s1'), {name: 'P', price: 1, isAvailable: true, published: true});
   const prod = (price, extra = {}) => ({name: 'P', price, isAvailable: true, published: true, ...extra});
   await setDoc(doc(db, 'stations/stA/products/p1'), prod(0.35));
-  await setDoc(doc(db, 'stations/stA/products/p2'), prod(2.5));
+  await setDoc(doc(db, 'stations/stA/products/p2'), prod(2.5, {floorDeliveryAvailable: true, floorDeliveryFee: 0.75}));
+  await setDoc(doc(db, 'stations/stA/products/m0f'), prod(1, {floorDeliveryAvailable: true, floorDeliveryFee: 0.25}));
   await setDoc(doc(db, 'stations/stA/products/hidden'), prod(1, {published: false}));
   await setDoc(doc(db, 'stations/stA/products/out'), prod(1, {isAvailable: false}));
   for (let i = 0; i < 9; i++) await setDoc(doc(db, `stations/stA/products/m${i}`), prod(1));
@@ -101,6 +102,17 @@ await t('order to a manually closed station is rejected',
   assertFails(place(custA, order({stationId: 'stClosed', items: [line('c1', 1, 3)]}))));
 await t('order to a station whose owner is suspended is rejected',
   assertFails(place(custA, order({stationId: 'stSusp', items: [line('s1', 1, 3)]}))));
+console.log('— التوصيل للطابق (مرة للطلب) —');
+const floor = (fee, pid = 'p2', extra = {}) => { const o = order(); return {...o, floorNumber: '3', floorFee: fee, floorFeeProductId: pid, total: o.total + fee, ...extra}; };
+await t('floor delivery with the product floor fee is accepted (6.40 + 0.50 + 0.75)', assertSucceeds(place(custA, floor(0.75))));
+await t('floor fee lower than the product fee is rejected', assertFails(place(custA, floor(0.1))));
+await t('floor fee not added to total is rejected', assertFails(place(custA, {...floor(0.75), total: order().total})));
+await t('floor fee from a product without floor delivery is rejected', assertFails(place(custA, floor(0, 'p1'))));
+await t('floor fee from another station product is rejected', assertFails(place(custA, floor(1, 'q1'))));
+await t('floor number without a floor fee is rejected', assertFails(place(custA, {...order(), floorNumber: '3'})));
+await t('floor fee without a floor number is rejected', assertFails((() => { const o = floor(0.75); delete o.floorNumber; return place(custA, o); })()));
+const sixF = [line('m0f', 1, 1), ...Array.from({length: 5}, (_, i) => line(`m${i}`, 1, 1))];
+await t('6 lines + floor delivery stays within the rule budget', assertSucceeds(place(custA, {...order({items: sixF}), floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: 6.5 + 0.25})));
 const noLoc = order(); delete noLoc.location;
 await t('order without delivery location is rejected', assertFails(place(custA, noLoc)));
 await t('invalid latitude is rejected', assertFails(place(custA, order({location: {lat: 123, lng: 35}}))));

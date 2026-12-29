@@ -55,6 +55,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final address = ref.watch(selectedAddressProvider);
     final count = ref.watch(cartCountProvider(live.id));
 
+    // التوصيل للطابق: مرة للطلب، بأعلى رسوم طابق بين أصناف السلة.
+    final floor = floorQuote(lines.map((l) => l.product));
+    final floorOn = _isFloorDelivery && floor != null;
+    final floorFee = floorOn ? floor.fee : 0.0;
+    final missingFloor = floorOn && _floorController.text.trim().isEmpty;
+
     // الحد الأدنى الذي يضبطه صاحب المحطة (عدد القطع).
     final minimum = live.minOrderGallons;
     final belowMinimum = minimum > 0 && count < minimum;
@@ -112,8 +118,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 _AddressCard(address: address, missingPhone: missingPhone),
                 const SizedBox(height: 10),
                 _FloorCard(
-                  enabled: _isFloorDelivery,
-                  onChanged: (v) => setState(() => _isFloorDelivery = v),
+                  enabled: floorOn,
+                  fee: floor?.fee,
+                  onChanged: floor == null
+                      ? null
+                      : (v) => setState(() => _isFloorDelivery = v),
+                  onFloorChanged: () => setState(() {}),
                   controller: _floorController,
                 ),
                 const SizedBox(height: 10),
@@ -133,7 +143,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   onChanged: (m) => setState(() => _selectedPayment = m),
                 ),
                 const SectionHeader(title: 'ملخّص الطلب'),
-                _Totals(subtotal: subtotal, station: live, count: count),
+                _Totals(
+                    subtotal: subtotal,
+                    station: live,
+                    count: count,
+                    floorFee: floorOn ? floorFee : null),
                 const SizedBox(height: 14),
                 // الموافقة على الشروط تمّت عند التسجيل؛ هنا تذكير برابط فقط
                 // بدل مربع يجب تأشيره في كل طلب.
@@ -169,14 +183,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           : _ConfirmBar(
               station: live,
               address: address,
-              total: subtotal + live.deliveryFee,
+              total: subtotal + live.deliveryFee + floorFee,
               enabled:
                   live.isOpenNow &&
                       !belowMinimum &&
+                      !missingFloor &&
                       address != null &&
                       !missingPin &&
                       !missingPhone,
-              floorNumber: _isFloorDelivery ? _floorController.text : null,
+              floorNumber: floorOn ? _floorController.text.trim() : null,
               notes: _notesController.text,
               paymentMethod: _selectedPayment,
               hint: !live.isOpenNow
@@ -187,6 +202,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                           ? 'حدّد موقع البيت على الخريطة أولاً'
                           : missingPhone
                               ? 'أضف رقم هاتف للعنوان ليتواصل معك المندوب'
+                              : missingFloor
+                              ? 'اكتب رقم الطابق أو ألغِ التوصيل للطابق'
                               : belowMinimum
                               ? 'الحد الأدنى للطلب $minimum قطع — أضف ${minimum - count} بعد'
                               : null,
@@ -471,30 +488,42 @@ class _AddressCard extends StatelessWidget {
 class _FloorCard extends StatelessWidget {
   const _FloorCard({
     required this.enabled,
+    required this.fee,
     required this.onChanged,
+    required this.onFloorChanged,
     required this.controller,
   });
 
   final bool enabled;
-  final ValueChanged<bool> onChanged;
+
+  /// رسوم الطابق للطلب؛ null = لا صنف في السلة يدعم التوصيل للطابق.
+  final double? fee;
+  final ValueChanged<bool>? onChanged;
+  final VoidCallback onFloorChanged;
   final TextEditingController controller;
 
   @override
   Widget build(BuildContext context) {
+    final subtitle = fee == null
+        ? 'منتجات سلّتك لا تشمل التوصيل للطابق'
+        : fee == 0
+            ? 'يطلع المندوب الطلب لباب البيت · مجاناً'
+            : 'يطلع المندوب الطلب لباب البيت · '
+                '+${fee!.toStringAsFixed(2)} د.أ للطلب';
     return AppCard(
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-      onTap: () => onChanged(!enabled),
+      onTap: onChanged == null ? null : () => onChanged!(!enabled),
       child: Column(
         children: [
           Row(
             children: [
               const _IconSquare(icon: Icons.stairs_outlined),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       'توصيل للطوابق',
                       style: TextStyle(
                         fontSize: 14,
@@ -503,8 +532,8 @@ class _FloorCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      'يطلع المندوب الجالونات لباب البيت',
-                      style: TextStyle(
+                      subtitle,
+                      style: const TextStyle(
                           fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
@@ -521,6 +550,7 @@ class _FloorCard extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(0, 10, 6, 4),
                     child: TextField(
                       controller: controller,
+                      onChanged: (_) => onFloorChanged(),
                       decoration: const InputDecoration(
                         hintText: 'رقم الطابق',
                         isDense: true,
@@ -684,15 +714,19 @@ class _Totals extends StatelessWidget {
     required this.subtotal,
     required this.station,
     required this.count,
+    this.floorFee,
   });
 
   final double subtotal;
   final Station station;
   final int count;
 
+  /// رسوم الطابق إن اختارها العميل (null = بلا توصيل للطابق).
+  final double? floorFee;
+
   @override
   Widget build(BuildContext context) {
-    final total = subtotal + station.deliveryFee;
+    final total = subtotal + station.deliveryFee + (floorFee ?? 0);
 
     return AppCard(
       padding: const EdgeInsets.all(16),
@@ -705,6 +739,14 @@ class _Totals extends StatelessWidget {
             value: station.deliveryFee,
             freeWhenZero: true,
           ),
+          if (floorFee != null) ...[
+            const SizedBox(height: 10),
+            _Row(
+              label: 'التوصيل للطابق',
+              value: floorFee!,
+              freeWhenZero: true,
+            ),
+          ],
           const SizedBox(height: 10),
           _Row(
             label: 'وقت الوصول المتوقّع',

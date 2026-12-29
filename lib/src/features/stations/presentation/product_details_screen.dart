@@ -33,15 +33,8 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        // لا زر مشاركة هنا: كان زراً لا يشارك شيئاً (المشاركة من صفحة المحطة).
         title: const Text('تفاصيل المنتج'),
-        actions: [
-          IconButton(
-            tooltip: 'مشاركة',
-            icon: const Icon(Icons.share_outlined),
-            onPressed: () => showAppSnack(
-                context, 'شارك المحطة من صفحة تفاصيل المحطة'),
-          ),
-        ],
       ),
       body: ListView(
         padding: EdgeInsets.all(context.pagePadding),
