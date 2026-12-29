@@ -163,6 +163,33 @@ void main() {
     });
   });
 
+  // ─────────────── بطاقات الرئيسية والبحث والمفضلة ───────────────
+  test('بطاقات الرئيسية والبحث تتبع تعديلات المحطة وإيقافها', () async {
+    final c = ProviderContainer(overrides: overrides());
+    addTearDown(c.dispose);
+    await ready(c);
+    c.listen(visibleStationsProvider, (_, _) {});
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(visibleStationsProvider).map((s) => s.id), contains('naqaa'));
+
+    await repo.saveStation(
+        (await current()).copyWith(name: 'ينبوع الشمال', deliveryFee: 0.9));
+    await Future<void>.delayed(Duration.zero);
+    final card =
+        c.read(visibleStationsProvider).firstWhere((s) => s.id == 'naqaa');
+    expect(card.name, 'ينبوع الشمال');
+    expect(card.deliveryFee, 0.9);
+    c.read(stationQueryProvider.notifier).set('ينبوع');
+    expect(c.read(visibleStationsProvider).map((s) => s.id), ['naqaa']);
+
+    // أوقفها المشرف: تختفي من القائمة والبحث (والمفضلة تقرأ نفس المصدر).
+    c.read(stationQueryProvider.notifier).set('');
+    await repo.saveStation((await current()).copyWith(blocked: true));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(visibleStationsProvider).map((s) => s.id),
+        isNot(contains('naqaa')));
+  });
+
   // ─────────────── التحقق لحظة الإرسال من الخادم ───────────────
   group('الإرسال يتحقق من بيانات المحطة الحالية', () {
     late ProviderContainer c;

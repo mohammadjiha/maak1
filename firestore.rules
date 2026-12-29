@@ -137,6 +137,7 @@ service cloud.firestore {
         && request.resource.data.get('rating', 0) == 0
         && request.resource.data.get('ratingCount', 0) == 0
         && !request.resource.data.keys().hasAny(stationAdminKeys())
+        && validStationPublicData(request.resource.data)
         && isActiveAccount()
         && isOwnerAccount();
 
@@ -150,6 +151,7 @@ service cloud.firestore {
             && !request.resource.data.diff(resource.data).affectedKeys()
                 .hasAny(['ownerId', 'isVerified', 'blocked', 'rating', 'ratingCount']
                   .concat(stationAdminKeys()))
+            && validStationPublicData(request.resource.data)
             && isActiveAccount()
             && isOwnerAccount()
             // المحطة التي أغلقها المشرف تبقى مقفلة: صاحبها لا يعيد فتحها
@@ -202,15 +204,16 @@ service cloud.firestore {
         allow read: if request.auth != null;
         // صاحب المحطة يمسح منتجاته عند حذف حسابه.
         allow delete: if request.auth != null
-          && isStationOwner(stationId) && isDeleting();
-        allow write: if request.auth != null
+          && ((isStationOwner(stationId) && isDeleting())
+            || canManageProducts(stationId)
+            || isAdmin());
+        // ما يكتبه صاحب المحطة يقرأه العميل مباشرة ويُطابَق به سعر الطلب،
+        // فنقبل منتجاً بحقوله المعروفة وأنواعها الصحيحة فقط (سعر رقم غير
+        // سالب، توفر ونشر قيم منطقية...). المشرف بلا قيود.
+        allow create, update: if request.auth != null
           && (
-            (get(/databases/$(database)/documents/stations/$(stationId))
-              .data.get('ownerId', '') == request.auth.uid
-              && !get(/databases/$(database)/documents/stations/$(stationId))
-                .data.get('blocked', false)
-              && isActiveAccount()
-              && isOwnerAccount())
+            (canManageProducts(stationId)
+              && validProductData(request.resource.data))
             || isAdmin()
           );
       }
@@ -826,6 +829,57 @@ service cloud.firestore {
     function stationRedactKeys() {
       return ['deleted', 'deletedAt', 'isOpen', 'phone', 'address', 'description',
         'imageUrl', 'logoUrl', 'location'];
+    }
+
+    // صاحب محطة غير موقوفة بحساب مفعّل يدير منتجاتها.
+    function canManageProducts(stationId) {
+      let st = get(/databases/$(database)/documents/stations/$(stationId)).data;
+      return st.get('ownerId', '') == request.auth.uid
+        && !st.get('blocked', false)
+        && isActiveAccount()
+        && isOwnerAccount();
+    }
+
+    // منتج كما يكتبه تطبيق صاحب المحطة (Product.toMap) — الحقول التي يراها
+    // العميل وتُبنى عليها الفاتورة، بأنواعها وحدود معقولة.
+    function validProductData(d) {
+      return d.keys().hasOnly(['name', 'description', 'price', 'category',
+          'isAvailable', 'imageUrl', 'packageSize', 'sizeUnit', 'freeShipping',
+          'floorDeliveryAvailable', 'floorDeliveryFee', 'published'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 200
+        && d.price is number && d.price >= 0 && d.price <= 1000
+        && d.get('description', '') is string
+        && d.get('description', '').size() <= 2000
+        && d.get('category', 'gallon') in ['gallon', 'bottle', 'pack']
+        && d.get('isAvailable', true) is bool
+        && d.get('published', true) is bool
+        && d.get('imageUrl', '') is string
+        && d.get('packageSize', 0) is number && d.get('packageSize', 0) >= 0
+        && d.get('sizeUnit', '') is string && d.get('sizeUnit', '').size() <= 20
+        && d.get('freeShipping', false) is bool
+        && d.get('floorDeliveryAvailable', false) is bool
+        && d.get('floorDeliveryFee', 0) is number
+        && d.get('floorDeliveryFee', 0) >= 0
+        && d.get('floorDeliveryFee', 0) <= 100;
+    }
+
+    // حقول المحطة التي يراها العميل وتدخل في الطلب (رسوم التوصيل تُطابَق مع
+    // كل طلب): أنواع صحيحة وقيم غير سالبة، فلا يكسر نص أو رقم سالب صفحة
+    // العميل أو يجعل الطلب مستحيلاً.
+    function validStationPublicData(d) {
+      return d.get('name', '') is string && d.get('name', '').size() <= 120
+        && d.get('description', '') is string
+        && d.get('description', '').size() <= 2000
+        && d.get('phone', '') is string && d.get('phone', '').size() <= 30
+        && d.get('deliveryFee', 0) is number
+        && d.get('deliveryFee', 0) >= 0 && d.get('deliveryFee', 0) <= 100
+        && d.get('minOrderGallons', 0) is int
+        && d.get('minOrderGallons', 0) >= 0 && d.get('minOrderGallons', 0) <= 500
+        && d.get('etaMinFrom', 0) is int && d.get('etaMinFrom', 0) >= 0
+        && d.get('etaMinTo', 0) is int && d.get('etaMinTo', 0) >= 0
+        && d.get('isOpen', false) is bool
+        && d.get('opensAt', '') is string && d.get('closesAt', '') is string
+        && d.get('imageUrl', '') is string && d.get('logoUrl', '') is string;
     }
 
     function stationAdminKeys() {
