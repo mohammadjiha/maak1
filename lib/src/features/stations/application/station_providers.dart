@@ -52,15 +52,18 @@ final visibleStationsProvider = Provider<List<Station>>((ref) {
   // ومع Firebase: المحطة بلا صاحب حساب (ownerId) كالمحطات التجريبية من
   // tool/seed_stations.js لا أحد يستقبل طلبها، والقواعد ترفضه، فلا نعرضها.
   final live = ref.watch(firebaseReadyProvider);
-  final located = stations.where((s) =>
-      s.hasLocation &&
-      !s.blocked &&
-      s.isVerified &&
-      (!live || s.ownerId.isNotEmpty));
+  final located = stations
+      .where((s) => s.hasLocation && isCustomerVisible(s, live: live));
 
   final filtered = located.where((s) => stationMatchesQuery(s, query));
   return sortStations(filtered, sort, origin.lat, origin.lng);
 });
+
+/// هل يراها العميل ويطلب منها؟ موثّقة وغير محظورة/محذوفة، ومع Firebase لها
+/// صاحب حساب. نفس الشرط للقائمة ولصفحة المحطة المفتوحة: محطة أوقفها المشرف
+/// وهي مفتوحة أمام العميل تختفي منها كما تختفي من القائمة.
+bool isCustomerVisible(Station s, {required bool live}) =>
+    !s.blocked && s.isVerified && (!live || s.ownerId.isNotEmpty);
 
 /// نصف القطر (كم) الذي تُعتبر المحطة ضمنه "قريبة منك".
 final nearbyRadiusKmProvider = Provider<double>((ref) => 8.0);
@@ -92,8 +95,11 @@ final partitionedStationsProvider =
 });
 
 /// منتجات محطة بعينها كما يراها العميل — المنشورة فقط (تُستثنى المسودات).
+///
+/// autoDispose: يُغلق المستمع حين لا تعرض أي شاشة منتجات هذه المحطة، فلا
+/// تتراكم مستمعات كل محطة زارها العميل طوال الجلسة.
 final stationProductsProvider =
-    StreamProvider.family<List<Product>, String>((ref, stationId) {
+    StreamProvider.autoDispose.family<List<Product>, String>((ref, stationId) {
   return ref.watch(stationRepositoryProvider).watchProducts(stationId).map(
         (products) => products.where((p) => p.published).toList(),
       );
@@ -140,6 +146,14 @@ class ProductCategoryNotifier extends Notifier<ProductCategory?> {
 
 /// محطة واحدة متابَعة لحظياً — تعديلات صاحبها تظهر للعميل فوراً.
 final stationProvider =
-    StreamProvider.family<Station?, String>((ref, stationId) {
+    StreamProvider.autoDispose.family<Station?, String>((ref, stationId) {
   return ref.watch(stationRepositoryProvider).watchOne(stationId);
+});
+
+/// true حين تكون بيانات المحطة المعروضة من كاش الجهاز لأن الاتصال بالخادم
+/// منقطع: تعرض صفحة المحطة والسلة تنبيهاً بأنها قد لا تكون محدّثة. عند عودة
+/// الاتصال يصل التحديث من المستمع نفسه فتعود false تلقائياً.
+final stationOfflineProvider =
+    StreamProvider.autoDispose.family<bool, String>((ref, stationId) {
+  return ref.watch(stationRepositoryProvider).watchStationFromCache(stationId);
 });

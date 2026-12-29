@@ -102,8 +102,9 @@ void main() {
     container
         .read(cartProvider(station.id).notifier)
         .setQuantity(demoProducts[0], 5);
-    final order = await container.read(placeOrderProvider.notifier).submit(
-        station: station.copyWith(isOpen: false), address: _address);
+    // أغلقها صاحبها على الخادم والعميل ما زال يرى نسخة «مفتوحة».
+    await stations.saveStation(station.copyWith(isOpen: false));
+    final order = await submit();
     expect(order, isNull);
     expect(container.read(cartProvider(station.id)), isNotEmpty);
   });

@@ -165,7 +165,7 @@ void main() {
     test('ضياع الرد ثم إعادة المحاولة: طلب واحد بنفس المعرّف والرقم', () async {
       container
           .read(cartProvider(station.id).notifier)
-          .setQuantity(demoProducts[0], 4);
+          .setQuantity(demoProducts[0], 5);
 
       final first = await submit();
       expect(first, isNull, reason: 'لا رسالة نجاح بلا تأكيد');
@@ -184,9 +184,10 @@ void main() {
 
     test('سلة مختلفة بعد فشل = محاولة جديدة بمعرّف جديد', () async {
       final cart = container.read(cartProvider(station.id).notifier);
-      cart.setQuantity(demoProducts[0], 4);
-      await submit(); // فشل الرد
+      // 5 و6 فوق الحد الأدنى لمحطة النقاء (5 قطع) الذي يُفحص لحظة الإرسال.
       cart.setQuantity(demoProducts[0], 5);
+      await submit(); // فشل الرد
+      cart.setQuantity(demoProducts[0], 6);
       final order = await submit();
       expect(order, isNotNull);
       expect(orders.ids, hasLength(2));

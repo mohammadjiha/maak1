@@ -78,6 +78,18 @@ class ProductTile extends ConsumerWidget {
                       height: 1.35,
                     ),
                   ),
+                  // حجم العبوة كما ضبطه صاحب المحطة (كان لا يصل العميل).
+                  if (product.sizeLabel.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      product.sizeLabel,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
+                  ],
                   if (product.description.isNotEmpty) ...[
                     const SizedBox(height: 3),
                     Text(

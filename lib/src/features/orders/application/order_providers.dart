@@ -188,6 +188,7 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
     double discount = 0.0,
     String note = '',
     PaymentMethod paymentMethod = PaymentMethod.cash,
+    double? expectedDeliveryFee,
   }) async {
     state = const AsyncValue.loading();
 
@@ -198,10 +199,10 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       final lines = ref.read(cartProvider(station.id));
       if (lines.isEmpty) throw Exception('السلة فارغة.');
       if (lines.length > kMaxOrderLines) throw Exception(kMaxOrderLinesMessage);
-      // قد تبقى السلة مفتوحة طويلاً: نتحقق لحظة الإرسال لا وقت فتحها.
-      if (!station.isOpenNow) {
-        throw Exception('المحطة مغلقة الآن، لا يمكن الطلب حتى تفتح.');
-      }
+      // قد تبقى السلة مفتوحة طويلاً: نتحقق لحظة الإرسال من الخادم نفسه، لا
+      // من نسخة الشاشة ولا من كاش الجهاز.
+      station = await _checkStationOnServer(
+          station.id, lines, expectedDeliveryFee ?? station.deliveryFee);
       final current = await _checkCartAgainstStore(station.id, lines);
       // رسوم الطابق مرة للطلب من منتجات المحطة الآن (نفس ما تعرضه السلة،
       // فالفحص فوق حدّث السلة إن تغيّرت رسوم الطابق).
@@ -300,18 +301,22 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
     return result.value;
   }
 
+  Future<Station> _checkStationOnServer(
+          String stationId, List<CartLine> lines, double expectedFee) =>
+      _checkStationOnServerImpl(ref, stationId, lines, expectedFee);
+
   /// يطابق السلة مع منتجات المحطة الحالية قبل الإرسال: سعر الطلب يُثبَّت من
   /// السلة، فلو غيّر صاحب المحطة السعر أو أخفى منتجاً أو نفد بعد إضافته
   /// للسلة لوصل الطلب بسعر قديم أو بصنف غير موجود.
   Future<Map<String, Product>> _checkCartAgainstStore(
       String stationId, List<CartLine> lines) async {
-    final current = {
-      for (final p in await ref
-          .read(stationRepositoryProvider)
-          .watchProducts(stationId)
-          .first)
-        p.id: p,
-    };
+    final List<Product> fresh;
+    try {
+      fresh = await ref.read(stationRepositoryProvider).fetchProducts(stationId);
+    } catch (_) {
+      throw Exception(_offlineMessage);
+    }
+    final current = {for (final p in fresh) p.id: p};
     final cart = ref.read(cartProvider(stationId).notifier);
     for (final line in lines) {
       final now = current[line.product.id];
@@ -335,6 +340,44 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
     }
     return current;
   }
+}
+
+const _offlineMessage = 'لا يوجد اتصال بالإنترنت. نحتاج الاتصال لنتأكد من '
+    'أسعار المحطة الحالية قبل إرسال الطلب.';
+
+/// يقرأ المحطة من الخادم لحظة الإرسال ويتأكد أن ما وافق عليه العميل ما زال
+/// صحيحاً: المحطة ظاهرة ومفتوحة، والحد الأدنى مستوفى، ورسوم التوصيل هي التي
+/// رآها. يعيد نسخة الخادم لتُبنى منها لقطة الطلب.
+Future<Station> _checkStationOnServerImpl(
+  Ref ref,
+  String stationId,
+  List<CartLine> lines,
+  double expectedDeliveryFee,
+) async {
+  final Station? fresh;
+  try {
+    fresh = await ref.read(stationRepositoryProvider).fetchStation(stationId);
+  } catch (_) {
+    throw Exception(_offlineMessage);
+  }
+  final live = ref.read(firebaseReadyProvider);
+  if (fresh == null || !isCustomerVisible(fresh, live: live)) {
+    throw Exception('هذه المحطة لم تعد تستقبل طلبات.');
+  }
+  if (!fresh.isOpenNow) {
+    throw Exception('المحطة مغلقة الآن، لا يمكن الطلب حتى تفتح.');
+  }
+  final count = lines.fold<int>(0, (n, l) => n + l.quantity);
+  if (fresh.minOrderGallons > 0 && count < fresh.minOrderGallons) {
+    throw Exception('صار الحد الأدنى للطلب ${fresh.minOrderGallons} قطع. '
+        'أضف ${fresh.minOrderGallons - count} بعد ثم أكّد الطلب.');
+  }
+  if (fresh.deliveryFee != expectedDeliveryFee) {
+    throw Exception('غيّرت المحطة رسوم التوصيل إلى '
+        '${fresh.deliveryFee.toStringAsFixed(2)} د.أ. راجع المجموع وأكّد '
+        'الطلب من جديد.');
+  }
+  return fresh;
 }
 
 /// إجراءات تغيير حالة الطلب — يستخدمها صاحب المحطة والعميل.

@@ -6,6 +6,7 @@ import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../application/cart_providers.dart';
+import '../application/station_providers.dart';
 import '../domain/product.dart';
 
 class ProductDetailsScreen extends ConsumerStatefulWidget {
@@ -30,6 +31,20 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // نتابع المنتج نفسه في المحطة: تعديل صاحبها للسعر أو الوصف أو الصورة
+    // يظهر هنا فوراً، وحذفه أو إخفاؤه يوقف الإضافة للسلة.
+    final products =
+        ref.watch(stationProductsProvider(widget.stationId)).value;
+    final Product? live = products == null
+        ? widget.product
+        : products.where((p) => p.id == widget.product.id).firstOrNull;
+    final product = live ?? widget.product;
+    final gone = live == null;
+    final station = ref.watch(stationProvider(widget.stationId)).value;
+    final stationName = station?.name ?? widget.stationName;
+    final closed = station != null && !station.isOpenNow;
+    final canAdd = !gone && product.isAvailable && !closed;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -40,8 +55,8 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
         padding: EdgeInsets.all(context.pagePadding),
         children: [
           _ProductImage(
-            imageUrl: widget.product.imageUrl,
-            isAvailable: widget.product.isAvailable,
+            imageUrl: product.imageUrl,
+            isAvailable: product.isAvailable,
           ),
           SizedBox(height: context.scale(24)),
           Row(
@@ -52,7 +67,7 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      widget.product.name,
+                      product.name,
                       style: TextStyle(
                         fontSize: context.scale(20),
                         fontWeight: FontWeight.w800,
@@ -69,7 +84,7 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          widget.stationName,
+                          stationName,
                           style: const TextStyle(
                             fontSize: 13,
                             color: AppColors.primary,
@@ -82,7 +97,7 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                 ),
               ),
               Text(
-                '${widget.product.price.toStringAsFixed(2)} د.أ',
+                '${product.price.toStringAsFixed(2)} د.أ',
                 style: TextStyle(
                   fontSize: context.scale(20),
                   fontWeight: FontWeight.w800,
@@ -93,9 +108,9 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
           ),
           SizedBox(height: context.scale(16)),
           Text(
-            widget.product.description.isEmpty
+            product.description.isEmpty
                 ? 'مياه نقية مفلترة وخاضعة لأعلى معايير الجودة، مثالية للاستخدام المنزلي والمكتبي.'
-                : widget.product.description,
+                : product.description,
             style: const TextStyle(
               fontSize: 14,
               color: AppColors.textSecondary,
@@ -109,7 +124,7 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                 child: _InfoCard(
                   icon: Icons.verified_outlined,
                   title: 'العلامة التجارية',
-                  value: widget.stationName,
+                  value: stationName,
                 ),
               ),
               const SizedBox(width: 12),
@@ -117,7 +132,10 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                 child: _InfoCard(
                   icon: Icons.layers_outlined,
                   title: 'الحجم',
-                  value: widget.product.category.label,
+                  // حجم العبوة كما ضبطه صاحب المحطة، وإلا التصنيف.
+                  value: product.sizeLabel.isNotEmpty
+                      ? product.sizeLabel
+                      : product.category.label,
                 ),
               ),
             ],
@@ -162,15 +180,15 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
             12,
           ),
           child: ElevatedButton.icon(
-            onPressed: widget.product.isAvailable
+            onPressed: canAdd
                 ? () {
                     final currentQty = ref
                         .read(cartProvider(widget.stationId).notifier)
-                        .quantityOf(widget.product.id);
+                        .quantityOf(product.id);
                     final added = ref
                         .read(cartProvider(widget.stationId).notifier)
                         .setQuantity(
-                          widget.product,
+                          product,
                           currentQty + _quantity,
                         );
                     if (!added) {
@@ -192,9 +210,15 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
               ),
             ),
             icon: const Icon(Icons.shopping_cart_outlined, size: 22),
-            label: const Text(
-              'إضافة إلى السلة',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            label: Text(
+              gone
+                  ? 'لم يعد متوفراً'
+                  : !product.isAvailable
+                      ? 'غير متوفر حالياً'
+                      : closed
+                          ? 'متاح عند فتح المحطة'
+                          : 'إضافة إلى السلة',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ),
         ),
