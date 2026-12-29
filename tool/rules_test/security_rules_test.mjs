@@ -5,7 +5,6 @@ import {initializeTestEnvironment, assertFails, assertSucceeds} from '@firebase/
 import {doc,setDoc,updateDoc,Timestamp} from 'firebase/firestore';
 import {ref,uploadString,getBytes,listAll} from 'firebase/storage';
 import {readFileSync} from 'fs';
-import crypto from 'crypto';
 const env = await initializeTestEnvironment({projectId:'demo-maak',
   firestore:{rules:readFileSync(new URL('../../firestore.rules', import.meta.url),'utf8')},
   storage:{rules:readFileSync(new URL('../../storage.rules', import.meta.url),'utf8')}});
@@ -53,12 +52,9 @@ await t('owner cannot pay 0', assertFails(setDoc(doc(owner,'subscriptions/y'),{o
 await t('owner subscribes normally', assertSucceeds(setDoc(doc(owner,'subscriptions/z'),{ownerId:'owner',planId:'p1',price:10.0,durationMonths:1,status:'active',autoRenew:false,expiresAt:ok})));
 await t('owner cannot extend expiry', assertFails(updateDoc(doc(owner,'subscriptions/s1'),{expiresAt:far})));
 await t('owner toggles autoRenew', assertSucceeds(updateDoc(doc(owner,'subscriptions/s1'),{autoRenew:true})));
-// phone index
-const fp = p=>crypto.createHash('sha256').update(p).digest('hex');
-await t('email user cannot squat a phone', assertFails(setDoc(doc(cust,'phone_index/'+fp('+962790000000')),{uid:'cust'})));
-const ph = env.authenticatedContext('ph',{phone_number:'+962791111111'}).firestore();
-await t('phone user registers own number', assertSucceeds(setDoc(doc(ph,'phone_index/'+fp('+962791111111')),{uid:'ph'})));
-await t('phone user cannot register other number', assertFails(setDoc(doc(ph,'phone_index/'+fp('+962792222222')),{uid:'ph'})));
+// الدخول بالرقم أُلغي: فهرس الأرقام القديم مغلق للجميع
+await t('old phone index is closed', assertFails(import('firebase/firestore').then(m=>m.getDoc(doc(cust,'phone_index/x')))));
+await t('nobody writes the old phone index', assertFails(setDoc(doc(cust,'phone_index/x'),{uid:'cust'})));
 // in-app alerts history (moves with the account to a new phone)
 const alertDoc = {kind:'general',title:'T',body:'B',createdAt:'2026-12-04T12:00:00.000',at:Timestamp.now(),read:false};
 await t('user writes own alert', assertSucceeds(setDoc(doc(cust,'users/cust/alerts/a1'),alertDoc)));
@@ -82,14 +78,16 @@ const order = st => ({customerId:'cust',stationId:st,status:'pending',total:5,it
 // حساب برقم أو بريد ينشئ ملفاً (تأكيد البريد اختياري)، لا جلسة مجهولة
 const unverifiedEmail = env.authenticatedContext('ue',{email:'x@example.com',email_verified:false}).firestore();
 const verifiedEmail = env.authenticatedContext('ve',{email:'y@example.com',email_verified:true}).firestore();
-const phoneUser = env.authenticatedContext('pu',{phone_number:'+962793333333'}).firestore();
+const ownerUser = env.authenticatedContext('pu',{email:'pu@example.com'}).firestore();
 await t('unconfirmed email creates its own profile', assertSucceeds(setDoc(doc(unverifiedEmail,'users/ue'),profile('customer'))));
 await t('unconfirmed email cannot create someone else\'s profile', assertFails(setDoc(doc(unverifiedEmail,'users/ue2'),profile('customer'))));
 await t('anonymous session cannot create a profile', assertFails(setDoc(doc(env.authenticatedContext('anon').firestore(),'users/anon'),profile('customer'))));
 await t('verified email creates a customer profile', assertSucceeds(setDoc(doc(verifiedEmail,'users/ve'),profile('customer'))));
-await t('verified phone creates a station-owner profile', assertSucceeds(setDoc(doc(phoneUser,'users/pu'),profile('station_owner'))));
-await t('profile cannot link to someone else\'s station', assertFails(setDoc(doc(phoneUser,'users/pu'),{stationId:'vown'},{merge:true})));
-await t('owner links profile to own station', assertSucceeds(setDoc(doc(phoneUser,'users/pu'),{stationId:'pu'},{merge:true})));
+const phoneOnly = env.authenticatedContext('po',{phone_number:'+962793333333'}).firestore();
+await t('phone identity cannot create a profile', assertFails(setDoc(doc(phoneOnly,'users/po'),profile('customer'))));
+await t('email identity creates a station-owner profile', assertSucceeds(setDoc(doc(ownerUser,'users/pu'),profile('station_owner'))));
+await t('profile cannot link to someone else\'s station', assertFails(setDoc(doc(ownerUser,'users/pu'),{stationId:'vown'},{merge:true})));
+await t('owner links profile to own station', assertSucceeds(setDoc(doc(ownerUser,'users/pu'),{stationId:'pu'},{merge:true})));
 await t('existing owner cannot switch self to customer', assertFails(setDoc(doc(owner,'users/owner'),profile('customer'))));
 await t('existing customer cannot switch self to owner', assertFails(setDoc(doc(cust,'users/cust'),profile('station_owner'))));
 // محطة قديمة بمعرّف غير uid صاحبها تبقى مربوطة به
@@ -102,14 +100,13 @@ await t('legacy owner still edits own station', assertSucceeds(updateDoc(doc(leg
 await t('existing user without station edits own profile', assertSucceeds(updateDoc(doc(cust,'users/cust'),{fullName:'Cust Renamed'})));
 await t('customer cannot subscribe as a station', assertFails(setDoc(doc(cust,'subscriptions/cx'),{ownerId:'cust',planId:'p1',price:10,durationMonths:1,status:'active',autoRenew:false,expiresAt:ok})));
 // هوية بلا ملف لا تحصل على صلاحيات
-const noProfile = env.authenticatedContext('np',{phone_number:'+962794444444'}).firestore();
+const noProfile = env.authenticatedContext('np',{email:'np@example.com'}).firestore();
 await t('identity without profile cannot order', assertFails(setDoc(doc(noProfile,'orders/np1'),{...order('vown'),customerId:'np'})));
 await t('identity without profile cannot create a station', assertFails(setDoc(doc(noProfile,'stations/np'),newStation('np'))));
 await t('identity without profile cannot open a ticket', assertFails(setDoc(doc(noProfile,'tickets/np1'),{customerId:'np',subject:'s'})));
-await t('identity without profile can still index its own number', assertSucceeds(setDoc(doc(noProfile,'phone_index/'+fp('+962794444444')),{uid:'np'})));
 // العميل لا ينشئ محطة ولا يديرها
 await t('customer cannot create a station', assertFails(setDoc(doc(cust,'stations/cust'),newStation('cust'))));
-await t('new owner creates own station', assertSucceeds(setDoc(doc(phoneUser,'stations/pu'),newStation('pu'))));
+await t('new owner creates own station', assertSucceeds(setDoc(doc(ownerUser,'stations/pu'),newStation('pu'))));
 await env.withSecurityRulesDisabled(async c=>{ await setDoc(doc(c.firestore(),'users/demoted'),{fullName:'Demoted',accountType:'customer',city:'a',region:'b'});
   await setDoc(doc(c.firestore(),'stations/demoted'),{ownerId:'demoted',name:'D',isVerified:true,blocked:false,rating:0,ratingCount:0}); });
 const demoted = env.authenticatedContext('demoted').firestore();

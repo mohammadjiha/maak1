@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../../auth/data/phone_index_repository.dart';
 import '../../orders/domain/order.dart';
 import '../../support/data/ticket_repository.dart';
 import '../../support/domain/ticket.dart';
@@ -258,16 +257,6 @@ class AdminRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-  /// فكّ ارتباط رقم جوال بحسابه في فهرس الأرقام، ليقدر يسجّل فيه من جديد.
-  /// يعيد false إن لم يكن الرقم مسجّلاً لهذا الحساب.
-  Future<bool> releasePhone(String phoneE164, String uid) async {
-    final ref = _db.collection('phone_index').doc(phoneFingerprint(phoneE164));
-    final doc = await ref.get();
-    if (!doc.exists || doc.data()?['uid'] != uid) return false;
-    await ref.delete();
-    return true;
-  }
-
   /// رد الدعم الفني على تذكرة: نفس مسار رسائل العميل (فتظهر عنده فوراً)،
   /// وتصبح «بانتظار ردك» مع علامة «رد جديد» عند صاحبها.
   Future<void> replyTicket(String ticketId, String body) {
@@ -294,7 +283,7 @@ class AdminRepository {
   }
 
   /// حالة حساب الدخول من Firebase Authentication: بريده الفعلي، وهل إله
-  /// كلمة مرور أصلاً (حساب الجوال بيدخل برمز ما بكلمة مرور).
+  /// كلمة مرور أصلاً (حسابات الجوال القديمة ما إلها).
   Future<AuthLoginStatus> loginStatus(String uid) async {
     final data = await _passwordAction(uid, 'status');
     return AuthLoginStatus(

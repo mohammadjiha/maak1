@@ -101,10 +101,6 @@ class _ProfileCompletionScreenState
     return _errors.values.every((error) => error == null) && _agreedToTerms;
   }
 
-  /// رقم الدخول المؤكَّد؛ فارغ لحساب البريد (رقمه للتواصل فقط).
-  String get _accountPhone =>
-      ref.read(authRepositoryProvider).currentUserPhone ?? '';
-
   Future<void> _submit() async {
     if (!_validate()) return;
     FocusScope.of(context).unfocus();
@@ -118,11 +114,9 @@ class _ProfileCompletionScreenState
           district: _district!,
           region: _region!,
           email: auth.currentUserEmail ?? '',
-          phone: _accountPhone.isNotEmpty
-              ? _accountPhone
-              : _phoneController.text.trim().isEmpty
-                  ? ''
-                  : toE164(_country, _phoneController.text),
+          phone: _phoneController.text.trim().isEmpty
+              ? ''
+              : toE164(_country, _phoneController.text),
           latitude: _latitude,
           longitude: _longitude,
         );
@@ -230,29 +224,27 @@ class _ProfileCompletionScreenState
             textInputAction: TextInputAction.done,
             errorText: _errors['name'],
           ),
-          if (_accountPhone.isEmpty) ...[
-            const SizedBox(height: 16),
-            const Text(
-              'رقم للتواصل (اختياري)',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
-              ),
+          const SizedBox(height: 16),
+          const Text(
+            'رقم للتواصل (اختياري)',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
             ),
-            const SizedBox(height: 8),
-            PhoneField(
-              controller: _phoneController,
-              country: _country,
-              onCountryChanged: (value) => setState(() => _country = value),
-              errorText: _errors['phone'],
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'للتواصل بخصوص الطلبات فقط، والدخول يبقى ببريدك.',
-              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-            ),
-          ],
+          ),
+          const SizedBox(height: 8),
+          PhoneField(
+            controller: _phoneController,
+            country: _country,
+            onCountryChanged: (value) => setState(() => _country = value),
+            errorText: _errors['phone'],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'للتواصل بخصوص الطلبات فقط، والدخول يبقى ببريدك.',
+            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          ),
           const SizedBox(height: 22),
           const Text(
             'وين ساكن؟',

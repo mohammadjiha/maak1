@@ -178,7 +178,7 @@ class ProfileScreen extends ConsumerWidget {
                     icon: Icons.person_outline_rounded,
                     onTap: () => push(EditProfileScreen(profile: profile)),
                   ),
-                  // حساب الجوال يدخل برمز SMS فقط، فما إله كلمة مرور يغيّرها.
+                  // جلسة مفتوحة لحساب جوال قديم ما إلها كلمة مرور تتغيّر.
                   if (ref.watch(authRepositoryProvider).hasPassword)
                     _SettingsTile(
                       title: 'تغيير كلمة المرور',

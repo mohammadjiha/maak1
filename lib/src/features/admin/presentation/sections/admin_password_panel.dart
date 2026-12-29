@@ -47,8 +47,8 @@ class AdminPasswordControls extends ConsumerWidget {
           ),
           data: (s) {
             if (s.email.isEmpty) {
-              return const _Note('هذا الحساب بيدخل برقم الجوال برمز تحقق، '
-                  'فما إله كلمة مرور ولا بيحتاج إعادة تعيين.');
+              return const _Note('حساب قديم مسجّل برقم الجوال بلا بريد. '
+                  'الدخول بالرقم انلغى، فصاحبه بيحتاج حساباً جديداً بالبريد.');
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -9,9 +9,7 @@ import 'package:maak/src/features/account_type/domain/account_type.dart';
 import 'package:maak/src/features/addresses/application/address_providers.dart';
 import 'package:maak/src/features/addresses/data/address_repository.dart';
 import 'package:maak/src/features/auth/application/auth_providers.dart';
-import 'package:maak/src/features/auth/application/phone_auth_controller.dart';
 import 'package:maak/src/features/auth/data/auth_repository.dart';
-import 'package:maak/src/features/auth/domain/auth_mode.dart';
 import 'package:maak/src/features/onboarding/application/onboarding_providers.dart';
 import 'package:maak/src/features/profile/application/profile_form_controller.dart';
 import 'package:maak/src/features/profile/application/profile_providers.dart';
@@ -35,57 +33,6 @@ UserProfile _profile(AccountType type, {String? stationId}) => UserProfile(
       region: 'جبل عمّان',
       stationId: stationId,
     );
-
-/// يسجّل أندرويد الدخول تلقائياً لمحاولة قديمة بعد أن بدأ المستخدم غيرها.
-class _LateAutoVerifyRepository extends DevAuthRepository {
-  final pending = <Future<void> Function()>[];
-
-  @override
-  Future<OtpSession> sendOtp(
-    String phoneE164, {
-    int? resendToken,
-    AutoVerifiedCallback? onAutoVerified,
-    bool Function()? isCurrent,
-  }) async {
-    final session = await super.sendOtp(phoneE164);
-    pending.add(() async {
-      // نفس حارس FirebaseAuthRepository.verificationCompleted.
-      if (isCurrent != null && !isCurrent()) return;
-      final isNew = await verifyOtp(
-        verificationId: session.verificationId,
-        code: DevAuthRepository.devOtpCode,
-      );
-      await onAutoVerified?.call(isNew);
-    });
-    return session;
-  }
-}
-
-/// عدّاد طلبات الرمز وتأخير يكفي لضغطة ثانية أثناء الإرسال/التحقق.
-class _CountingRepository extends DevAuthRepository {
-  int sends = 0;
-  int verifies = 0;
-
-  @override
-  Future<OtpSession> sendOtp(
-    String phoneE164, {
-    int? resendToken,
-    AutoVerifiedCallback? onAutoVerified,
-    bool Function()? isCurrent,
-  }) {
-    sends++;
-    return super.sendOtp(phoneE164);
-  }
-
-  @override
-  Future<bool> verifyOtp({
-    required String verificationId,
-    required String code,
-  }) {
-    verifies++;
-    return super.verifyOtp(verificationId: verificationId, code: code);
-  }
-}
 
 Future<SharedPreferences> _prefs([Map<String, Object> values = const {}]) {
   SharedPreferences.setMockInitialValues(values);
@@ -123,10 +70,8 @@ void main() {
 
     Future<void> signIn(WidgetTester tester, DevAuthRepository auth) async {
       // تأخير نسخة التطوير مؤقّت وهمي هنا: نقدّمه بالـ pump لا بالانتظار.
-      unawaited(auth.verifyOtp(
-        verificationId: 'dev-verification-id',
-        code: DevAuthRepository.devOtpCode,
-      ));
+      unawaited(
+          auth.signInWithEmail(email: 'a@x.com', password: 'secret1'));
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
       await tester.pump();
@@ -295,87 +240,7 @@ void main() {
     });
   });
 
-  group('محاولة الدخول بالهاتف', () {
-    test('تحقق تلقائي متأخر لرقم تركه المستخدم لا يسجّل الدخول', () async {
-      final prefs = await _prefs();
-      final repo = _LateAutoVerifyRepository();
-      final container = ProviderContainer(overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        authRepositoryProvider.overrideWithValue(repo),
-      ]);
-      addTearDown(container.dispose);
-      final controller = container.read(phoneAuthControllerProvider.notifier);
-
-      await controller.sendOtp('+962791111111', mode: AuthMode.auto);
-      // رجع وعدّل الرقم قبل أن يلتقط أندرويد رسالة الرقم الأول.
-      await controller.sendOtp('+962792222222', mode: AuthMode.auto);
-      await repo.pending.first();
-
-      expect(repo.currentUserId, isNull);
-      expect(container.read(phoneAuthControllerProvider).value?.phoneE164,
-          '+962792222222');
-    });
-
-    test('بدء محاولة جديدة يُبطل تحقق المحاولة السابقة', () async {
-      final prefs = await _prefs();
-      final repo = _LateAutoVerifyRepository();
-      final container = ProviderContainer(overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        authRepositoryProvider.overrideWithValue(repo),
-      ]);
-      addTearDown(container.dispose);
-      final controller = container.read(phoneAuthControllerProvider.notifier);
-
-      await controller.sendOtp('+962791111111', mode: AuthMode.auto);
-      controller.reset();
-      await repo.pending.single();
-
-      expect(repo.currentUserId, isNull);
-      expect(container.read(phoneAuthControllerProvider).value?.codeSent,
-          isFalse);
-    });
-
-    test('ضغطتان على الإرسال أو التحقق: طلب واحد فقط', () async {
-      final prefs = await _prefs();
-      final repo = _CountingRepository();
-      final container = ProviderContainer(overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        authRepositoryProvider.overrideWithValue(repo),
-      ]);
-      addTearDown(container.dispose);
-      final controller = container.read(phoneAuthControllerProvider.notifier);
-
-      await Future.wait([
-        controller.sendOtp('+962791234567', mode: AuthMode.auto),
-        controller.sendOtp('+962791234567', mode: AuthMode.auto),
-      ]);
-      expect(repo.sends, 1);
-
-      await Future.wait([
-        controller.verifyOtp(DevAuthRepository.devOtpCode),
-        controller.verifyOtp(DevAuthRepository.devOtpCode),
-      ]);
-      expect(repo.verifies, 1);
-    });
-
-    test('رمز خاطئ ثم صحيح: المحاولة تكمل بنفس الرقم', () async {
-      final prefs = await _prefs();
-      final repo = DevAuthRepository();
-      final container = ProviderContainer(overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        authRepositoryProvider.overrideWithValue(repo),
-      ]);
-      addTearDown(container.dispose);
-      final controller = container.read(phoneAuthControllerProvider.notifier);
-      await controller.sendOtp('+962791234567', mode: AuthMode.auto);
-      expect(await controller.verifyOtp('000000'), isFalse);
-      expect(repo.currentUserId, isNull);
-      controller.clearError();
-      expect(await controller.verifyOtp(DevAuthRepository.devOtpCode), isTrue);
-      expect(container.read(phoneAuthControllerProvider).value?.phoneE164,
-          '+962791234567');
-    });
-
+  group('تبديل الحساب', () {
     test('السلة لا تنتقل من حساب لآخر على نفس الجهاز', () async {
       final prefs = await _prefs();
       final users = StreamController<String?>();
@@ -397,27 +262,6 @@ void main() {
       expect(container.read(cartProvider('st')), isEmpty);
     });
 
-    test('الاستعادة برقم غير مسجّل لا تنشئ حساباً', () async {
-      final prefs = await _prefs({'account_type': 'station_owner'});
-      final repo = DevAuthRepository();
-      final profiles = DevProfileRepository();
-      final container = ProviderContainer(overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        authRepositoryProvider.overrideWithValue(repo),
-        profileRepositoryProvider.overrideWithValue(profiles),
-      ]);
-      addTearDown(container.dispose);
-      final controller = container.read(phoneAuthControllerProvider.notifier);
-
-      // «نسيت كلمة المرور ← برقم الهاتف» يفتح وضع الدخول.
-      expect(
-        await controller.sendOtp('+962798888888', mode: AuthMode.signIn),
-        isTrue,
-      );
-      expect(await controller.verifyOtp(DevAuthRepository.devOtpCode), isFalse);
-      expect(repo.currentUserId, isNull);
-      expect(await profiles.fetch(_uid), isNull);
-    });
   });
 
   group('تحميل الملف الشخصي', () {

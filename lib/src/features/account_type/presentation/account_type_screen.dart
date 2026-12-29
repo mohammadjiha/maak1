@@ -5,13 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../auth/application/email_auth_controller.dart';
-import '../../auth/application/phone_auth_controller.dart';
-import '../../auth/presentation/login_screen.dart';
+import '../../auth/presentation/email_login_screen.dart';
 import '../../auth/presentation/widgets/auth_scaffold.dart';
 import '../application/account_type_providers.dart';
 import '../domain/account_type.dart';
 
-/// أول شاشة لغير المسجّل: سؤال واحد فقط. الضغط على النوع يفتح صفحة الرقم
+/// أول شاشة لغير المسجّل: سؤال واحد فقط. الضغط على النوع يفتح صفحة البريد
 /// مباشرة، والدخول وإنشاء الحساب داخلها.
 class AccountTypeScreen extends ConsumerStatefulWidget {
   const AccountTypeScreen({super.key});
@@ -28,14 +27,13 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
     if (_opening) return;
     _opening = true;
     HapticFeedback.selectionClick();
-    // كل محاولة تبدأ نظيفة: لا رقم ولا رمز ولا خطأ من محاولة أو مستخدم سابق.
-    ref.read(phoneAuthControllerProvider.notifier).reset();
+    // كل محاولة تبدأ نظيفة: لا خطأ من محاولة أو مستخدم سابق.
     ref.invalidate(emailAuthControllerProvider);
     try {
       await ref.read(accountTypeProvider.notifier).select(type);
       if (!mounted) return;
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        MaterialPageRoute(builder: (_) => const EmailLoginScreen()),
       );
     } finally {
       _opening = false;
