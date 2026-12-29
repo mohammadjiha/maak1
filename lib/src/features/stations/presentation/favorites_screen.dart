@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/paged_list.dart';
 import '../../../core/ui/skeletons.dart';
+import '../../auth/application/auth_providers.dart';
 import '../../home/presentation/customer_shell.dart';
 import '../application/favorites_provider.dart';
 import '../application/location_providers.dart';
@@ -34,9 +35,13 @@ class FavoritesScreen extends ConsumerWidget {
               data: (stations) {
                 // نفس شرط الظهور في الرئيسية: المحطة الموقوفة أو غير الموثّقة
                 // لا تظهر في المفضلة (وتعود تلقائياً عند رفع الإيقاف).
+                final live = ref.watch(firebaseReadyProvider);
                 final favStations = stations
                     .where((s) =>
-                        favoriteIds.contains(s.id) && s.isVerified && !s.blocked)
+                        favoriteIds.contains(s.id) &&
+                        s.isVerified &&
+                        !s.blocked &&
+                        (!live || s.ownerId.isNotEmpty))
                     .toList();
                 final favs = ref.read(favoritesProvider.notifier);
 
