@@ -313,17 +313,15 @@ service cloud.firestore {
             && request.resource.data.status == 'pending'
             && request.resource.data.get('isTest', false) == false
             && isActiveAccount()
-            // الطلب يذهب لمحطة معتمدة وغير مغلقة فقط، كما في قائمة العميل.
-            && isOrderableStation(request.resource.data.stationId)
+            // الطلب يذهب لمحطة معتمدة وغير مغلقة فقط، كما في قائمة العميل،
+            // برسوم توصيلها هي وحدها الأدنى لها هي (لا لمحطة أخرى).
+            && stationAcceptsOrder(request.resource.data)
             && request.resource.data.keys().hasOnly(orderCreateKeys())
             && request.resource.data.serverCreatedAt == request.time
             && request.resource.data.statusHistory is list
             && request.resource.data.statusHistory.size() == 1
             && request.resource.data.statusHistory[0].status == 'pending'
             && request.resource.data.deliveryFee is number
-            && request.resource.data.deliveryFee
-              == get(/databases/$(database)/documents/stations/$(request.resource.data.stationId))
-                .data.get('deliveryFee', 0)
             && 'location' in request.resource.data
             && validOrderContent(request.resource.data)
           )
@@ -653,9 +651,16 @@ service cloud.firestore {
     }
 
     // محطة يمكن الطلب منها: موجودة ومعتمدة وغير مغلقة.
-    function isOrderableStation(stationId) {
-      // محطة غير موجودة (أو معرّف غير نصّي) تجعل القراءة خطأً = رفض.
-      let st = get(/databases/$(database)/documents/stations/$(stationId)).data;
+    // إنشاء الطلب: وثيقة المحطة تُقرأ مرة (حد الألف تعبير)، ومنها حالتها
+    // ورسوم توصيلها وحدّها الأدنى (بالقطع، مجموع الكميات كما في التطبيق).
+    function stationAcceptsOrder(d) {
+      let st = get(/databases/$(database)/documents/stations/$(d.stationId)).data;
+      return orderableStationData(st)
+        && d.deliveryFee == st.get('deliveryFee', 0)
+        && minimumMet(d.items, st.get('minOrderGallons', 0));
+    }
+
+    function orderableStationData(st) {
       return st.get('isVerified', false) == true
         && !st.get('blocked', false)
         // محطة صاحب حساب محذوف: سجل مالي فقط.
@@ -763,6 +768,28 @@ service cloud.firestore {
         (items.size() > 4 ? items[4].price * items[4].quantity : 0) + (items.size() > 5 ? items[5].price * items[5].quantity : 0);
     }
 
+
+    // عدد القطع في طلب حتى 5 أصناف (مجموع الكميات)، مجموعاً حسب العدد مباشرة
+    // بلا شرط لكل صنف، توفيراً من حد الألف تعبير.
+    function itemsQuantity(items) {
+      return items.size() == 1 ? items[0].quantity
+        : items.size() == 2 ? items[0].quantity + items[1].quantity
+        : items.size() == 3 ? items[0].quantity + items[1].quantity + items[2].quantity
+        : items.size() == 4 ? items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity
+        : items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity + items[4].quantity;
+    }
+
+    // الحد الأدنى للطلب (minOrderGallons، بالقطع) لمحطة الطلب.
+    //
+    // حد الألف تعبير: كل صنف كميته 1 على الأقل، فعدد الأصناف وحده يكفي غالباً
+    // (حدود المحطات الحالية 1 إلى 6)، ويُجمع عدد القطع لطلب حتى 5 أصناف.
+    // طلب بستة أصناف فيه 6 قطع على الأقل؛ وإن كان حد المحطة أعلى من 6 يفرضه
+    // التطبيق وحده لهذه الحالة (لا نرفض طلباً صحيحاً لتجاوز الحد).
+    function minimumMet(items, minimum) {
+      return items.size() >= minimum
+        || items.size() >= maxOrderLines()
+        || itemsQuantity(items) >= minimum;
+    }
 
     // فاتورة الطلب كما يحسبها التطبيق: أصناف صحيحة، مجموعها = subtotal،
     // والإجمالي = المجموع + التوصيل (لا خصومات بعد: لا نظام كوبونات)،

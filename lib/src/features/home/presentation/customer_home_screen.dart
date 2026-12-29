@@ -15,6 +15,7 @@ import '../../stations/application/location_providers.dart';
 import '../../stations/application/station_providers.dart';
 import '../../stations/domain/station.dart';
 import '../../stations/presentation/station_detail_screen.dart';
+import '../../stations/presentation/widgets/cart_icon_button.dart';
 import '../../stations/presentation/widgets/station_card.dart';
 import '../../stations/presentation/widgets/stations_map.dart';
 import 'customer_shell.dart';
@@ -380,6 +381,8 @@ class _Header extends StatelessWidget {
             ),
           ),
         ),
+        // سلتي: كل سلال المحطات، دون دخول محطة أولاً.
+        const CartIconButton(),
         const AlertsBellButton(),
       ],
     );

@@ -127,6 +127,42 @@ await t('6-line edit stays within the rule budget', assertSucceeds((async () => 
   const id = `t${n - 1}`;
   await updateDoc(doc(custA, `orders/${id}`), {items: six.map(l => ({...l, quantity: 2})), subtotal: 12, total: 12.5, editedAt: 'e'});
 })()));
+console.log('— سلة لكل محطة —');
+await t('order below the station minimum is rejected (1 piece, minimum 2)', assertFails(place(custA, order({items: [line('p1', 0.35, 1)]}))));
+await t('5 lines, 5 pieces, station minimum 9: rejected', assertFails((async () => {
+  await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 9}));
+  try { await place(custA, order({items: Array.from({length: 5}, (_, i) => line(`m${i}`, 1, 1))})); }
+  finally { await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 2})); }
+})()));
+await t('5 lines + floor, 9 pieces, station minimum 9: accepted (rule budget)', assertSucceeds((async () => {
+  await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 9}));
+  const items = [line('m0f', 1, 5), ...Array.from({length: 4}, (_, i) => line(`m${i}`, 1, 1))];
+  try { await place(custA, {...order({items}), floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: 9.5 + 0.25}); }
+  finally { await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 2})); }
+})()));
+for (const [lines, withFloor] of [[5, false], [4, true], [3, true]]) {
+  await t(`${lines} lines (floor=${withFloor}), 10 pieces, station minimum 9: accepted (rule budget)`, assertSucceeds((async () => {
+    await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 9}));
+    const items = [line('m0f', 1, 10 - lines), ...Array.from({length: lines - 1}, (_, i) => line(`m${i}`, 1, 1))];
+    const o = order({items});
+    try { await place(custA, withFloor ? {...o, floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: o.total + 0.25} : o); }
+    finally { await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 2})); }
+  })()));
+}
+await t('known gap: 6 lines × 1 piece at a station with minimum 9 passes the rules (app enforces)', assertSucceeds((async () => {
+  await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 9}));
+  try { await place(custA, order({items: six})); }
+  finally { await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 2})); }
+})()));
+await t('order at the station minimum is accepted', assertSucceeds(place(custA, order({items: [line('p1', 0.35, 2)]}))));
+await t('6 lines + floor + minimum check stays within the rule budget', assertSucceeds(place(custA, {...order({items: sixF}), floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: 6.5 + 0.25})));
+await t('mixed-station order (stA product + stB product) is rejected', assertFails(place(custA, order({items: [line('p1', 0.35, 4), line('q1', 1, 3)]}))));
+await t('stB product priced right but sent as stA order is rejected', assertFails(place(custA, order({items: [line('q1', 1, 3)]}))));
+await t('another station\'s delivery fee (stB free) on a stA order is rejected', assertFails(place(custA, order({deliveryFee: 0, total: 6.40}))));
+await t('stB order with its own free delivery is accepted', assertSucceeds(place(custA, order({stationId: 'stB', items: [line('q1', 1, 3)], deliveryFee: 0, total: 3}))));
+await t('manipulated line price is rejected', assertFails(place(custA, order({items: [line('p1', 0.01, 4), line('p2', 2.5, 2)]}))));
+await t('zero / fractional quantity is rejected', assertFails(place(custA, order({items: [line('p1', 0.35, 2.5), line('p2', 2.5, 2)]}))));
+await t('customer B cannot create an order for customer A', assertFails(place(custB, order())));
 await t('admin test order still allowed', assertSucceeds(place(admin, {customerId: 'admin', stationId: 'stA', status: 'onTheWay', isTest: true, items: []})));
 
 console.log('— إعادة الإرسال (idempotency) —');

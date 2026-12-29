@@ -6,7 +6,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/ui/ds.dart';
 import '../../home/presentation/customer_shell.dart';
+import '../../stations/application/cart_providers.dart';
 import '../../stations/application/station_providers.dart';
+import '../../stations/presentation/my_carts_screen.dart';
 import '../domain/order.dart';
 import 'order_tracking_screen.dart';
 
@@ -39,6 +41,12 @@ class OrderSuccessDialog extends ConsumerWidget {
     final eta = station != null && station.etaMinTo > 0
         ? '‎${station.etaMinFrom}-${station.etaMinTo} دقيقة'
         : 'حسب المحطة';
+
+    final otherCarts = ref
+        .watch(cartsOverviewProvider)
+        .stationIds
+        .where((id) => id != order.stationId)
+        .length;
 
     void close(int tab) {
       ref.read(customerTabIndexProvider.notifier).select(tab);
@@ -100,7 +108,7 @@ class OrderSuccessDialog extends ConsumerWidget {
               ),
               const SizedBox(height: 20),
               Text(
-                'وصل طلبك للمحطة',
+                'تم إرسال طلبك للمحطة بنجاح',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: context.scale(22),
@@ -162,6 +170,42 @@ class OrderSuccessDialog extends ConsumerWidget {
                   ],
                 ),
               ),
+              // سلال المحطات الأخرى لم تُمسّ: نطمئن العميل ونوصله إليها.
+              if (otherCarts > 0) ...[
+                const SizedBox(height: 14),
+                Container(
+                  key: const ValueKey('other-carts-note'),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.water50,
+                    borderRadius: AppRadius.control,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.shopping_basket_outlined,
+                          size: 18, color: AppColors.primary),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'منتجاتك من المحطات الأخرى ما زالت محفوظة في سلتك',
+                          style: TextStyle(
+                              fontSize: 12.5, color: AppColors.navy),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          final nav = Navigator.of(context);
+                          close(0);
+                          nav.push(MaterialPageRoute(
+                              builder: (_) => const MyCartsScreen()));
+                        },
+                        child: const Text('سلتي'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 22),
               ElevatedButton.icon(
                 onPressed: () {
