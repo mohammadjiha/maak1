@@ -39,6 +39,10 @@ class FirestoreProfileRepository implements ProfileRepository {
     final snapshots = _doc(uid)
         .snapshots(includeMetadataChanges: true)
         .where((s) => s.exists || !s.metadata.isFromCache)
+        .where((s) => !isUnconfirmedStub(
+              s.data(),
+              hasPendingWrites: s.metadata.hasPendingWrites,
+            ))
         .map(
           (snapshot) => snapshot.exists
               ? UserProfile.fromMap(uid, snapshot.data()!)
@@ -89,6 +93,14 @@ class FirestoreProfileRepository implements ProfileRepository {
     }
   }
 }
+
+/// ملف محلي بلا نوع حساب سببه كتابة لم يؤكدها الخادم بعد: ليس حساباً، ولا
+/// يجوز أن يُقرأ «عميل». ننتظر رد الخادم.
+bool isUnconfirmedStub(
+  Map<String, dynamic>? data, {
+  required bool hasPendingWrites,
+}) =>
+    data != null && hasPendingWrites && data['accountType'] == null;
 
 /// يمرّر [source] كما هو، لكن إن لم يصل أول حدث خلال [timeout] يُصدر خطأ
 /// (الأحداث اللاحقة لا مهلة عليها).

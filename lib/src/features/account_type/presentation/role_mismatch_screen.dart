@@ -8,7 +8,7 @@ import '../domain/account_type.dart';
 
 /// اختار المستخدم «عميل» ودخل لحساب صاحب محطة (أو العكس). الحساب لم يتغيّر:
 /// نوعه ومحطته وطلباته كما هي على الخادم. نوضّح له ذلك ونعرض المتابعة إلى
-/// واجهة حسابه الفعلية، أو الخروج لاستخدام رقم أو بريد آخر.
+/// واجهة حسابه الفعلية، أو الخروج لاستخدام بريد آخر.
 class RoleMismatchScreen extends ConsumerWidget {
   const RoleMismatchScreen({super.key, required this.actual});
 
@@ -49,8 +49,8 @@ class RoleMismatchScreen extends ConsumerWidget {
         ),
         children: const [
           Text(
-            'لم يتغيّر شيء في حسابك. لإنشاء حساب من النوع الآخر استخدم رقم '
-            'هاتف أو بريداً مختلفاً.',
+            'لم يتغيّر شيء في حسابك. لإنشاء حساب من النوع الآخر استخدم بريداً '
+            'مختلفاً.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13.5, height: 1.6),
           ),
