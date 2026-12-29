@@ -27,19 +27,35 @@ Future<Widget> _wrap(Widget child) async {
 }
 
 void main() {
-  // «متابعة» تفتح إدخال الرقم بالوضع التلقائي: الرقم المسجّل يدخل،
-  // والجديد ينشئ حساباً.
-  testWidgets('"متابعة" تفتح شاشة إدخال رقم الهاتف', (tester) async {
+  testWidgets('«إنشاء حساب بالرقم» زر منفصل يفتح التسجيل بالرقم', (tester) async {
     await tester.pumpWidget(await _wrap(const AccountTypeScreen()));
 
-    await tester.tap(find.text('متابعة'));
+    await tester.tap(find.text('إنشاء حساب بالرقم'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('إنشاء حساب بالرقم'), findsOneWidget);
+    expect(find.text('إرسال رمز التحقق'), findsOneWidget);
+    // الرقم المسجّل يدخل حسابه ولا يُرفض ولا يتكرر.
+    expect(tester.widget<LoginScreen>(find.byType(LoginScreen)).mode,
+        AuthMode.auto);
+
+    await tester.ensureVisible(find.text('إنشاء حساب بالبريد الإلكتروني'));
+    await tester.tap(find.text('إنشاء حساب بالبريد الإلكتروني'));
+    await tester.pumpAndSettle();
+    expect(find.text('تأكيد كلمة المرور'), findsOneWidget);
+  });
+
+  testWidgets('«تسجيل الدخول» تفتح شاشة إدخال رقم الهاتف', (tester) async {
+    await tester.pumpWidget(await _wrap(const AccountTypeScreen()));
+
+    await tester.tap(find.text('تسجيل الدخول'));
     await tester.pumpAndSettle();
 
     expect(find.text('أدخل رقم هاتفك'), findsOneWidget);
     expect(find.text('إرسال رمز التحقق'), findsOneWidget);
   });
 
-  // أُزيل زر «لدي حساب بالفعل»: الدخول موحّد برقم الهاتف من «متابعة».
+  // أُزيل زر «لدي حساب بالفعل»: استُبدل بزر «تسجيل الدخول».
   testWidgets('لا يوجد زر "لدي حساب بالفعل" في اختيار نوع الحساب',
       (tester) async {
     await tester.pumpWidget(await _wrap(const AccountTypeScreen()));
@@ -74,7 +90,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('صاحب محطة'));
     await tester.pump();
-    await tester.tap(find.text('متابعة'));
+    await tester.tap(find.text('تسجيل الدخول'));
     await tester.pumpAndSettle();
 
     expect(container.read(accountTypeProvider), AccountType.stationOwner);

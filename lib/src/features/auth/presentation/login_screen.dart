@@ -16,7 +16,15 @@ import 'widgets/auth_scaffold.dart';
 import 'widgets/phone_field.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key, this.mode = AuthMode.auto});
+  const LoginScreen({
+    super.key,
+    this.mode = AuthMode.auto,
+    this.createAccount = false,
+  });
+
+  /// فُتحت من «إنشاء حساب بالرقم»: تغيّر النصوص ووجهة زر البريد فقط. التحقق
+  /// يبقى [AuthMode.auto]: الرقم المسجّل يدخل حسابه بدل رفضه أو تكراره.
+  final bool createAccount;
 
   final AuthMode mode;
 
@@ -90,12 +98,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   : Icons.person_rounded,
             ),
       hero: const AuthBadge(icon: Icons.smartphone_rounded),
-      title: isAuto
+      title: widget.createAccount
+          ? 'إنشاء حساب بالرقم'
+          : isAuto
           ? 'أدخل رقم هاتفك'
           : isSignUp
               ? 'إنشاء حساب جديد'
               : 'تسجيل الدخول',
-      subtitle: isAuto
+      subtitle: widget.createAccount
+          ? 'أدخل رقمك وبنرسلك رمز تحقق نتأكد فيه إنه شغّال، وبعدها بتكمّل بياناتك.'
+          : isAuto
           ? 'بنرسلك رمز تحقق برسالة نصية. رقمك مسجّل؟ بندخّلك مباشرة، وإذا جديد بنكمّل إنشاء حسابك.'
           : isSignUp
               ? 'أدخل رقم هاتفك وسنرسل لك رمز تحقق لتفعيل حسابك.'
@@ -133,15 +145,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => EmailLoginScreen(
-                mode: isAuto ? AuthMode.signIn : widget.mode,
+                mode: widget.createAccount
+                    ? AuthMode.signUp
+                    : isAuto
+                        ? AuthMode.signIn
+                        : widget.mode,
               ),
             ),
           ),
           icon: const Icon(Icons.alternate_email_rounded, size: 19),
           label: Text(
-            isAuto
+            isAuto && !widget.createAccount
                 ? 'المتابعة بالبريد الإلكتروني'
-                : isSignUp
+                : isSignUp || widget.createAccount
                     ? 'إنشاء حساب بالبريد الإلكتروني'
                     : 'الدخول بالبريد الإلكتروني',
           ),
