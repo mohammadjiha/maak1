@@ -11,8 +11,8 @@ import '../../auth/presentation/widgets/auth_scaffold.dart';
 import '../application/account_type_providers.dart';
 import '../domain/account_type.dart';
 
-/// أول شاشة لغير المسجّل: يختار عميل أو صاحب محطة ثم ينشئ
-/// حساباً برقمه أو يسجّل دخوله.
+/// أول شاشة لغير المسجّل: سؤال واحد فقط. الضغط على النوع يفتح صفحة الرقم
+/// مباشرة، والدخول وإنشاء الحساب داخلها.
 class AccountTypeScreen extends ConsumerStatefulWidget {
   const AccountTypeScreen({super.key});
 
@@ -21,17 +21,25 @@ class AccountTypeScreen extends ConsumerStatefulWidget {
 }
 
 class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
-  AccountType _selected = AccountType.customer;
+  bool _opening = false;
 
-  Future<void> _openAuth({bool createAccount = false}) async {
+  Future<void> _open(AccountType type) async {
+    // ضغطتان سريعتان لا تفتحان صفحتين.
+    if (_opening) return;
+    _opening = true;
+    HapticFeedback.selectionClick();
     // كل محاولة تبدأ نظيفة: لا رقم ولا رمز ولا خطأ من محاولة أو مستخدم سابق.
     ref.read(phoneAuthControllerProvider.notifier).reset();
     ref.invalidate(emailAuthControllerProvider);
-    await ref.read(accountTypeProvider.notifier).select(_selected);
-    if (!mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => LoginScreen(createAccount: createAccount)),
-    );
+    try {
+      await ref.read(accountTypeProvider.notifier).select(type);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+      );
+    } finally {
+      _opening = false;
+    }
   }
 
   @override
@@ -40,32 +48,10 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
       hero: const AuthLogo(size: 92),
       centerHeader: true,
       title: 'أهلاً بك في غيث',
-      subtitle: 'كيف بتستخدم التطبيق؟ اختر نوع حسابك لنجهّز لك الواجهة المناسبة.',
-      bottom: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ElevatedButton(
-            onPressed: () => _openAuth(createAccount: true),
-            child: const Text('إنشاء حساب بالرقم'),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton(
-            onPressed: _openAuth,
-            child: const Text('تسجيل الدخول'),
-          ),
-        ],
-      ),
+      subtitle: 'كيف بتستخدم التطبيق؟',
       children: [
         for (final type in AccountType.values) ...[
-          _AccountTypeCard(
-            type: type,
-            selected: _selected == type,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() => _selected = type);
-            },
-          ),
+          _AccountTypeCard(type: type, onTap: () => _open(type)),
           const SizedBox(height: 12),
         ],
       ],
@@ -74,36 +60,20 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
 }
 
 class _AccountTypeCard extends StatelessWidget {
-  const _AccountTypeCard({
-    required this.type,
-    required this.selected,
-    required this.onTap,
-  });
+  const _AccountTypeCard({required this.type, required this.onTap});
 
   final AccountType type;
-  final bool selected;
   final VoidCallback onTap;
-
-  IconData get _icon => type == AccountType.stationOwner
-      ? Icons.storefront_rounded
-      : Icons.person_rounded;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      selected: selected,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
+      child: DecoratedBox(
         decoration: BoxDecoration(
-          color: selected ? AppColors.water50 : AppColors.surface,
+          color: AppColors.surface,
           borderRadius: AppRadius.card,
-          border: Border.all(
-            color: selected ? AppColors.primary : Colors.transparent,
-            width: 1.6,
-          ),
-          boxShadow: selected ? null : AppShadows.md,
+          boxShadow: AppShadows.md,
         ),
         child: Material(
           color: Colors.transparent,
@@ -114,19 +84,19 @@ class _AccountTypeCard extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
+                  Container(
                     width: 54,
                     height: 54,
                     decoration: BoxDecoration(
-                      gradient: selected ? AppGradients.hero : null,
-                      color: selected ? null : AppColors.water50,
+                      color: AppColors.water50,
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Icon(
-                      _icon,
+                      type == AccountType.stationOwner
+                          ? Icons.storefront_rounded
+                          : Icons.person_rounded,
                       size: 27,
-                      color: selected ? Colors.white : AppColors.primary,
+                      color: AppColors.primary,
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -155,19 +125,10 @@ class _AccountTypeCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    transitionBuilder: (c, a) =>
-                        ScaleTransition(scale: a, child: c),
-                    child: Icon(
-                      selected
-                          ? Icons.check_circle_rounded
-                          : Icons.circle_outlined,
-                      key: ValueKey(selected),
-                      size: 26,
-                      color:
-                          selected ? AppColors.primary : AppColors.dotInactive,
-                    ),
+                  const Icon(
+                    Icons.chevron_left_rounded,
+                    size: 26,
+                    color: AppColors.textTertiary,
                   ),
                 ],
               ),

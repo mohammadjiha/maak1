@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../profile/application/profile_providers.dart';
 import '../domain/auth_failure.dart';
 import '../domain/auth_mode.dart';
 import 'auth_providers.dart';
@@ -67,9 +66,7 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
       // نفحص الرقم قبل الإرسال حتى لا نستهلك رسالة في محاولة مرفوضة.
       await _guardBeforeSending(phoneE164, mode);
 
-      final repo = ref.read(authRepositoryProvider);
-      final send = mode == AuthMode.link ? repo.sendLinkOtp : repo.sendOtp;
-      final session = await send(
+      final session = await ref.read(authRepositoryProvider).sendOtp(
             phoneE164,
             resendToken: resendToken,
             isCurrent: () => attempt == _attempt,
@@ -90,22 +87,9 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     if (autoVerified) return !state.hasError;
     // بدأت محاولة أحدث أثناء الانتظار: نتيجتها هي المعتمدة.
     if (attempt != _attempt) return false;
-    state = result.hasError && mode == AuthMode.link
-        ? AsyncValue.error(_linkError(result.error!), result.stackTrace!)
-        : result;
+    state = result;
     return !result.hasError;
   }
-
-  /// رسائل تعطّل SMS تقترح البريد بديلاً؛ عند ربط الرقم المستخدم داخل
-  /// حساب البريد أصلاً، فلا معنى لها.
-  Object _linkError(Object error) =>
-      error is AuthFailure && error.message.contains('البريد') &&
-              !error.isLinkedToAnotherAccount
-          ? AuthFailure(
-              'إرسال الرسائل غير متاح حالياً، حاول لاحقاً أو تواصل مع الدعم.',
-              error.code,
-            )
-          : error;
 
   /// يبدأ محاولة جديدة من الصفر (اختيار نوع حساب، خروج): لا يبقى رقم أو
   /// رمز أو خطأ محاولة سابقة، ولا يُقبل تحقق متأخر منها.
@@ -177,21 +161,6 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     final auth = ref.read(authRepositoryProvider);
     final isNew = isNewUser ?? false;
 
-    // الرقم صار على الحساب المفتوح. نجدّد الجلسة ليظهر الرقم في رمزها (شرط
-    // الفهرسة في القواعد)، ونكمل رقم التواصل إن كان فارغاً في ملفه.
-    if (mode == AuthMode.link) {
-      try {
-        await auth.refreshSession();
-        final id = auth.currentUserId;
-        final linked = auth.currentUserPhone ?? '';
-        if (id != null && linked.isNotEmpty) {
-          await ref.read(profileRepositoryProvider).fillMissingPhone(id, linked);
-        }
-      } catch (_) {
-        // الربط تمّ على الخادم؛ هذه إضافات لا تُفشله.
-      }
-    }
-
     // في الوضع التلقائي: الحساب القائم يدخل مباشرة، والجديد يكمل بياناته
     // (شاشة «أكمل بياناتك» تظهر تلقائياً لغياب الملف الشخصي).
     if (mode == AuthMode.signUp && !isNew) {
@@ -253,49 +222,16 @@ class PhoneAuthController extends AsyncNotifier<PhoneAuthState> {
     final attempt = _attempt;
     state = const AsyncValue.loading();
     final result = await AsyncValue.guard(() async {
-      final repo = ref.read(authRepositoryProvider);
-      var isNewUser = false;
-      if (previous.mode == AuthMode.link) {
-        await repo.linkPhone(verificationId: verificationId, code: code);
-      } else {
-        isNewUser = await repo.verifyOtp(
-          verificationId: verificationId,
-          code: code,
-        );
-      }
+      final isNewUser = await ref.read(authRepositoryProvider).verifyOtp(
+            verificationId: verificationId,
+            code: code,
+          );
       await _confirmIntent(previous.mode, isNewUser: isNewUser);
       return previous.copyWith(verified: true);
     });
     if (attempt != _attempt) return false;
     state = result;
     return !result.hasError;
-  }
-
-  /// تسجيل جديد بالبريد برقم له حساب: يدخل صاحبه حسابه القائم بدل حساب ثانٍ.
-  /// يعمل فقط حين لا ملف للحساب المفتوح على الخادم، فلا يُحذف حساب مستخدم.
-  /// يعيد true إن دخل، وfalse إن لزمه الدخول برقمه من جديد، وnull إن فشل.
-  Future<bool?> openLinkedAccount() async {
-    if (state.isLoading) return null;
-    final previous = _current;
-    _attempt++;
-    state = const AsyncValue.loading();
-    var opened = false;
-    final result = await AsyncValue.guard(() async {
-      final auth = ref.read(authRepositoryProvider);
-      final uid = auth.currentUserId;
-      if (uid == null ||
-          await ref.read(profileRepositoryProvider).fetch(uid) != null) {
-        throw AuthFailure.fromCode('credential-already-in-use');
-      }
-      opened = await auth.switchToLinkedAccount();
-      return PhoneAuthState(
-        phoneE164: previous.phoneE164,
-        mode: AuthMode.auto,
-        verified: true,
-      );
-    });
-    state = result;
-    return result.hasError ? null : opened;
   }
 
   /// يمسح رسالة الخطأ عند بدء المستخدم بالتعديل.

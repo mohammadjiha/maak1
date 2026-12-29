@@ -225,8 +225,7 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
 
   /// تدفّق الحساب العادي: إكمال الملف ← لوحة صاحب المحطة أو العميل.
   Widget _profileFlow() {
-    // البريد وكلمة المرور الصحيحة يدخلان مباشرة بلا رابط تأكيد. الحساب
-    // الجديد يثبت هويته برمز SMS لرقمه في «أكمل بياناتك» (والقواعد تفرضه).
+    // البريد وكلمة المرور الصحيحة يدخلان مباشرة بلا رابط تأكيد ولا SMS.
     return ref.watch(currentProfileProvider).when(
           loading: () => const SplashScreen(),
           error: (error, stack) => _ProfileLoadError(error: error),

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_errors.dart';
-import '../../../core/ui/ds.dart';
 import '../../account_type/application/account_type_providers.dart';
 import '../../account_type/domain/account_type.dart';
 import '../../legal/legal_screen.dart';
@@ -12,19 +11,12 @@ import '../application/phone_auth_controller.dart';
 import '../domain/auth_mode.dart';
 import 'email_login_screen.dart';
 import 'otp_screen.dart';
+import 'widgets/account_type_badge.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/phone_field.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({
-    super.key,
-    this.mode = AuthMode.auto,
-    this.createAccount = false,
-  });
-
-  /// فُتحت من «إنشاء حساب بالرقم»: تغيّر النصوص ووجهة زر البريد فقط. التحقق
-  /// يبقى [AuthMode.auto]: الرقم المسجّل يدخل حسابه بدل رفضه أو تكراره.
-  final bool createAccount;
+  const LoginScreen({super.key, this.mode = AuthMode.auto});
 
   final AuthMode mode;
 
@@ -86,32 +78,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       onBack: Navigator.of(context).canPop()
           ? () => Navigator.of(context).pop()
           : null,
-      // تذكير بنوع الحساب المختار في الشاشة السابقة.
-      trailing: accountType == null
-          ? null
-          : StatusBadge(
-              label: accountType == AccountType.stationOwner
-                  ? 'حساب صاحب محطة'
-                  : 'حساب عميل',
-              icon: accountType == AccountType.stationOwner
-                  ? Icons.storefront_rounded
-                  : Icons.person_rounded,
-            ),
+      trailing: const AccountTypeBadge(),
       hero: const AuthBadge(icon: Icons.smartphone_rounded),
-      title: widget.createAccount
-          ? 'إنشاء حساب بالرقم'
-          : isAuto
-          ? 'أدخل رقم هاتفك'
-          : isSignUp
-              ? 'إنشاء حساب جديد'
-              : 'تسجيل الدخول',
-      subtitle: widget.createAccount
-          ? 'أدخل رقمك وبنرسلك رمز تحقق نتأكد فيه إنه شغّال، وبعدها بتكمّل بياناتك.'
-          : isAuto
-          ? 'بنرسلك رمز تحقق برسالة نصية. رقمك مسجّل؟ بندخّلك مباشرة، وإذا جديد بنكمّل إنشاء حسابك.'
-          : isSignUp
-              ? 'أدخل رقم هاتفك وسنرسل لك رمز تحقق لتفعيل حسابك.'
-              : 'أدخل رقم هاتفك لإرسال رمز التحقق.',
+      title: isSignUp
+          ? 'إنشاء حساب جديد'
+          : switch (accountType) {
+              AccountType.customer => 'دخول العميل',
+              AccountType.stationOwner => 'دخول صاحب المحطة',
+              null => 'تسجيل الدخول',
+            },
+      subtitle: 'أدخل رقم هاتفك وبنرسلك رمز تحقق برسالة نصية.',
       children: [
         const Text(
           'رقم الهاتف',
@@ -136,7 +112,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           loading: isLoading,
           onPressed: _submit,
         ),
-        const SizedBox(height: 18),
+        // إنشاء الحساب داخل خانة الرقم نفسها: نفس الرمز يثبت الرقم، ثم
+        // «أكمل بياناتك». الرقم المسجّل يدخل حسابه ولا يُنشأ له حساب ثانٍ.
+        if (isAuto) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'ليس لديك حساب؟',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              TextButton(
+                onPressed: isLoading ? null : _submit,
+                child: const Text('إنشاء حساب بهذا الرقم'),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 14),
         const _OrDivider(),
         const SizedBox(height: 14),
         // «نسيت كلمة المرور» تخصّ البريد فقط (الهاتف بلا كلمة سر)،
@@ -145,19 +143,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => EmailLoginScreen(
-                mode: widget.createAccount
-                    ? AuthMode.signUp
-                    : isAuto
-                        ? AuthMode.signIn
-                        : widget.mode,
+                mode: isAuto ? AuthMode.signIn : widget.mode,
               ),
             ),
           ),
           icon: const Icon(Icons.alternate_email_rounded, size: 19),
           label: Text(
-            isAuto && !widget.createAccount
-                ? 'المتابعة بالبريد الإلكتروني'
-                : isSignUp || widget.createAccount
+            isSignUp
                     ? 'إنشاء حساب بالبريد الإلكتروني'
                     : 'الدخول بالبريد الإلكتروني',
           ),

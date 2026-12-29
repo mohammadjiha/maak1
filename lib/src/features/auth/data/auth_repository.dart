@@ -52,32 +52,6 @@ abstract class AuthRepository {
     required String code,
   });
 
-  /// يرسل رمزاً لربط [phoneE164] بالحساب المفتوح بدل الدخول به.
-  Future<OtpSession> sendLinkOtp(
-    String phoneE164, {
-    int? resendToken,
-    AutoVerifiedCallback? onAutoVerified,
-    bool Function()? isCurrent,
-  });
-
-  /// يتحقق من الرمز ويربط الرقم بالحساب المفتوح (نفس uid). الرقم المسجّل
-  /// بحساب آخر يُرفض بالرمز `credential-already-in-use`.
-  Future<void> linkPhone({
-    required String verificationId,
-    required String code,
-  });
-
-  /// بعد رفض الربط لأن الرقم لحساب آخر: يحذف الحساب المفتوح (جديد بلا ملف،
-  /// على المستدعي التأكد) ويدخل حساب الرقم الذي أثبته صاحبه للتوّ. يعيد false
-  /// إن احتاج الدخول رمزاً جديداً، ويكون المستخدم عندها خارج الحساب.
-  Future<bool> switchToLinkedAccount();
-
-  /// يضيف بريداً وكلمة مرور للحساب المفتوح (حساب جوال).
-  Future<void> linkEmail({required String email, required String password});
-
-  /// هل أكّد صاحب الحساب بريده بالرابط؟ التأكيد اختياري ولا يمنع الدخول.
-  bool get isEmailVerified;
-
   /// يحذف الحساب الحالي — يُستخدم للتراجع عن حساب أُنشئ بالخطأ.
   Future<void> deleteCurrentUser();
 
@@ -90,15 +64,14 @@ abstract class AuthRepository {
   /// هل للحساب كلمة مرور؟ حساب الجوال يدخل برمز SMS فقط، فلا كلمة مرور له.
   bool get hasPassword;
 
+  /// هل أكّد صاحب الحساب بريده بالرابط؟ التأكيد اختياري ولا يمنع الدخول.
+  bool get isEmailVerified;
+
   /// يرسل رابط تأكيد البريد للبريد المسجّل في الحساب الحالي.
   Future<void> sendEmailVerification();
 
   /// يحدّث بيانات الحساب من الخادم ويعيد true إن أُكّد البريد.
   Future<bool> reloadEmailVerified();
-
-  /// يجدّد رمز الجلسة. بعد تأكيد البريد يبقى الرمز القديم يقول «غير مؤكّد»
-  /// حتى ساعة، فترفض قواعد الخادم إنشاء الملف رغم أن البريد تأكّد.
-  Future<void> refreshSession();
 
   /// يغيّر كلمة المرور بعد التحقق من الحالية. Firebase يُلغي جلسات الحساب
   /// على الأجهزة الأخرى بعد التغيير، والقديمة تُرفض بكل الواجهات.
@@ -153,42 +126,6 @@ class FirebaseAuthRepository implements AuthRepository {
     int? resendToken,
     AutoVerifiedCallback? onAutoVerified,
     bool Function()? isCurrent,
-  }) =>
-      _sendCode(
-        phoneE164,
-        resendToken: resendToken,
-        isCurrent: isCurrent,
-        onCredential: (credential) async {
-          final result = await _auth.signInWithCredential(credential);
-          _signedIn();
-          await onAutoVerified
-              ?.call(result.additionalUserInfo?.isNewUser ?? false);
-        },
-      );
-
-  @override
-  Future<OtpSession> sendLinkOtp(
-    String phoneE164, {
-    int? resendToken,
-    AutoVerifiedCallback? onAutoVerified,
-    bool Function()? isCurrent,
-  }) =>
-      _sendCode(
-        phoneE164,
-        resendToken: resendToken,
-        isCurrent: isCurrent,
-        onCredential: (credential) async {
-          await _linkPhoneCredential(credential);
-          await onAutoVerified?.call(false);
-        },
-      );
-
-  /// يطلب الرمز، و[onCredential] تستلم تحقق أندرويد التلقائي (دخول أو ربط).
-  Future<OtpSession> _sendCode(
-    String phoneE164, {
-    required Future<void> Function(PhoneAuthCredential) onCredential,
-    int? resendToken,
-    bool Function()? isCurrent,
   }) async {
     final completer = Completer<OtpSession>();
 
@@ -200,7 +137,10 @@ class FirebaseAuthRepository implements AuthRepository {
         // محاولة قديمة: لا ندخل برقم تركه المستخدم.
         if (isCurrent != null && !isCurrent()) return;
         try {
-          await onCredential(credential);
+          final result = await _auth.signInWithCredential(credential);
+          _signedIn();
+          await onAutoVerified
+              ?.call(result.additionalUserInfo?.isNewUser ?? false);
           // التحقق الفوري يحدث أحياناً دون codeSent: ننهي الانتظار هنا.
           if (!completer.isCompleted) {
             completer.complete(
@@ -211,8 +151,6 @@ class FirebaseAuthRepository implements AuthRepository {
           if (!completer.isCompleted) {
             completer.completeError(AuthFailure.fromCode(e.code));
           }
-        } on AuthFailure catch (e) {
-          if (!completer.isCompleted) completer.completeError(e);
         }
       },
       verificationFailed: (e) {
@@ -262,74 +200,6 @@ class FirebaseAuthRepository implements AuthRepository {
       throw AuthFailure.fromCode(e.code);
     }
   }
-
-  /// اعتماد رقم أثبته صاحبه ووُجد مربوطاً بحساب آخر.
-  AuthCredential? _otherAccount;
-
-  Future<void> _linkPhoneCredential(PhoneAuthCredential credential) async {
-    final user = _auth.currentUser;
-    if (user == null) throw AuthFailure.fromCode('user-token-expired');
-    _otherAccount = null;
-    try {
-      await user.linkWithCredential(credential);
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'credential-already-in-use') _otherAccount = e.credential;
-      throw AuthFailure.fromCode(e.code);
-    }
-  }
-
-  @override
-  Future<void> linkPhone({
-    required String verificationId,
-    required String code,
-  }) =>
-      _linkPhoneCredential(PhoneAuthProvider.credential(
-        verificationId: verificationId,
-        smsCode: code,
-      ));
-
-  @override
-  Future<bool> switchToLinkedAccount() async {
-    final credential = _otherAccount;
-    _otherAccount = null;
-    try {
-      await _auth.currentUser?.delete();
-    } on FirebaseAuthException {
-      // دخل منذ مدة أو انقطع الاتصال: يبقى حساباً بلا ملف ولا صلاحيات.
-    }
-    if (credential != null) {
-      try {
-        await _auth.signInWithCredential(credential);
-        _signedIn();
-        return true;
-      } on FirebaseAuthException {
-        // انتهت صلاحية الإثبات: يدخل برقمه برمز جديد.
-      }
-    }
-    await signOut();
-    return false;
-  }
-
-  @override
-  Future<void> linkEmail({
-    required String email,
-    required String password,
-  }) async {
-    final user = _auth.currentUser;
-    if (user == null) throw AuthFailure.fromCode('user-token-expired');
-    try {
-      await user.linkWithCredential(
-        EmailAuthProvider.credential(email: email, password: password),
-      );
-    } on FirebaseAuthException catch (e) {
-      throw AuthFailure.fromCode(
-        e.code == 'credential-already-in-use' ? 'email-already-in-use' : e.code,
-      );
-    }
-  }
-
-  @override
-  bool get isEmailVerified => _auth.currentUser?.emailVerified ?? false;
 
   @override
   Future<void> deleteCurrentUser() async {
@@ -388,6 +258,9 @@ class FirebaseAuthRepository implements AuthRepository {
       false;
 
   @override
+  bool get isEmailVerified => _auth.currentUser?.emailVerified ?? false;
+
+  @override
   Future<void> sendEmailVerification() async {
     try {
       await _auth.setLanguageCode('ar');
@@ -405,15 +278,6 @@ class FirebaseAuthRepository implements AuthRepository {
       throw AuthFailure.fromCode(e.code);
     }
     return isEmailVerified;
-  }
-
-  @override
-  Future<void> refreshSession() async {
-    try {
-      await _auth.currentUser?.getIdToken(true);
-    } on FirebaseAuthException catch (e) {
-      throw AuthFailure.fromCode(e.code);
-    }
   }
 
   @override
@@ -472,8 +336,7 @@ class DevAuthRepository implements AuthRepository {
   String? get currentUserId => _userId;
 
   @override
-  String? get currentUserEmail =>
-      _userId == null ? null : _email ?? 'dev@maak.app';
+  String? get currentUserEmail => _userId == null ? null : 'dev@maak.app';
 
   @override
   String? get currentUserPhone => _userId == null ? null : _pendingPhone;
@@ -516,61 +379,6 @@ class DevAuthRepository implements AuthRepository {
     final phone = _pendingPhone ?? '';
     return _knownPhones.add(phone);
   }
-
-  String? _linkingPhone;
-
-  @override
-  Future<OtpSession> sendLinkOtp(
-    String phoneE164, {
-    int? resendToken,
-    AutoVerifiedCallback? onAutoVerified,
-    bool Function()? isCurrent,
-  }) async {
-    await _delay();
-    _linkingPhone = phoneE164;
-    return const OtpSession(verificationId: 'dev-verification-id');
-  }
-
-  @override
-  Future<void> linkPhone({
-    required String verificationId,
-    required String code,
-  }) async {
-    await _delay();
-    if (code != devOtpCode) {
-      throw AuthFailure.fromCode('invalid-verification-code');
-    }
-    if (!_knownPhones.add(_linkingPhone ?? '')) {
-      throw AuthFailure.fromCode('credential-already-in-use');
-    }
-    _pendingPhone = _linkingPhone;
-  }
-
-  @override
-  Future<bool> switchToLinkedAccount() async {
-    await _delay();
-    _passwords.remove(_email);
-    _email = null;
-    _pendingPhone = _linkingPhone;
-    _emit('dev-user');
-    return true;
-  }
-
-  @override
-  Future<void> linkEmail({
-    required String email,
-    required String password,
-  }) async {
-    await _delay();
-    if (_passwords.containsKey(email)) {
-      throw AuthFailure.fromCode('email-already-in-use');
-    }
-    _passwords[email] = password;
-    _email = email;
-  }
-
-  @override
-  bool get isEmailVerified => hasPassword;
 
   @override
   Future<void> deleteCurrentUser() async {
@@ -620,13 +428,13 @@ class DevAuthRepository implements AuthRepository {
   bool get hasPassword => _userId != null && _email != null;
 
   @override
+  bool get isEmailVerified => hasPassword;
+
+  @override
   Future<void> sendEmailVerification() => _delay();
 
   @override
   Future<bool> reloadEmailVerified() async => true;
-
-  @override
-  Future<void> refreshSession() async {}
 
   @override
   Future<void> changePassword({

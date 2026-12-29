@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../account_type/application/account_type_providers.dart';
+import '../../account_type/domain/account_type.dart';
 import '../application/email_auth_controller.dart';
 import '../domain/auth_failure.dart';
 import 'forgot_password_screen.dart';
 import '../domain/auth_mode.dart';
+import 'widgets/account_type_badge.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/auth_text_field.dart';
 
@@ -102,11 +105,19 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(emailAuthControllerProvider);
+    final accountType = ref.watch(accountTypeProvider);
 
     return AuthScaffold(
       onBack: () => Navigator.of(context).pop(),
+      trailing: const AccountTypeBadge(),
       hero: const AuthBadge(icon: Icons.alternate_email_rounded),
-      title: _isSignUp ? 'إنشاء حساب بالبريد' : 'الدخول بالبريد الإلكتروني',
+      title: switch (accountType) {
+        AccountType.customer =>
+          _isSignUp ? 'حساب عميل جديد بالبريد' : 'دخول العميل بالبريد',
+        AccountType.stationOwner =>
+          _isSignUp ? 'حساب محطة جديد بالبريد' : 'دخول صاحب المحطة بالبريد',
+        null => _isSignUp ? 'إنشاء حساب بالبريد' : 'الدخول بالبريد الإلكتروني',
+      },
       subtitle: _isSignUp
           ? 'اختر بريداً وكلمة مرور لإنشاء حسابك.'
           : 'أدخل بريدك وكلمة المرور للمتابعة.',
@@ -187,8 +198,9 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
           onPressed: _submit,
         ),
         const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
               _isSignUp ? 'لديك حساب بالفعل؟' : 'ليس لديك حساب؟',

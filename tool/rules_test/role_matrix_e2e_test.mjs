@@ -9,7 +9,7 @@ import {
   getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signOut,
   signInWithEmailAndPassword, sendEmailVerification, applyActionCode,
   sendPasswordResetEmail, confirmPasswordReset, signInWithCustomToken,
-  deleteUser, linkWithCredential, EmailAuthProvider,
+  deleteUser,
 } from 'firebase/auth';
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc,
@@ -105,19 +105,6 @@ let phoneSeq = 1000000 + (run % 1000000);
 const newId = m => m === 'phone' ? `+96279${phoneSeq++}` : `u${n++}.${run}@example.com`;
 
 for (const method of ['phone', 'email']) {
-  // رمز جلسة قديم بعد تأكيد البريد: لازم تجديده قبل إنشاء الملف.
-  if (method === 'email') {
-    const d = await makers.email.create(newId('email'));
-    ok('email | token from before verification cannot create a profile',
-      !await allowed(createIfAbsent(d, 'customer')));
-    await d.auth.currentUser.getIdToken(true);
-    ok('email | after session refresh the profile is created',
-      await allowed(createIfAbsent(d, 'customer')));
-    const u = device();
-    await createUserWithEmailAndPassword(u.auth, newId('email'), 'first-pass');
-    ok('email | unverified account cannot create a profile',
-      !await allowed(createIfAbsent(u, 'station_owner')));
-  }
   for (const actual of TYPES) {
     const id = newId(method);
     // حساب جديد: هوية بلا ملف لا صلاحيات لها
@@ -191,72 +178,30 @@ const left = await fetch(`${FS}/users/${recUid}`, {headers: {authorization: 'Bea
 ok('phone recovery | unregistered number leaves no identity and no profile',
   isNew && rec.auth.currentUser === null && left.status === 404);
 
-// رقم وبريد = حساب واحد: الربط يبقي uid والملف والدور، ولا يُربط رقم أو بريد
-// بحسابين.
-async function linkPhone(d, phone) {
-  const post = (path, body) => fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:${path}?key=${KEY}`,
-    {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
-  const {sessionInfo} = await (await post('sendVerificationCode', {phoneNumber: phone, recaptchaToken: 'x'})).json();
-  const {verificationCodes} = await (await fetch(`${AUTH}/emulator/v1/projects/${PROJECT}/verificationCodes`)).json();
-  const {code} = verificationCodes.find(c => c.sessionInfo === sessionInfo);
-  const r = await post('signInWithPhoneNumber',
-    {sessionInfo, code, idToken: await d.auth.currentUser.getIdToken(true)});
-  return r.json();
-}
+// التسجيل بالبريد بلا رابط تأكيد ولا SMS، ورقم التواصل ليس طريقة دخول: نفس
+// الرقم يفتح حساباً مستقلاً بعد رمزه، ولا يصل لحساب البريد.
 for (const type of TYPES) {
   const mail = newId('email'), phone = newId('phone');
-  const d = await makers.email.create(mail);
-  const uid = d.auth.currentUser.uid;
-  const linked = await linkPhone(d, phone);
-  ok(`link | ${type} | phone added to the email account keeps the uid`, linked.localId === uid, JSON.stringify(linked));
-  await d.auth.currentUser.getIdToken(true);
-  await createIfAbsent(d, type);
-  const fp = createHash('sha256').update(phone).digest('hex');
-  ok(`link | ${type} | linked number can be indexed`,
-    await allowed(setDoc(doc(d.db, 'phone_index', fp), {uid})));
+  const e = device();
+  await createUserWithEmailAndPassword(e.auth, mail, 'first-pass');
+  const uid = e.auth.currentUser.uid;
+  const made = await createIfAbsent(e, type);
+  await updateDoc(doc(e.db, 'users', uid), {phone});
+  ok(`separate | ${type} | email sign-up needs no confirmation link and no SMS`,
+    made && !e.auth.currentUser.emailVerified && (await stored(e)).accountType === type);
+  const direct = await makers.email.login(mail);
+  ok(`separate | ${type} | the right password signs in directly`, direct.auth.currentUser.uid === uid);
+  ok(`separate | ${type} | a wrong password is rejected`,
+    !await allowed(signInWithEmailAndPassword(device().auth, mail, 'wrong-pass')));
   const p = device();
   const isNew = await phoneSignIn(p, phone);
-  ok(`link | ${type} | phone login opens the same account and role`,
-    !isNew && p.auth.currentUser.uid === uid && (await stored(p)).accountType === type);
-  const e = await makers.email.login(mail);
-  ok(`link | ${type} | email login still opens the same account`, e.auth.currentUser.uid === uid);
-
-  // التسجيل بالبريد بلا رابط تأكيد: الرقم المؤكَّد وحده يكفي لإنشاء الملف
-  const un = device(), unMail = newId('email');
-  await createUserWithEmailAndPassword(un.auth, unMail, 'first-pass');
-  const before = await allowed(createIfAbsent(un, type));
-  await linkPhone(un, newId('phone'));
-  await un.auth.currentUser.getIdToken(true);
-  ok(`link | ${type} | unconfirmed email needs a verified phone to create a profile`,
-    !before && !un.auth.currentUser.emailVerified && await createIfAbsent(un, type));
-  const direct = await makers.email.login(unMail);
-  ok(`link | ${type} | unconfirmed email signs in directly with the right password`,
-    (await stored(direct)).accountType === type);
-  ok(`link | ${type} | wrong password is rejected`,
-    !await allowed(signInWithEmailAndPassword(device().auth, unMail, 'wrong-pass')));
-
-  // رقم مربوط لا يُربط بحساب بريد ثانٍ
-  const second = await makers.email.create(newId('email'));
-  const secondUid = second.auth.currentUser.uid;
-  const clash = await linkPhone(second, phone);
-  await second.auth.currentUser.reload();
-  ok(`link | ${type} | number of another account is not linked twice`,
-    clash.localId !== secondUid && !second.auth.currentUser.phoneNumber, JSON.stringify(clash));
-
-  // حساب جوال يضيف بريداً وكلمة مرور
-  const phone2 = newId('phone'), mail2 = newId('email');
-  const m = device();
-  await phoneSignIn(m, phone2);
-  const uid2 = m.auth.currentUser.uid;
-  await createIfAbsent(m, type);
-  ok(`link | ${type} | taken email is rejected`,
-    !await allowed(linkWithCredential(m.auth.currentUser, EmailAuthProvider.credential(mail, 'other-pass'))));
-  await linkWithCredential(m.auth.currentUser, EmailAuthProvider.credential(mail2, 'first-pass'));
-  const viaMail = await makers.email.login(mail2);
-  ok(`link | ${type} | email added to the phone account opens the same account and role`,
-    viaMail.auth.currentUser.uid === uid2 && (await stored(viaMail)).accountType === type);
-  ok(`link | ${type} | phone login still opens it`,
-    !await phoneSignIn(m, phone2) && m.auth.currentUser.uid === uid2);
+  ok(`separate | ${type} | its contact number opens a separate phone account`,
+    isNew && p.auth.currentUser.uid !== uid && await createIfAbsent(p, type));
+  ok(`separate | ${type} | the phone account cannot read or edit the email account`,
+    !await allowed(getDoc(doc(p.db, 'users', uid)))
+      && !await allowed(updateDoc(doc(p.db, 'users', uid), {fullName: 'someone else'})));
+  ok(`separate | ${type} | the email account cannot claim the number in the index`,
+    !await allowed(setDoc(doc(e.db, 'phone_index', createHash('sha256').update(phone).digest('hex')), {uid})));
 }
 
 console.log(`\nمصفوفة الأدوار: ${rows.filter(r => r[3]).length}/${rows.length} | ${pass} PASS / ${fail} FAIL`);

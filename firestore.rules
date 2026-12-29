@@ -26,12 +26,11 @@ service cloud.firestore {
       allow read: if request.auth != null
         && (request.auth.uid == userId || isAdmin());
 
-      // الملف يُنشأ لهوية مُثبتة فقط: رقم جوال تحقّق برسالة، أو بريد ضغط
-      // صاحبه رابط التأكيد. التطبيق يطلب رمز SMS قبل إنشاء الملف، وهذا
-      // يفرضه على الخادم أيضاً فلا يُنشأ ملف لبريد غير مملوك عبر الـ API.
+      // الملف يُنشأ لحساب دخول حقيقي: رقم جوال تحقّق برسالة، أو بريد وكلمة
+      // مرور. تأكيد البريد ليس شرطاً (قرار المنتج: التسجيل بالبريد مباشر).
       allow create: if request.auth != null
         && request.auth.uid == userId
-        && isVerifiedIdentity()
+        && hasLoginIdentity()
         && isValidProfile(request.resource.data)
         && ownStationLink(request.resource.data.get('stationId', null), userId);
 
@@ -522,10 +521,10 @@ service cloud.firestore {
         .data.get('accountType', '') == 'station_owner';
     }
 
-    // هوية مُثبتة: رقم جوال تحقّق برسالة، أو بريد مؤكَّد برابط.
-    function isVerifiedIdentity() {
+    // حساب دخول برقم مؤكَّد أو ببريد؛ الجلسة المجهولة لا تنشئ ملفاً.
+    function hasLoginIdentity() {
       return request.auth.token.get('phone_number', null) is string
-        || request.auth.token.get('email_verified', false) == true;
+        || request.auth.token.get('email', null) is string;
     }
 
     // ربط الملف بمحطة: محطة صاحب الحساب نفسه (معرّفها uid) أو محطة مسجّلة

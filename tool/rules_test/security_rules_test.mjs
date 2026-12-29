@@ -79,11 +79,13 @@ await env.withSecurityRulesDisabled(async c=>{
 const profile = (type, extra={}) => ({fullName:'New Person',accountType:type,city:'a',district:'d',region:'b',...extra});
 const newStation = uid => ({ownerId:uid,name:'X',isVerified:false,blocked:false,rating:0,ratingCount:0});
 const order = st => ({customerId:'cust',stationId:st,status:'pending',total:5,items:[]});
-// هوية مُثبتة فقط تنشئ ملفاً
+// حساب برقم أو بريد ينشئ ملفاً (تأكيد البريد اختياري)، لا جلسة مجهولة
 const unverifiedEmail = env.authenticatedContext('ue',{email:'x@example.com',email_verified:false}).firestore();
 const verifiedEmail = env.authenticatedContext('ve',{email:'y@example.com',email_verified:true}).firestore();
 const phoneUser = env.authenticatedContext('pu',{phone_number:'+962793333333'}).firestore();
-await t('unverified email cannot create a profile', assertFails(setDoc(doc(unverifiedEmail,'users/ue'),profile('customer'))));
+await t('unconfirmed email creates its own profile', assertSucceeds(setDoc(doc(unverifiedEmail,'users/ue'),profile('customer'))));
+await t('unconfirmed email cannot create someone else\'s profile', assertFails(setDoc(doc(unverifiedEmail,'users/ue2'),profile('customer'))));
+await t('anonymous session cannot create a profile', assertFails(setDoc(doc(env.authenticatedContext('anon').firestore(),'users/anon'),profile('customer'))));
 await t('verified email creates a customer profile', assertSucceeds(setDoc(doc(verifiedEmail,'users/ve'),profile('customer'))));
 await t('verified phone creates a station-owner profile', assertSucceeds(setDoc(doc(phoneUser,'users/pu'),profile('station_owner'))));
 await t('profile cannot link to someone else\'s station', assertFails(setDoc(doc(phoneUser,'users/pu'),{stationId:'vown'},{merge:true})));
