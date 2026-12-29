@@ -40,10 +40,3 @@ final phoneIndexRepositoryProvider = Provider<PhoneIndexRepository>((ref) {
 final authStateProvider = StreamProvider<String?>((ref) {
   return ref.watch(authRepositoryProvider).authStateChanges();
 });
-
-/// حساب بريد لم يُؤكَّد بعد: التطبيق يعرض شاشة التأكيد بدل الواجهة.
-/// يُعاد حسابه عند تغيّر المستخدم، وشاشة التأكيد تبطله بعد إعادة التحميل.
-final needsEmailVerificationProvider = Provider<bool>((ref) {
-  ref.watch(authStateProvider);
-  return ref.watch(authRepositoryProvider).needsEmailVerification;
-});

@@ -72,10 +72,10 @@ abstract class AuthRepository {
   /// إن احتاج الدخول رمزاً جديداً، ويكون المستخدم عندها خارج الحساب.
   Future<bool> switchToLinkedAccount();
 
-  /// يضيف بريداً وكلمة مرور للحساب المفتوح (حساب جوال) ويرسل رابط التأكيد.
+  /// يضيف بريداً وكلمة مرور للحساب المفتوح (حساب جوال).
   Future<void> linkEmail({required String email, required String password});
 
-  /// هل أكّد صاحب الحساب بريده بالرابط؟
+  /// هل أكّد صاحب الحساب بريده بالرابط؟ التأكيد اختياري ولا يمنع الدخول.
   bool get isEmailVerified;
 
   /// يحذف الحساب الحالي — يُستخدم للتراجع عن حساب أُنشئ بالخطأ.
@@ -89,10 +89,6 @@ abstract class AuthRepository {
 
   /// هل للحساب كلمة مرور؟ حساب الجوال يدخل برمز SMS فقط، فلا كلمة مرور له.
   bool get hasPassword;
-
-  /// حساب بريد لم يؤكّد صاحبه بريده بعد (الضغط على رابط التأكيد). الحساب
-  /// المربوط برقم مؤكَّد هويته مثبتة بالرقم، فلا يُقفل بانتظار الرابط.
-  bool get needsEmailVerification;
 
   /// يرسل رابط تأكيد البريد للبريد المسجّل في الحساب الحالي.
   Future<void> sendEmailVerification();
@@ -330,11 +326,6 @@ class FirebaseAuthRepository implements AuthRepository {
         e.code == 'credential-already-in-use' ? 'email-already-in-use' : e.code,
       );
     }
-    try {
-      await sendEmailVerification();
-    } on AuthFailure {
-      // يُعاد من شاشة طرق الدخول.
-    }
   }
 
   @override
@@ -375,13 +366,6 @@ class FirebaseAuthRepository implements AuthRepository {
     } on FirebaseAuthException catch (e) {
       throw AuthFailure.fromCode(e.code);
     }
-    // رابط التأكيد يثبت أن البريد لصاحبه؛ التطبيق لا يفتح قبل الضغط عليه.
-    // فشل الإرسال هنا لا يلغي الحساب: شاشة التأكيد فيها «إعادة الإرسال».
-    try {
-      await sendEmailVerification();
-    } on AuthFailure {
-      // يُعاد من شاشة التأكيد.
-    }
   }
 
   @override
@@ -404,15 +388,6 @@ class FirebaseAuthRepository implements AuthRepository {
       false;
 
   @override
-  bool get needsEmailVerification {
-    final user = _auth.currentUser;
-    return user != null &&
-        hasPassword &&
-        !user.emailVerified &&
-        (user.phoneNumber ?? '').isEmpty;
-  }
-
-  @override
   Future<void> sendEmailVerification() async {
     try {
       await _auth.setLanguageCode('ar');
@@ -429,7 +404,7 @@ class FirebaseAuthRepository implements AuthRepository {
     } on FirebaseAuthException catch (e) {
       throw AuthFailure.fromCode(e.code);
     }
-    return !needsEmailVerification;
+    return isEmailVerified;
   }
 
   @override
@@ -643,9 +618,6 @@ class DevAuthRepository implements AuthRepository {
 
   @override
   bool get hasPassword => _userId != null && _email != null;
-
-  @override
-  bool get needsEmailVerification => false;
 
   @override
   Future<void> sendEmailVerification() => _delay();

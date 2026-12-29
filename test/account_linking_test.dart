@@ -12,6 +12,7 @@ import 'package:maak/src/features/auth/domain/auth_mode.dart';
 import 'package:maak/src/features/auth/presentation/login_methods_screen.dart';
 import 'package:maak/src/features/auth/presentation/otp_screen.dart';
 import 'package:maak/src/features/onboarding/application/onboarding_providers.dart';
+import 'package:maak/src/features/profile/application/profile_form_controller.dart';
 import 'package:maak/src/features/profile/application/profile_providers.dart';
 import 'package:maak/src/features/profile/data/profile_repository.dart';
 import 'package:maak/src/features/profile/domain/user_profile.dart';
@@ -205,4 +206,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('إرسال الرمز'), findsOneWidget);
   });
+
+  for (final type in AccountType.values) {
+    test('التسجيل برقم فقط بلا بريد: ${type.id}', () async {
+      final c = container();
+      final phone = c.read(phoneAuthControllerProvider.notifier);
+      expect(await phone.sendOtp(_phone, mode: AuthMode.auto), isTrue);
+      // بلا رمز صحيح لا دخول ولا حساب.
+      expect(await phone.verifyOtp('000000'), isFalse);
+      expect(auth.currentUserId, isNull);
+
+      expect(await phone.verifyOtp(_code), isTrue);
+      expect(auth.hasPassword, isFalse);
+      expect(
+        await c.read(profileFormControllerProvider.notifier).submit(
+              fullName: 'مستخدم جديد',
+              accountType: type,
+              city: 'عمّان',
+              district: 'القصبة',
+              region: 'أ',
+              phone: auth.currentUserPhone!,
+            ),
+        isTrue,
+      );
+      final stored = (await profiles.fetch(_uid))!;
+      expect(stored.accountType, type);
+      expect(stored.phone, _phone);
+      expect(stored.email, isEmpty);
+    });
+  }
 }

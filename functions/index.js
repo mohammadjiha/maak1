@@ -718,7 +718,7 @@ function mailFrom(smtpUrl) {
 /** بريد التنبيه: بريد الدخول المؤكَّد، أو بريد الملف الشخصي لحساب الجوال. */
 async function alertEmailFor(user) {
   const hasPassword = user.providerData.some((p) => p.providerId === "password");
-  // حساب بريد لم يُؤكَّد: العنوان قد لا يكون لصاحبه، والتطبيق مقفل أصلاً.
+  // حساب بريد لم يُؤكَّد: العنوان قد لا يكون لصاحبه، فلا نرسل له.
   if (user.email && (user.emailVerified || !hasPassword)) return user.email;
   if (hasPassword) return "";
   const profile = await db.collection("users").doc(user.uid).get();
