@@ -24,11 +24,14 @@ await env.withSecurityRulesDisabled(async c => {
   await setDoc(doc(db, 'users/blockedC'), profile('customer', {blocked: true}));
   await setDoc(doc(db, 'users/ownA'), profile('station_owner', {stationId: 'stA'}));
   await setDoc(doc(db, 'users/ownB'), profile('station_owner', {stationId: 'stB'}));
+  await setDoc(doc(db, 'users/ownSusp'), profile('station_owner', {stationId: 'stSusp', blocked: true}));
   const st = (owner, extra = {}) => ({ownerId: owner, name: 'S', isVerified: true, blocked: false,
     isOpen: true, rating: 0, ratingCount: 0, deliveryFee: 0.5, minOrderGallons: 2, ...extra});
   await setDoc(doc(db, 'stations/stA'), st('ownA'));
   await setDoc(doc(db, 'stations/stB'), st('ownB', {deliveryFee: 0}));
   await setDoc(doc(db, 'stations/stClosed'), st('ownB', {isOpen: false}));
+  await setDoc(doc(db, 'stations/stSusp'), st('ownSusp'));
+  await setDoc(doc(db, 'stations/stSusp/products/s1'), {name: 'P', price: 1, isAvailable: true, published: true});
   const prod = (price, extra = {}) => ({name: 'P', price, isAvailable: true, published: true, ...extra});
   await setDoc(doc(db, 'stations/stA/products/p1'), prod(0.35));
   await setDoc(doc(db, 'stations/stA/products/p2'), prod(2.5));
@@ -96,6 +99,8 @@ await t('order cannot carry a paid flag', assertFails(place(custA, order({paymen
 await t('order cannot be placed for another customer', assertFails(place(custB, order())));
 await t('order to a manually closed station is rejected',
   assertFails(place(custA, order({stationId: 'stClosed', items: [line('c1', 1, 3)]}))));
+await t('order to a station whose owner is suspended is rejected',
+  assertFails(place(custA, order({stationId: 'stSusp', items: [line('s1', 1, 3)]}))));
 const noLoc = order(); delete noLoc.location;
 await t('order without delivery location is rejected', assertFails(place(custA, noLoc)));
 await t('invalid latitude is rejected', assertFails(place(custA, order({location: {lat: 123, lng: 35}}))));

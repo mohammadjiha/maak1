@@ -539,13 +539,21 @@ service cloud.firestore {
 
     // محطة يمكن الطلب منها: موجودة ومعتمدة وغير مغلقة.
     function isOrderableStation(stationId) {
-      let path = /databases/$(database)/documents/stations/$(stationId);
-      return stationId is string
-        && exists(path)
-        && get(path).data.get('isVerified', false) == true
-        && !get(path).data.get('blocked', false)
+      // محطة غير موجودة (أو معرّف غير نصّي) تجعل القراءة خطأً = رفض.
+      let st = get(/databases/$(database)/documents/stations/$(stationId)).data;
+      return st.get('isVerified', false) == true
+        && !st.get('blocked', false)
         // أغلقها صاحبها يدوياً: التطبيق يمنع الطلب منها، والقواعد كذلك.
-        && get(path).data.get('isOpen', false) == true;
+        && st.get('isOpen', false) == true
+        // صاحبها موقوف (حظر الحساب من لوحة الويب لا يغلق المحطة دائماً):
+        // لا يستطيع قبول الطلب، فلا نرسل له طلباً يعلق بانتظاره.
+        && ownerAccountActive(st.get('ownerId', ''));
+    }
+
+    // ملف صاحب المحطة غير موقوف (ملف غير موجود يجعل القراءة خطأً = رفض).
+    function ownerAccountActive(ownerId) {
+      let owner = get(/databases/$(database)/documents/users/$(ownerId)).data;
+      return !owner.get('blocked', false) && !owner.get('disabled', false);
     }
 
     // ـــــ سلامة محتوى الطلب (الأسعار والمجاميع) ـــــ

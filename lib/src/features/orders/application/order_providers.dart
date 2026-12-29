@@ -259,7 +259,7 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         driverName: 'مندوب ${station.name}',
         driverPhone: station.phone,
         driverCarType: 'مركبة توصيل',
-        driverRating: station.rating,
+        // لا driverRating: تقييم المحطة ليس تقييماً للمندوب.
         driverLat: station.latitude, // يبدأ من المحطة
         driverLng: station.longitude,
       );
