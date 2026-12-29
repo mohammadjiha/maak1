@@ -224,7 +224,10 @@ class AdminStationDetailScreen extends ConsumerWidget {
                 title: 'محطة موثّقة',
                 subtitle: 'تظهر للعملاء وتستقبل الطلبات',
                 value: station.isVerified,
-                onChanged: (v) => update(
+                onChanged: (v) => v && !station.ownerEmailVerified
+                    ? runAdminAction(context,
+                        () async => throw Exception(ownerEmailPending))
+                    : update(
                   {
                     'isVerified': v,
                     'reviewStatus': v ? 'approved' : 'pending',
@@ -304,6 +307,14 @@ class AdminStationDetailScreen extends ConsumerWidget {
                       ? null
                       : () => adminCall(owner!.str('phone'))),
               AdminInfoRow('البريد', ownerEmail, ltr: true),
+              if (!station.isVerified || station.ownerEmailVerified)
+                AdminInfoRow(
+                  'تأكيد البريد',
+                  station.ownerEmailVerified ? 'مؤكّد' : 'غير مؤكّد',
+                  valueColor: station.ownerEmailVerified
+                      ? AppColors.successInk
+                      : AppColors.dangerInk,
+                ),
               if (station.ownerId.isNotEmpty)
                 AdminPasswordControls(
                     uid: station.ownerId, fallbackEmail: ownerEmail),

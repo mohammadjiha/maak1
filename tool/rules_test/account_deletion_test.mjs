@@ -76,7 +76,7 @@ await env.withSecurityRulesDisabled(async (c) => {
   }
 });
 
-const as = (uid) => env.authenticatedContext(uid, {email: `${uid}@test.dev`});
+const as = (uid) => env.authenticatedContext(uid, {email: `${uid}@test.dev`, email_verified: true});
 const custA = as('custA'), custB = as('custB'), ownA = as('ownA'), admin = as('admin');
 const raw = async (fn) => {
   let out;

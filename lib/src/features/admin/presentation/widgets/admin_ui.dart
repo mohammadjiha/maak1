@@ -355,6 +355,10 @@ class IconSquare extends StatelessWidget {
 }
 
 /// سطر «اسم: قيمة» داخل بطاقة تفاصيل.
+/// سبب منع توثيق محطة لم يؤكد صاحبها بريده (تفرضه قواعد Firestore أيضاً).
+const ownerEmailPending =
+    'لا يمكن توثيق المحطة قبل أن يؤكد صاحبها بريده من الرابط الذي وصله.';
+
 class AdminInfoRow extends StatelessWidget {
   const AdminInfoRow(this.label, this.value,
       {super.key, this.ltr = false, this.onTap, this.valueColor});

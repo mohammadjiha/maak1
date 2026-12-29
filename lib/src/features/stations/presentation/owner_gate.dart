@@ -9,9 +9,11 @@ import '../../../core/ui/app_snack.dart';
 import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/presentation/widgets/auth_scaffold.dart';
+import '../../auth/presentation/widgets/confirm_email_card.dart';
 import '../../home/presentation/owner_shell.dart';
 import '../../splash/presentation/splash_screen.dart';
 import '../application/station_owner_providers.dart';
+import '../application/station_providers.dart';
 import '../domain/station.dart';
 import 'station_info_form_screen.dart';
 
@@ -155,11 +157,14 @@ class _PendingScreen extends ConsumerWidget {
             icon: Icons.storefront_rounded,
           ),
           const SizedBox(height: 10),
-          const Text(
-            'يراجع فريق غيث بياناتك الآن. عند الموافقة يصلك إشعار '
-            'وتُفتح لك لوحة المحطة تلقائياً.',
+          Text(
+            station.ownerEmailVerified
+                ? 'يراجع فريق غيث بياناتك الآن. عند الموافقة يصلك إشعار '
+                    'وتُفتح لك لوحة المحطة تلقائياً.'
+                : 'أكّد بريدك أولاً، ثم يوثّق فريق غيث محطتك وتُفتح لك '
+                    'لوحتها تلقائياً.',
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
                 color: AppColors.textSecondary, fontSize: 15, height: 1.6),
           ),
         ],
@@ -195,7 +200,20 @@ class _PendingScreen extends ConsumerWidget {
           _ReviewNote(station: station),
           const SizedBox(height: 14),
         ],
-        _StepsCard(submitted: true, complete: complete),
+        if (!station.ownerEmailVerified) ...[
+          ConfirmEmailCard(
+            note: 'لا تتوثّق محطتك قبل تأكيده.',
+            onConfirmed: () => ref
+                .read(stationRepositoryProvider)
+                .confirmOwnerEmail(station.id),
+          ),
+          const SizedBox(height: 14),
+        ],
+        _StepsCard(
+          submitted: true,
+          complete: complete,
+          emailConfirmed: station.ownerEmailVerified,
+        ),
         if (!complete) ...[
           const SizedBox(height: 14),
           Container(
@@ -288,11 +306,16 @@ class _ReviewNote extends StatelessWidget {
   }
 }
 
-/// مراحل الاعتماد الثلاث بخط زمني عمودي.
+/// مراحل الاعتماد بخط زمني عمودي.
 class _StepsCard extends StatelessWidget {
-  const _StepsCard({required this.submitted, required this.complete});
+  const _StepsCard({
+    required this.submitted,
+    required this.complete,
+    this.emailConfirmed = false,
+  });
   final bool submitted;
   final bool complete;
+  final bool emailConfirmed;
 
   @override
   Widget build(BuildContext context) {
@@ -302,9 +325,12 @@ class _StepsCard extends StatelessWidget {
         children: [
           _step(submitted, submitted ? false : true, 'تقديم الطلب',
               submitted ? 'تم إنشاء محطتك بنجاح' : 'أنشئ محطتك بزر واحد'),
+          _step(emailConfirmed, submitted && !emailConfirmed, 'تأكيد البريد',
+              emailConfirmed ? 'بريدك مؤكّد' : 'من الرابط الذي يصلك على بريدك'),
           _step(complete, submitted && !complete, 'استكمال البيانات',
               complete ? 'البيانات مكتملة' : 'الموقع، الجوال، ساعات العمل'),
-          _step(false, submitted && complete, 'مراجعة فريق غيث',
+          _step(false, submitted && complete && emailConfirmed,
+              'مراجعة فريق غيث',
               submitted ? 'قيد المراجعة حالياً' : 'بعد تقديم الطلب',
               last: true),
         ],

@@ -48,7 +48,8 @@ class AdminKycScreen extends ConsumerWidget {
           title: s.name.isEmpty ? 'محطة بلا اسم' : s.name,
           subtitle:
               '${s.shortAddress} · قُدّم ${adminAgo(docs[s.id]?.date('createdAt'))}'
-              '${s.isInfoComplete ? '' : ' · بيانات ناقصة'}',
+              '${s.isInfoComplete ? '' : ' · بيانات ناقصة'}'
+              '${s.ownerEmailVerified ? '' : ' · البريد غير مؤكّد'}',
           trailing: _reviewBadge(docs[s.id]),
           onTap: () => pushAdmin(context, AdminKycReviewScreen(stationId: s.id)),
         ),
@@ -86,8 +87,12 @@ class _AdminKycReviewScreenState extends ConsumerState<AdminKycReviewScreen> {
     super.dispose();
   }
 
-  Future<void> _decide(String status) async {
+  Future<void> _decide(String status, {required bool emailVerified}) async {
     final repo = ref.read(adminRepositoryProvider)!;
+    if (status == 'approved' && !emailVerified) {
+      await runAdminAction(context, () async => throw Exception(ownerEmailPending));
+      return;
+    }
     final note = _note.text.trim();
     if (status == 'need_docs' && note.isEmpty) {
       await runAdminAction(context, () async {
@@ -154,6 +159,8 @@ class _AdminKycReviewScreenState extends ConsumerState<AdminKycReviewScreen> {
       final v = kyc?.str(key) ?? '';
       return v.isNotEmpty ? v : (doc?.str(key) ?? '');
     }
+    Future<void> decide(String status) => _decide(status,
+        emailVerified: station.ownerEmailVerified || station.isVerified);
     final idUrl = kycUrl('idImageUrl');
     final licenseUrl = kycUrl('licensePdfUrl');
 
@@ -206,6 +213,13 @@ class _AdminKycReviewScreenState extends ConsumerState<AdminKycReviewScreen> {
             kv('الجوال', owner?.str('phone') ?? '',
                 ltr: true, onTap: () => adminCall(owner?.str('phone') ?? '')),
             kv('البريد', owner?.str('email') ?? '', ltr: true),
+            AdminInfoRow(
+              'تأكيد البريد',
+              station.ownerEmailVerified ? 'مؤكّد' : 'غير مؤكّد',
+              valueColor: station.ownerEmailVerified
+                  ? AppColors.successInk
+                  : AppColors.dangerInk,
+            ),
           ]),
         ),
         AdminPanel(
@@ -320,8 +334,18 @@ class _AdminKycReviewScreenState extends ConsumerState<AdminKycReviewScreen> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (!station.ownerEmailVerified && !station.isVerified) ...[
+                const Text(ownerEmailPending,
+                    style: TextStyle(
+                        fontSize: 13,
+                        height: 1.6,
+                        color: AppColors.dangerInk)),
+                const SizedBox(height: 10),
+              ],
               ElevatedButton.icon(
-                onPressed: () => _decide('approved'),
+                onPressed: station.ownerEmailVerified || station.isVerified
+                    ? () => decide('approved')
+                    : null,
                 icon: const Icon(Icons.verified_rounded),
                 label: const Text('قبول المحطة وتوثيقها'),
                 style: ElevatedButton.styleFrom(
@@ -331,7 +355,7 @@ class _AdminKycReviewScreenState extends ConsumerState<AdminKycReviewScreen> {
               Row(children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () => _decide('need_docs'),
+                    onPressed: () => decide('need_docs'),
                     style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(48)),
                     child: const Text('طلب مستندات'),
@@ -340,7 +364,7 @@ class _AdminKycReviewScreenState extends ConsumerState<AdminKycReviewScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () => _decide('rejected'),
+                    onPressed: () => decide('rejected'),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
                       foregroundColor: AppColors.danger,

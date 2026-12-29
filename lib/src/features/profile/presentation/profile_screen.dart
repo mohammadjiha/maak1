@@ -186,11 +186,11 @@ class ProfileScreen extends ConsumerWidget {
                       icon: Icons.password_rounded,
                       onTap: () => push(const ChangePasswordScreen()),
                     ),
-                  // اختياري: يحمي استعادة كلمة المرور من بريد مكتوب خطأ.
+                  // صاحب محطة موثّقة من قبل اشتراط التأكيد: يؤكده من هنا.
                   if (ref.watch(authRepositoryProvider).hasPassword &&
                       !ref.watch(authRepositoryProvider).isEmailVerified)
                     _SettingsTile(
-                      title: 'تأكيد البريد (اختياري)',
+                      title: 'تأكيد البريد',
                       subtitle: 'يحمي استعادة كلمة المرور',
                       icon: Icons.mark_email_read_outlined,
                       onTap: () => _confirmEmail(context, ref),
@@ -375,7 +375,7 @@ class ProfileScreen extends ConsumerWidget {
     final ok = await confirmAction(
       context,
       title: 'تسجيل الخروج؟',
-      message: 'تقدر ترجع تدخل برقم هاتفك في أي وقت.',
+      message: 'تقدر ترجع تدخل ببريدك وكلمة المرور في أي وقت.',
       confirmLabel: 'خروج',
       cancelLabel: 'تراجع',
       icon: Icons.logout_rounded,

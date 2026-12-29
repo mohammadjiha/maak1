@@ -25,7 +25,7 @@ await env.withSecurityRulesDisabled(async c=>{
   await uploadString(ref(c.storage(),'products/old.jpg'),'x',undefined,{contentType:'image/jpeg'});
 });
 const owner = env.authenticatedContext('owner').firestore();
-const cust = env.authenticatedContext('cust').firestore();
+const cust = env.authenticatedContext('cust',{email_verified:true}).firestore();
 const admin = env.authenticatedContext('admin').firestore();
 // stations
 await t('owner cannot set own commissionRate', assertFails(updateDoc(doc(owner,'stations/owner'),{commissionRate:0})));
@@ -119,6 +119,21 @@ await t('customer (admin-demoted) cannot edit a station it still owns', assertFa
 await t('customer cannot add products to a station', assertFails(setDoc(doc(demoted,'stations/demoted/products/p'),{name:'x',price:1})));
 // المحطة المغلقة
 const bown = env.authenticatedContext('bown').firestore();
+// تأكيد البريد: شرط الطلب للعميل، وشرط توثيق المحطة، والمشرف لا يتجاوزه
+const custPending = env.authenticatedContext('cust',{email:'c@example.com',email_verified:false}).firestore();
+const puPending = env.authenticatedContext('pu',{email:'pu@example.com',email_verified:false}).firestore();
+const puConfirmed = env.authenticatedContext('pu',{email:'pu@example.com',email_verified:true}).firestore();
+await t('confirmed customer can order', assertSucceeds(setDoc(doc(cust,'orders/conf1'),order('vown'))));
+await t('unconfirmed customer cannot order', assertFails(setDoc(doc(custPending,'orders/conf2'),order('vown'))));
+await t('unconfirmed owner cannot claim a confirmed email', assertFails(updateDoc(doc(puPending,'stations/pu'),{ownerEmailVerified:true})));
+await t('unconfirmed owner still edits station details', assertSucceeds(updateDoc(doc(puPending,'stations/pu'),{name:'X2'})));
+await t('unconfirmed owner cannot create a pre-confirmed station', assertFails(setDoc(doc(owner,'stations/owner'),{...newStation('owner'),ownerEmailVerified:true})));
+await t('admin cannot verify before email confirmation', assertFails(setDoc(doc(admin,'stations/pu'),{isVerified:true},{merge:true})));
+await t('admin cannot confirm the email for the owner', assertFails(setDoc(doc(admin,'stations/pu'),{ownerEmailVerified:true,isVerified:true},{merge:true})));
+await t('admin can still request documents', assertSucceeds(setDoc(doc(admin,'stations/pu'),{reviewStatus:'need_docs',reviewNote:'x'},{merge:true})));
+await t('confirmed owner records it', assertSucceeds(updateDoc(doc(puConfirmed,'stations/pu'),{ownerEmailVerified:true})));
+await t('admin verifies after email confirmation', assertSucceeds(setDoc(doc(admin,'stations/pu'),{isVerified:true},{merge:true})));
+await t('admin still edits a station verified before this rule', assertSucceeds(setDoc(doc(admin,'stations/old-id'),{isVerified:true,name:'L3'},{merge:true})));
 await t('owner cannot reopen a blocked station', assertFails(updateDoc(doc(bown,'stations/bown'),{isOpen:true})));
 await t('owner cannot edit products of a blocked station', assertFails(setDoc(doc(bown,'stations/bown/products/p'),{name:'x',price:1})));
 const vown = env.authenticatedContext('vown').firestore();
