@@ -223,6 +223,18 @@ for (const type of TYPES) {
   ok(`${type} جديد: النوع على الخادم وكل ما ظهر للتطبيق`,
     (await stored(d)).accountType === type && seen.every(t => t === type),
     JSON.stringify(seen));
+  // تأكيد البريد برمز جلسة Firebase الحقيقي: قبل الرابط مرفوض، وبعده مقبول.
+  if (type === 'station_owner') {
+    const st = doc(d.db, 'stations', uid);
+    await setDoc(st, station(uid));
+    const claim = () => allowed(updateDoc(st, {ownerEmailVerified: true}));
+    ok('محطة: تسجيل تأكيد البريد قبل فتح الرابط يُرفض', !await claim());
+    await sendEmailVerification(d.auth.currentUser);
+    await applyActionCode(d.auth, await oob(email, 'VERIFY_EMAIL'));
+    await d.auth.currentUser.reload();
+    await d.auth.currentUser.getIdToken(true);
+    ok('محطة: بعد فتح الرابط يُقبل', await claim());
+  }
   for (const path of TYPES) {
     const again = device();
     const code = await createUserWithEmailAndPassword(again.auth, email, 'other-pass')

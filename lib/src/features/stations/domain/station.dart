@@ -31,6 +31,7 @@ class Station {
     this.blocked = false,
     this.reviewStatus = '',
     this.reviewNote = '',
+    this.ownerEmailVerified = false,
     this.district = '',
     this.address = '',
   });
@@ -88,6 +89,9 @@ class Station {
   /// approved، مع ملاحظة المشرف. تُقرأ فقط (لا يكتبها التطبيق في toMap).
   final String reviewStatus;
   final String reviewNote;
+
+  /// أكّد صاحب المحطة بريده بالرابط. شرط للتوثيق تفرضه قواعد Firestore.
+  final bool ownerEmailVerified;
 
   bool get hasWorkingHours => opensAt.isNotEmpty && closesAt.isNotEmpty;
 
@@ -173,6 +177,7 @@ class Station {
           (map['deleted'] as bool? ?? false),
       reviewStatus: map['reviewStatus'] as String? ?? '',
       reviewNote: map['reviewNote'] as String? ?? '',
+      ownerEmailVerified: map['ownerEmailVerified'] as bool? ?? false,
     );
   }
 
@@ -252,6 +257,7 @@ class Station {
       blocked: blocked ?? this.blocked,
       reviewStatus: reviewStatus,
       reviewNote: reviewNote,
+      ownerEmailVerified: ownerEmailVerified,
     );
   }
 

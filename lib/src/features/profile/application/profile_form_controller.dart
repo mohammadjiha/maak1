@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../account_type/domain/account_type.dart';
@@ -57,6 +58,17 @@ class ProfileFormController extends AsyncNotifier<void> {
             ),
           );
       if (!created) return;
+
+      // رابط تأكيد البريد: شرط دخول العميل وتوثيق المحطة. تعذّر الإرسال لا
+      // يوقف التسجيل؛ الشاشة التالية فيها إعادة إرسال.
+      final auth = ref.read(authRepositoryProvider);
+      if (!auth.isEmailVerified) {
+        try {
+          await auth.sendEmailVerification();
+        } catch (error) {
+          debugPrint('تعذّر إرسال رابط تأكيد البريد: $error');
+        }
+      }
 
       // للعميل: نبذر عنوان توصيل افتراضي من بيانات التسجيل، فيصبح دفتر
       // العناوين هو المصدر الوحيد لموقع التوصيل (الطلب يقرأ منه).

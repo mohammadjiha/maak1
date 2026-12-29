@@ -40,6 +40,9 @@ abstract class StationRepository {
   /// يحفظ/يحدّث بيانات المحطة التي تظهر للعميل — لصاحب المحطة.
   Future<void> saveStation(Station station);
 
+  /// يسجّل على المحطة أن صاحبها أكّد بريده؛ تقبله القواعد فقط إن كان مؤكداً.
+  Future<void> confirmOwnerEmail(String stationId);
+
   /// يضيف تقييم عميل للمحطة (بعد الطلب/التوصيل).
   Future<void> submitReview(String stationId, Review review);
 }
@@ -173,6 +176,12 @@ class FirestoreStationRepository implements StationRepository {
   }
 
   @override
+  Future<void> confirmOwnerEmail(String stationId) => _firestore
+      .collection('stations')
+      .doc(stationId)
+      .update({'ownerEmailVerified': true});
+
+  @override
   Future<void> submitReview(String stationId, Review review) async {
     // نضيف التقييم فقط؛ متوسط تقييم المحطة يُعاد حسابه من الخادم
     // (Cloud Function) لأن العميل لا يملك صلاحية الكتابة على وثيقة المحطة.
@@ -189,6 +198,9 @@ class FirestoreStationRepository implements StationRepository {
 
 /// محطات قابلة للتعديل في الذاكرة لتشغيل الواجهة بدون Firebase.
 class DevStationRepository implements StationRepository {
+  @override
+  Future<void> confirmOwnerEmail(String stationId) async {}
+
   final Map<String, Station> _stations = {
     for (final s in demoStations) s.id: s,
   };

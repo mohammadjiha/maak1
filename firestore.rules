@@ -55,7 +55,7 @@ service cloud.firestore {
       allow read: if request.auth != null
         && (request.auth.uid == userId || isAdmin());
 
-      // الملف يُنشأ لحساب دخول حقيقي: بريد وكلمة مرور. تأكيد البريد ليس شرطاً (قرار المنتج: التسجيل بالبريد مباشر).
+      // الملف يُنشأ لحساب دخول حقيقي: بريد وكلمة مرور. تأكيد البريد ليس شرطاً للملف؛ هو شرط الطلب وتوثيق المحطة.
       allow create: if request.auth != null
         && request.auth.uid == userId
         && hasEmailLogin()
@@ -137,6 +137,7 @@ service cloud.firestore {
         && request.resource.data.get('rating', 0) == 0
         && request.resource.data.get('ratingCount', 0) == 0
         && !request.resource.data.keys().hasAny(stationAdminKeys())
+        && ownerEmailFlagOk(request.resource.data, {})
         && validStationPublicData(request.resource.data)
         && isActiveAccount()
         && isOwnerAccount();
@@ -151,6 +152,7 @@ service cloud.firestore {
             && !request.resource.data.diff(resource.data).affectedKeys()
                 .hasAny(['ownerId', 'isVerified', 'blocked', 'rating', 'ratingCount']
                   .concat(stationAdminKeys()))
+            && ownerEmailFlagOk(request.resource.data, resource.data)
             && validStationPublicData(request.resource.data)
             && isActiveAccount()
             && isOwnerAccount()
@@ -175,7 +177,16 @@ service cloud.firestore {
             && request.resource.data.get('logoUrl', '') == ''
             && request.resource.data.get('location', null) == null
           )
-          || isAdmin()
+          // المشرف لا يوثّق محطة قبل أن يؤكد صاحبها بريده، ولا يؤكده عنه.
+          // المحطات الموثّقة من قبل تبقى كما هي.
+          || (
+            isAdmin()
+            && request.resource.data.get('ownerEmailVerified', false)
+              == resource.data.get('ownerEmailVerified', false)
+            && (request.resource.data.get('isVerified', false) != true
+              || resource.data.get('isVerified', false) == true
+              || resource.data.get('ownerEmailVerified', false) == true)
+          )
         );
 
       // الحذف النهائي للمشرف وحده (من لوحة السوبر أدمن بعد تأكيد).
@@ -313,6 +324,8 @@ service cloud.firestore {
             && request.resource.data.status == 'pending'
             && request.resource.data.get('isTest', false) == false
             && isActiveAccount()
+            // بريد مؤكد (مباشرة لا بدالة: ميزانية تعابير الطلب الكبير محدودة).
+            && request.auth.token.email_verified == true
             // الطلب يذهب لمحطة معتمدة وغير مغلقة فقط، كما في قائمة العميل،
             // برسوم توصيلها هي وحدها الأدنى لها هي (لا لمحطة أخرى).
             && stationAcceptsOrder(request.resource.data)
@@ -321,7 +334,7 @@ service cloud.firestore {
             && request.resource.data.statusHistory is list
             && request.resource.data.statusHistory.size() == 1
             && request.resource.data.statusHistory[0].status == 'pending'
-            && request.resource.data.deliveryFee is number
+            // deliveryFee رقم: يفحصه validOrderContent.
             && 'location' in request.resource.data
             && validOrderContent(request.resource.data)
           )
@@ -642,6 +655,11 @@ service cloud.firestore {
       return request.auth.token.get('email', null) is string;
     }
 
+    // فتح رابط التأكيد الذي وصل لبريده. من رمز الدخول، لا من بيانات التطبيق.
+    function hasConfirmedEmail() {
+      return request.auth.token.get('email_verified', false) == true;
+    }
+
     // ربط الملف بمحطة: محطة صاحب الحساب نفسه (معرّفها uid) أو محطة مسجّلة
     // باسمه، فلا يربط أحد ملفه بمحطة غيره ليفتح لوحتها.
     function ownStationLink(stationId, userId) {
@@ -907,6 +925,15 @@ service cloud.firestore {
         && d.get('isOpen', false) is bool
         && d.get('opensAt', '') is string && d.get('closesAt', '') is string
         && d.get('imageUrl', '') is string && d.get('logoUrl', '') is string;
+    }
+
+    // «بريد المالك مؤكد» يكتبها صاحب المحطة لنفسه، وتُقبل فقط إن كان بريده
+    // مؤكداً فعلاً في جلسة Firebase (لا يستطيع تزويرها من التطبيق).
+    function ownerEmailFlagOk(after, before) {
+      return after.get('ownerEmailVerified', false)
+          == before.get('ownerEmailVerified', false)
+        || (after.ownerEmailVerified == true
+          && hasConfirmedEmail());
     }
 
     function stationAdminKeys() {

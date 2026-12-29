@@ -1670,6 +1670,17 @@ window.selectKyc = async (id) => {
 };
 window.backKyc = () => { kycSelectedId=null; renderKyc(); };
 
+// صاحب المحطة يؤكد بريده قبل التوثيق؛ قواعد Firestore ترفض التوثيق قبل ذلك.
+const OWNER_EMAIL_PENDING = 'لا يمكن توثيق المحطة قبل أن يؤكد صاحبها بريده من الرابط الذي وصله.';
+const ownerEmailBadge = (s, always) => s.ownerEmailVerified
+  ? (always ? '<span class="badge b-green">مؤكّد</span>' : '')
+  : ` <span class="badge b-red">${always ? 'غير مؤكّد' : 'البريد غير مؤكّد'}</span>`;
+function canVerify(id){
+  const s = STATIONS.find(x=>x.id===id) || {};
+  if(s.isVerified || s.ownerEmailVerified) return true;
+  alert(OWNER_EMAIL_PENDING);
+  return false;
+}
 const pendingList = () => STATIONS.filter(s=>!s.isVerified);
 function fmtDate(v){
   let d=null;
@@ -1688,7 +1699,7 @@ function renderKyc(){
   const cards = pend.map(s=>{
     return `<div class="panel" style="cursor:pointer;margin-bottom:12px" onclick="selectKyc(${jsq(s.id)})">
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <div><b>${esc(s.name||'محطة')}</b> <span class="badge b-amber">قيد المراجعة</span>
+        <div><b>${esc(s.name||'محطة')}</b> <span class="badge b-amber">قيد المراجعة</span>${ownerEmailBadge(s)}
           <div style="color:var(--muted);font-size:13px;margin-top:4px">${esc(s.city||'')}${s.region?' · '+esc(s.region):''}</div></div>
         <div style="text-align:left;color:var(--muted);font-size:13px">#KYC-${s.id.slice(0,4).toUpperCase()}<br>راجع الطلب ←</div>
       </div></div>`;
@@ -1710,6 +1721,7 @@ function renderKycReview(s){
     kv('اسم المالك', (o.fullName||o.name)?`<b>${esc(o.fullName||o.name)}</b>`:''),
     kv('رقم الجوال', o.phone?`<a dir="ltr" href="tel:${esc(o.phone)}">${esc(o.phone)}</a>`:''),
     kv('البريد الإلكتروني', o.email?`<span dir="ltr">${esc(o.email)}</span>`:''),
+    kv('تأكيد البريد', ownerEmailBadge(s, true)),
   ].join('');
 
   const licenses = [
@@ -1770,8 +1782,9 @@ function renderKycReview(s){
     <div class="panel" style="border:2px solid var(--primary)">
       <h3>⚖️ اتخاذ القرار</h3>
       <textarea id="kyc-note" class="edit-inp" rows="2" placeholder="أدخل ملاحظات المشرف (تظهر عند الرفض/طلب مستندات)…">${esc(s.reviewNote||'')}</textarea>
+      ${s.ownerEmailVerified?'':`<p style="color:#c00;font-size:13px;margin:10px 0 0">${OWNER_EMAIL_PENDING}</p>`}
       <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
-        <button class="btn" style="flex:1;min-width:140px" onclick="approveKyc(${jsq(s.id)})">✔️ قبول المحطة</button>
+        <button class="btn" ${s.ownerEmailVerified?'':'disabled'} style="flex:1;min-width:140px${s.ownerEmailVerified?'':';opacity:.5;cursor:not-allowed'}" onclick="approveKyc(${jsq(s.id)})">✔️ قبول المحطة</button>
         <button class="act" style="flex:1;min-width:140px;padding:12px" onclick="needDocsKyc(${jsq(s.id)})">📄 طلب مستندات إضافية</button>
         <button class="act danger" style="flex:1;min-width:140px;padding:12px" onclick="rejectKyc(${jsq(s.id)})">✕ رفض الطلب</button>
       </div>
@@ -1782,9 +1795,12 @@ function kycStep(done,t,sub){
 }
 const kycNote = () => (document.getElementById('kyc-note')||{}).value || '';
 window.approveKyc = async (id) => {
-  await db.collection('stations').doc(id).set(
-    {isVerified:true, reviewStatus:'approved', reviewNote:kycNote(),
-     reviewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  if(!canVerify(id)) return;
+  try{
+    await db.collection('stations').doc(id).set(
+      {isVerified:true, reviewStatus:'approved', reviewNote:kycNote(),
+       reviewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  }catch(e){ alert('تعذّر توثيق المحطة: '+e.message); return; }
   alert('تمت الموافقة ✅ سيصل صاحب المحطة إشعار «تمت الموافقة» ويُفتح له الدخول.');
   kycSelectedId=null; renderKyc();
 };
@@ -1803,7 +1819,11 @@ window.rejectKyc = async (id) => {
 };
 
 // ---------- إجراءات (تكتب في Firestore) ----------
-window.setVerified = (id,v) => db.collection('stations').doc(id).set({isVerified:v},{merge:true});
+window.setVerified = (id,v) => {
+  if(v && !canVerify(id)) return;
+  return db.collection('stations').doc(id).set({isVerified:v},{merge:true})
+    .catch(e=>alert('تعذّر الحفظ: '+e.message));
+};
 window.setActive   = (id,v) => db.collection('stations').doc(id).set({isOpen:v},{merge:true});
 window.setBlocked  = (id,v) => db.collection('stations').doc(id).set(v?{blocked:true,isOpen:false}:{blocked:false},{merge:true});
 

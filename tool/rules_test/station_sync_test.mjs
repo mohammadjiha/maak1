@@ -56,7 +56,7 @@ await env.withSecurityRulesDisabled(async c => {
     subtotal: 6, deliveryFee: 0.5, total: 6.5});
 });
 
-const as = uid => env.authenticatedContext(uid).firestore();
+const as = uid => env.authenticatedContext(uid, {email_verified: true}).firestore();
 const owner = as('own1'), other = as('own2'), cust = as('cust');
 
 // ───── مستمعات العميل (الجلسة B) ─────

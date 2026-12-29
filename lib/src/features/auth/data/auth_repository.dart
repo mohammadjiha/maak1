@@ -25,7 +25,8 @@ abstract class AuthRepository {
   /// هل للحساب كلمة مرور؟ جلسة مفتوحة لحساب جوال قديم ليست لها.
   bool get hasPassword;
 
-  /// هل أكّد صاحب الحساب بريده بالرابط؟ التأكيد اختياري ولا يمنع الدخول.
+  /// هل أكّد صاحب الحساب بريده بالرابط؟ شرط استخدام العميل
+  /// للتطبيق، وشرط توثيق محطة صاحب المحطة.
   bool get isEmailVerified;
 
   /// يرسل رابط تأكيد البريد للبريد المسجّل في الحساب الحالي.
@@ -147,6 +148,8 @@ class FirebaseAuthRepository implements AuthRepository {
   Future<bool> reloadEmailVerified() async {
     try {
       await _auth.currentUser?.reload();
+      // الخادم يقرأ التأكيد من رمز الجلسة، والقديم لا يحمله.
+      if (isEmailVerified) await _auth.currentUser?.getIdToken(true);
     } on FirebaseAuthException catch (e) {
       throw AuthFailure.fromCode(e.code);
     }

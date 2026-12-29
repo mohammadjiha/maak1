@@ -44,7 +44,7 @@ await env.withSecurityRulesDisabled(async c => {
   await setDoc(doc(db, 'users/custA/addresses/home'), {label: 'home', lat: 31.9, lng: 35.9});
 });
 
-const as = uid => env.authenticatedContext(uid).firestore();
+const as = uid => env.authenticatedContext(uid, {email_verified: true}).firestore();
 const custA = as('custA'), custB = as('custB'), ownA = as('ownA'), ownB = as('ownB'),
   admin = as('admin'), blocked = as('blockedC');
 

@@ -30,3 +30,17 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 final authStateProvider = StreamProvider<String?>((ref) {
   return ref.watch(authRepositoryProvider).authStateChanges();
 });
+
+/// هل بريد المستخدم الحالي مؤكّد؟ شرط دخول العميل للتطبيق.
+final emailConfirmedProvider =
+    NotifierProvider<EmailConfirmedNotifier, bool>(EmailConfirmedNotifier.new);
+
+class EmailConfirmedNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.watch(authStateProvider);
+    return ref.watch(authRepositoryProvider).isEmailVerified;
+  }
+
+  void markConfirmed() => state = true;
+}
