@@ -379,6 +379,14 @@ class _Totals extends StatelessWidget {
             value: order.deliveryFee,
             freeWhenZero: true,
           ),
+          if (order.floorFeeProductId.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _Row(
+              label: 'التوصيل للطابق',
+              value: order.floorFee,
+              freeWhenZero: true,
+            ),
+          ],
           if (order.discount > 0) ...[
             const SizedBox(height: 10),
             _Row(label: 'الخصم', value: order.discount, isDiscount: true),

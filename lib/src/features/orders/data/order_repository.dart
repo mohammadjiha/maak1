@@ -255,6 +255,9 @@ class FirestoreOrderRepository implements OrderRepository {
       for (final key in kOrderEditableFields)
         if (map.containsKey(key)) key: map[key],
       if (!map.containsKey('floorNumber')) 'floorNumber': FieldValue.delete(),
+      if (!map.containsKey('floorFee')) 'floorFee': FieldValue.delete(),
+      if (!map.containsKey('floorFeeProductId'))
+        'floorFeeProductId': FieldValue.delete(),
       if (!map.containsKey('addressLandmark'))
         'addressLandmark': FieldValue.delete(),
     });

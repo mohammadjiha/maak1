@@ -200,6 +200,12 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
                 subtotal: subtotal,
                 deliveryFee: widget.order.deliveryFee,
                 discount: widget.order.discount,
+                floorFee: _isFloorDelivery
+                    ? floorQuote([
+                        for (final p in products)
+                          if (_items.any((i) => i.productId == p.id)) p,
+                      ])?.fee
+                    : null,
               ),
             ],
           );
@@ -539,15 +545,19 @@ class _Totals extends StatelessWidget {
     required this.subtotal,
     required this.deliveryFee,
     required this.discount,
+    this.floorFee,
   });
 
   final double subtotal;
   final double deliveryFee;
   final double discount;
 
+  /// رسوم الطابق للطلب إن اختاره العميل وتدعمه أصنافه.
+  final double? floorFee;
+
   @override
   Widget build(BuildContext context) {
-    final total = subtotal + deliveryFee - discount;
+    final total = subtotal + deliveryFee + (floorFee ?? 0) - discount;
 
     return Container(
       padding: EdgeInsets.all(context.scale(16)),
@@ -564,6 +574,14 @@ class _Totals extends StatelessWidget {
             value: deliveryFee,
             freeWhenZero: true,
           ),
+          if (floorFee != null) ...[
+            const SizedBox(height: 10),
+            _Row(
+              label: 'التوصيل للطابق',
+              value: floorFee!,
+              freeWhenZero: true,
+            ),
+          ],
           const SizedBox(height: 10),
           _Row(
             label: 'الخصم',
@@ -728,14 +746,30 @@ class _ConfirmBar extends ConsumerWidget {
           price: p.price,
           quantity: item.quantity));
     }
+    // التوصيل للطابق مرة للطلب بأعلى رسوم بين أصناف الطلب الآن.
+    final wantsFloor = floorNumber != null && floorNumber!.trim().isNotEmpty;
+    final floor = floorQuote([
+      for (final item in repriced) byId[item.productId]!,
+    ]);
+    if (wantsFloor && floor == null) {
+      showAppSnack(context,
+          'أصناف الطلب لا تشمل التوصيل للطابق. ألغِ الخيار ثم احفظ.',
+          type: SnackType.error);
+      return;
+    }
+    final floorFee = wantsFloor ? floor!.fee : 0.0;
+    if (floorFee != (wantsFloor ? order.floorFee : 0.0)) {
+      changes.add('التوصيل للطابق: ${floorFee.toStringAsFixed(2)} د.أ');
+    }
     if (changes.isNotEmpty) {
       final newTotal = repriced.fold<double>(0, (s, i) => s + i.total) +
-          order.deliveryFee;
+          order.deliveryFee +
+          floorFee;
       final ok = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('تغيّرت الأسعار'),
-          content: Text('غيّرت المحطة أسعار بعض الأصناف منذ طلبك:\n'
+          content: Text('تغيّرت تكلفة طلبك:\n'
               '${changes.join('\n')}\n\n'
               'الإجمالي بعد التعديل: ${newTotal.toStringAsFixed(2)} د.أ'),
           actions: [
@@ -756,7 +790,9 @@ class _ConfirmBar extends ConsumerWidget {
     final updatedOrder = order.copyWith(
       items: repriced,
       // '' (لا null) حتى يُحذف الطابق فعلاً إن أُلغي توصيل الطابق.
-      floorNumber: floorNumber ?? '',
+      floorNumber: wantsFloor ? floorNumber!.trim() : '',
+      floorFee: floorFee,
+      floorFeeProductId: wantsFloor ? floor!.productId : '',
       note: notes,
       addressLabel: newAddress?.label ?? order.addressLabel,
       addressSummary: newAddress?.summary ?? order.addressSummary,

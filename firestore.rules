@@ -570,8 +570,9 @@ service cloud.firestore {
       return ['orderNumber', 'customerId', 'customerName', 'stationId',
         'stationName', 'items', 'statusHistory', 'deliveryFee', 'subtotal',
         'total', 'status', 'addressLabel', 'addressSummary', 'addressPhone',
-        'addressLandmark', 'location', 'floorNumber', 'discount', 'note',
-        'paymentMethod', 'createdAt', 'serverCreatedAt', 'driverName',
+        'addressLandmark', 'location', 'floorNumber', 'floorFee',
+        'floorFeeProductId', 'discount', 'note', 'paymentMethod', 'createdAt',
+        'serverCreatedAt', 'driverName',
         'driverPhone', 'driverCarType', 'driverRating', 'driverImageUrl',
         'driverLocation', 'stationLocation'];
     }
@@ -579,8 +580,8 @@ service cloud.firestore {
     // ما يعدّله العميل في طلبه المعلّق.
     function orderEditKeys() {
       return ['items', 'subtotal', 'total', 'addressLabel', 'addressSummary',
-        'addressPhone', 'addressLandmark', 'location', 'floorNumber', 'note',
-        'paymentMethod', 'editedAt'];
+        'addressPhone', 'addressLandmark', 'location', 'floorNumber',
+        'floorFee', 'floorFeeProductId', 'note', 'paymentMethod', 'editedAt'];
     }
 
     // ما يكتبه صاحب المحطة: الحالة وسجلها والتوصيل، لا الفاتورة ولا العنوان.
@@ -663,11 +664,26 @@ service cloud.firestore {
         && d.deliveryFee is number
         && d.deliveryFee >= 0
         && d.total is number
-        && math.abs(d.total - (d.subtotal + d.deliveryFee)) < 0.001
+        && validFloor(d)
+        && math.abs(d.total - (d.subtotal + d.deliveryFee + d.get('floorFee', 0))) < 0.001
         && d.get('paymentMethod', 'cash') in ['cash', 'pos']
         && d.get('note', '') is string
         && d.get('note', '').size() <= 1000
         && validOrderLocation(d);
+    }
+
+    // التوصيل للطابق مرة واحدة للطلب: بلا طابق لا رسوم، ومع طابق رسوم منتج
+    // من المحطة يدعمه، بقيمتها الحالية (التطبيق يختار أعلاها بين الأصناف).
+    function validFloor(d) {
+      return (!('floorNumber' in d) && !('floorFee' in d) && !('floorFeeProductId' in d))
+        || ('floorNumber' in d && d.floorFee is number
+          && validFloorFee(d.floorFee,
+            get(/databases/$(database)/documents/stations/$(d.stationId)/products/$(d.floorFeeProductId)).data));
+    }
+
+    function validFloorFee(fee, product) {
+      return product.get('floorDeliveryAvailable', false) == true
+        && fee == product.get('floorDeliveryFee', 0);
     }
 
     // إحداثيات وجهة التوصيل أرقام في نطاقها (إن وُجدت).

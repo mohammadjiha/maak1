@@ -8,6 +8,7 @@ import '../../auth/application/auth_providers.dart';
 import '../../profile/application/profile_providers.dart';
 import '../../stations/application/cart_providers.dart';
 import '../../stations/application/station_providers.dart';
+import '../../stations/domain/product.dart';
 import '../../stations/domain/station.dart';
 import '../data/order_repository.dart';
 import '../domain/order.dart';
@@ -201,7 +202,15 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       if (!station.isOpenNow) {
         throw Exception('المحطة مغلقة الآن، لا يمكن الطلب حتى تفتح.');
       }
-      await _checkCartAgainstStore(station.id, lines);
+      final current = await _checkCartAgainstStore(station.id, lines);
+      // رسوم الطابق مرة للطلب من منتجات المحطة الآن (نفس ما تعرضه السلة،
+      // فالفحص فوق حدّث السلة إن تغيّرت رسوم الطابق).
+      final wantsFloor = floorNumber != null && floorNumber.trim().isNotEmpty;
+      final floor = floorQuote(lines.map((l) => current[l.product.id]!));
+      if (wantsFloor && floor == null) {
+        throw Exception('أصناف طلبك لا تشمل التوصيل للطابق. ألغِ الخيار وأكّد '
+            'الطلب من جديد.');
+      }
 
       final profile = ref.read(currentProfileProvider).value;
       final customerName = profile?.fullName ?? '';
@@ -214,6 +223,7 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         floorNumber ?? '',
         note,
         paymentMethod.name,
+        if (wantsFloor) '${floor!.productId}:${floor.fee}',
       ].join('|');
       if (key != _attemptKey) {
         _attemptKey = key;
@@ -249,7 +259,9 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         addressLandmark: address.landmark,
         latitude: address.latitude,
         longitude: address.longitude,
-        floorNumber: floorNumber,
+        floorNumber: wantsFloor ? floorNumber.trim() : null,
+        floorFee: wantsFloor ? floor!.fee : 0.0,
+        floorFeeProductId: wantsFloor ? floor!.productId : '',
         discount: discount,
         note: note,
         paymentMethod: paymentMethod,
@@ -279,7 +291,7 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
   /// يطابق السلة مع منتجات المحطة الحالية قبل الإرسال: سعر الطلب يُثبَّت من
   /// السلة، فلو غيّر صاحب المحطة السعر أو أخفى منتجاً أو نفد بعد إضافته
   /// للسلة لوصل الطلب بسعر قديم أو بصنف غير موجود.
-  Future<void> _checkCartAgainstStore(
+  Future<Map<String, Product>> _checkCartAgainstStore(
       String stationId, List<CartLine> lines) async {
     final current = {
       for (final p in await ref
@@ -302,7 +314,14 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
             '${now.price.toStringAsFixed(2)} د.أ وحدّثناه في السلة. راجع '
             'المجموع وأكّد الطلب من جديد.');
       }
+      if (now.floorDeliveryAvailable != line.product.floorDeliveryAvailable ||
+          now.floorDeliveryFee != line.product.floorDeliveryFee) {
+        cart.setQuantity(now, line.quantity);
+        throw Exception('غيّرت المحطة رسوم التوصيل للطابق وحدّثناها في '
+            'السلة. راجع المجموع وأكّد الطلب من جديد.');
+      }
     }
+    return current;
   }
 }
 

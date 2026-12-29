@@ -56,7 +56,59 @@ Product _p(String id) => Product(
       isAvailable: true,
     );
 
+Product _floorP(String id, double fee, {bool available = true}) => Product(
+      id: id,
+      name: id,
+      description: '',
+      price: 1,
+      category: ProductCategory.gallon,
+      isAvailable: true,
+      floorDeliveryAvailable: available,
+      floorDeliveryFee: fee,
+    );
+
 void main() {
+  group('رسوم الطابق (مرة للطلب)', () {
+    test('أعلى رسوم بين الأصناف التي تدعم الطابق', () {
+      final q = floorQuote([
+        _floorP('a', 0.5),
+        _floorP('b', 1.25),
+        _floorP('c', 9, available: false),
+      ]);
+      expect(q?.productId, 'b');
+      expect(q?.fee, 1.25);
+    });
+
+    test('لا صنف يدعم الطابق = لا خيار', () {
+      expect(floorQuote([_floorP('a', 2, available: false)]), isNull);
+    });
+
+    test('الإجمالي يضيف رسوم الطابق مرة واحدة', () {
+      const o = Order(
+        id: 'x',
+        customerId: 'c',
+        stationId: 's',
+        stationName: 'S',
+        items: [
+          OrderItem(productId: 'a', name: 'a', price: 0.35, quantity: 4),
+          OrderItem(productId: 'b', name: 'b', price: 2.5, quantity: 2),
+        ],
+        deliveryFee: 0.5,
+        status: OrderStatus.pending,
+        addressLabel: '',
+        addressSummary: '',
+        floorNumber: '3',
+        floorFee: 0.75,
+        floorFeeProductId: 'b',
+      );
+      expect(o.total, closeTo(6.4 + 0.5 + 0.75, 1e-9));
+      final map = o.toMap();
+      expect(map['floorFee'], 0.75);
+      expect(map['floorFeeProductId'], 'b');
+      expect(Order.fromMap('x', map).floorFee, 0.75);
+    });
+  });
+
   group('حد السلة', () {
     test('لا يُضاف صنف سابع مختلف، والأصناف الموجودة تبقى قابلة للتعديل', () {
       final c = ProviderContainer();
