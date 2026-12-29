@@ -221,6 +221,20 @@ for (const type of TYPES) {
   const e = await makers.email.login(mail);
   ok(`link | ${type} | email login still opens the same account`, e.auth.currentUser.uid === uid);
 
+  // التسجيل بالبريد بلا رابط تأكيد: الرقم المؤكَّد وحده يكفي لإنشاء الملف
+  const un = device(), unMail = newId('email');
+  await createUserWithEmailAndPassword(un.auth, unMail, 'first-pass');
+  const before = await allowed(createIfAbsent(un, type));
+  await linkPhone(un, newId('phone'));
+  await un.auth.currentUser.getIdToken(true);
+  ok(`link | ${type} | unconfirmed email needs a verified phone to create a profile`,
+    !before && !un.auth.currentUser.emailVerified && await createIfAbsent(un, type));
+  const direct = await makers.email.login(unMail);
+  ok(`link | ${type} | unconfirmed email signs in directly with the right password`,
+    (await stored(direct)).accountType === type);
+  ok(`link | ${type} | wrong password is rejected`,
+    !await allowed(signInWithEmailAndPassword(device().auth, unMail, 'wrong-pass')));
+
   // رقم مربوط لا يُربط بحساب بريد ثانٍ
   const second = await makers.email.create(newId('email'));
   const secondUid = second.auth.currentUser.uid;

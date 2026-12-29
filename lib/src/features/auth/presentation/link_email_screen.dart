@@ -62,7 +62,7 @@ class _LinkEmailScreenState extends ConsumerState<LinkEmailScreen> {
     if (!mounted || !ok) return;
     showAppSnackOn(
       messenger,
-      'أضفنا بريدك. افتح الرابط اللي وصلك على الإيميل لتأكيده.',
+      'أضفنا بريدك. صار فيك تدخل فيه وبكلمة المرور.',
       type: SnackType.success,
     );
     navigator.pop();

@@ -95,13 +95,13 @@ class _LoginMethodsScreenState extends ConsumerState<LoginMethodsScreen> {
               value: email.isEmpty
                   ? 'غير مربوط'
                   : pending
-                      ? '$email\nبانتظار التأكيد من رابط الإيميل'
+                      ? '$email\nغير مؤكَّد. تأكيده اختياري، ويحمي استعادة كلمة المرور.'
                       : email,
               done: email.isNotEmpty && !pending,
               actionLabel: email.isEmpty
                   ? 'إضافة'
                   : pending
-                      ? 'إعادة الإرسال'
+                      ? 'تأكيد'
                       : null,
               onAction: email.isEmpty
                   ? () => _open(const LinkEmailScreen())
