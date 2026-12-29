@@ -30,6 +30,7 @@ import '../domain/station.dart';
 import 'cart_screen.dart';
 import 'widgets/product_tile.dart';
 import 'widgets/station_hero.dart';
+import 'widgets/station_offline_banner.dart';
 
 /// تفاصيل محطة واحدة: بياناتها ومنتجاتها وتقييماتها.
 /// كل ما يظهر هنا مصدره وثيقة المحطة في Firestore، فيختلف من محطة لأخرى
@@ -44,8 +45,18 @@ class StationDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // نتابع الوثيقة بدل الاكتفاء بنسخة لحظة الضغط، وإلا بقيت الشاشة
     // تعرض بيانات قديمة بعد أن يعدّلها صاحب المحطة.
-    final station =
-        ref.watch(stationProvider(initialStation.id)).value ?? initialStation;
+    final stationAsync = ref.watch(stationProvider(initialStation.id));
+    // وصلت نسخة الخادم ولم تعد المحطة متاحة (حُذفت أو أوقفها المشرف أو
+    // سُحب توثيقها): لا نُبقي النسخة القديمة معروضة كأنها تستقبل طلبات.
+    if (stationAsync.hasValue &&
+        (stationAsync.value == null ||
+            !isCustomerVisible(stationAsync.value!,
+                live: ref.watch(firebaseReadyProvider)))) {
+      return const _StationUnavailable();
+    }
+    final station = stationAsync.value ?? initialStation;
+    final offline =
+        ref.watch(stationOfflineProvider(initialStation.id)).value ?? false;
     final origin = ref.watch(userLocationProvider);
     final distanceKm = station.distanceKmFrom(origin.lat, origin.lng);
     final productsAsync = ref.watch(stationProductsProvider(station.id));
@@ -85,6 +96,10 @@ class StationDetailScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SizedBox(height: context.scale(12)),
+                    if (offline) ...[
+                      const StationOfflineBanner(),
+                      SizedBox(height: context.scale(12)),
+                    ],
                     // نخبر العميل مبكراً أن المحطة مغلقة، قبل أن يعبّئ السلة.
                     if (!station.isOpenNow) ...[
                       _ClosedBanner(station: station),
@@ -206,6 +221,36 @@ class StationDetailScreen extends ConsumerWidget {
               },
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// المحطة لم تعد متاحة للعملاء (حُذفت أو أُوقفت) والعميل على صفحتها.
+class _StationUnavailable extends StatelessWidget {
+  const _StationUnavailable();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(),
+      body: const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.storefront_outlined,
+                  size: 44, color: AppColors.dotInactive),
+              SizedBox(height: 12),
+              Text(
+                'هذه المحطة لم تعد متاحة للطلب حالياً.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -9,6 +9,7 @@ import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../application/location_providers.dart';
+import '../application/station_providers.dart';
 import '../domain/station.dart';
 
 /// تعرض موقع المحطة على الخريطة مع خط المسار على الطرق (من داخل التطبيق).
@@ -27,7 +28,10 @@ class _StationMapScreenState extends ConsumerState<StationMapScreen> {
   RouteResult? _info;
   bool _loading = true;
 
-  Station get station => widget.station;
+  /// آخر نسخة من المحطة: إن نقل صاحبها موقعها والخريطة مفتوحة نعيد رسم
+  /// المسار إلى الموقع الجديد.
+  Station? _live;
+  Station get station => _live ?? widget.station;
   LatLng get _dest => LatLng(station.latitude, station.longitude);
 
   @override
@@ -59,6 +63,14 @@ class _StationMapScreenState extends ConsumerState<StationMapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(stationProvider(widget.station.id), (_, next) {
+      final fresh = next.value;
+      if (fresh == null) return;
+      final moved = fresh.latitude != station.latitude ||
+          fresh.longitude != station.longitude;
+      setState(() => _live = fresh);
+      if (moved && fresh.hasLocation) _loadRoute();
+    });
     if (!station.hasLocation) {
       return Scaffold(
         appBar: AppBar(title: const Text('موقع المحطة'), centerTitle: true),

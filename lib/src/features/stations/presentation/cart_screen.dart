@@ -21,6 +21,7 @@ import '../../orders/presentation/order_success_dialog.dart';
 import '../application/cart_providers.dart';
 import '../application/station_providers.dart';
 import '../domain/station.dart';
+import 'widgets/station_offline_banner.dart';
 
 /// السلة: المنتجات، التوصيل، الملاحظات، الدفع، الملخّص، ثم زر تأكيد
 /// يحمل المبلغ النهائي كي لا يتفاجأ العميل.
@@ -36,6 +37,10 @@ class CartScreen extends ConsumerStatefulWidget {
 class _CartScreenState extends ConsumerState<CartScreen> {
   bool _isFloorDelivery = false;
   PaymentMethod _selectedPayment = PaymentMethod.cash;
+
+  /// رسوم التوصيل التي رآها العميل ووافق عليها. إن غيّرتها المحطة والسلة
+  /// مفتوحة نعرض التغيير ونطلب موافقته قبل الطلب.
+  double? _acceptedDeliveryFee;
   final _floorController = TextEditingController();
   final _notesController = TextEditingController();
 
@@ -50,13 +55,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   Widget build(BuildContext context) {
     final live =
         ref.watch(stationProvider(widget.station.id)).value ?? widget.station;
-    final lines = ref.watch(cartProvider(live.id));
-    final subtotal = ref.watch(cartTotalProvider(live.id));
+    // كل صنف بسعره الحالي في المحطة، مع ما تغيّر منذ إضافته.
+    final cart = ref.watch(liveCartProvider(live.id));
+    final lines = cart.lines;
+    final subtotal = cart.subtotal;
     final address = ref.watch(selectedAddressProvider);
-    final count = ref.watch(cartCountProvider(live.id));
+    final count = cart.count;
+    final offline =
+        ref.watch(stationOfflineProvider(live.id)).value ?? false;
 
-    // التوصيل للطابق: مرة للطلب، بأعلى رسوم طابق بين أصناف السلة.
-    final floor = floorQuote(lines.map((l) => l.product));
+    _acceptedDeliveryFee ??= live.deliveryFee;
+    final feeChanged = live.deliveryFee != _acceptedDeliveryFee;
+    // تغيّر يجب أن يراه العميل ويوافق عليه قبل الطلب.
+    final needsReview = cart.hasChanges || feeChanged;
+
+    // التوصيل للطابق: مرة للطلب، بأعلى رسوم طابق بين أصناف السلة الحالية.
+    final floor = floorQuote(cart.orderableProducts);
     final floorOn = _isFloorDelivery && floor != null;
     final floorFee = floorOn ? floor.fee : 0.0;
     final missingFloor = floorOn && _floorController.text.trim().isEmpty;
@@ -97,6 +111,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 24,
               ),
               children: [
+                if (offline) const _OfflineNotice(),
+                if (needsReview)
+                  _ChangesNotice(
+                    cart: cart,
+                    oldFee: feeChanged ? _acceptedDeliveryFee : null,
+                    newFee: live.deliveryFee,
+                    onAccept: () {
+                      HapticFeedback.selectionClick();
+                      ref
+                          .read(cartProvider(live.id).notifier)
+                          .acceptLatest(cart.lines
+                              .where((l) => l.orderable)
+                              .map((l) => l.current));
+                      setState(() => _acceptedDeliveryFee = live.deliveryFee);
+                    },
+                  ),
                 SectionHeader(
                   title: 'المنتجات',
                   padding: const EdgeInsets.only(top: 8, bottom: 10),
@@ -109,7 +139,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     children: [
                       for (var i = 0; i < lines.length; i++) ...[
                         if (i > 0) const Divider(height: 1),
-                        _CartLineRow(stationId: live.id, line: lines[i]),
+                        _CartLineRow(stationId: live.id, item: lines[i]),
                       ],
                     ],
                   ),
@@ -184,7 +214,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               station: live,
               address: address,
               total: subtotal + live.deliveryFee + floorFee,
+              expectedDeliveryFee: live.deliveryFee,
               enabled:
+                  !needsReview &&
+                  !offline &&
+                  count > 0 &&
                   live.isOpenNow &&
                       !belowMinimum &&
                       !missingFloor &&
@@ -194,8 +228,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               floorNumber: floorOn ? _floorController.text.trim() : null,
               notes: _notesController.text,
               paymentMethod: _selectedPayment,
-              hint: !live.isOpenNow
+              hint: offline
+                  ? 'لا يوجد اتصال — نحتاجه لنتأكد من الأسعار الحالية'
+                  : needsReview
+                  ? 'غيّرت المحطة بعض التفاصيل — راجعها ووافق عليها أعلاه'
+                  : !live.isOpenNow
                   ? 'المحطة مغلقة حالياً، لا يمكن الطلب'
+                  : count == 0
+                  ? 'لا يوجد في سلّتك صنف متوفر الآن'
                   : address == null
                       ? 'اختر عنوان التوصيل أولاً'
                       : missingPin
@@ -212,33 +252,131 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   }
 }
 
+/// تنبيه أن المعروض من كاش الجهاز لانقطاع الاتصال، فلا نوحي بأنه محدّث.
+class _OfflineNotice extends StatelessWidget {
+  const _OfflineNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.only(top: 8),
+      child: StationOfflineBanner(),
+    );
+  }
+}
+
+/// ما غيّرته المحطة والسلة مفتوحة (سعر، توفر، رسوم توصيل أو طابق): نعرضه
+/// صراحة ولا نطلب حتى يوافق العميل على القيم الجديدة.
+class _ChangesNotice extends StatelessWidget {
+  const _ChangesNotice({
+    required this.cart,
+    required this.oldFee,
+    required this.newFee,
+    required this.onAccept,
+  });
+
+  final LiveCart cart;
+
+  /// رسوم التوصيل السابقة إن تغيّرت (null = لم تتغيّر).
+  final double? oldFee;
+  final double newFee;
+  final VoidCallback onAccept;
+
+  @override
+  Widget build(BuildContext context) {
+    String money(double v) => v == 0 ? 'مجاني' : '${v.toStringAsFixed(2)} د.أ';
+    final changed = cart.lines.where((l) => l.change != CartLineChange.none);
+    final gone = changed.where((l) => !l.orderable).length;
+    final repriced = changed.length - gone;
+    final parts = [
+      if (repriced > 0) 'تغيّر سعر $repriced من أصناف سلّتك',
+      if (gone > 0) '$gone لم يعد متوفراً وسيُحذف',
+      if (oldFee != null)
+        'رسوم التوصيل صارت ${money(newFee)} بدل ${money(oldFee!)}',
+    ];
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+      decoration: BoxDecoration(
+        color: AppColors.warningSoft,
+        borderRadius: AppRadius.control,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.update_rounded,
+                  color: AppColors.warning, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'غيّرت المحطة بعض التفاصيل: ${parts.join('، ')}. المجموع '
+                  'تحت بالقيم الجديدة.',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.warningInk,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: onAccept,
+              child: const Text('موافق على القيم الجديدة'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CartLineRow extends ConsumerWidget {
-  const _CartLineRow({required this.stationId, required this.line});
+  const _CartLineRow({required this.stationId, required this.item});
 
   final String stationId;
-  final CartLine line;
+  final LiveCartLine item;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(cartProvider(stationId).notifier);
+    // الاسم والصورة والسعر كما هي الآن في المحطة.
+    final product = item.current;
+    final line = item.line;
 
     void setQty(int value) {
       HapticFeedback.selectionClick();
+      // تعديل الكمية لا يعتمد سعراً جديداً لم يوافق عليه العميل بعد.
       notifier.setQuantity(line.product, value);
     }
+
+    final note = switch (item.change) {
+      CartLineChange.removed => 'لم يعد متوفراً في المحطة',
+      CartLineChange.unavailable => 'غير متوفر حالياً',
+      CartLineChange.price =>
+        'تغيّر السعر من ${line.product.price.toStringAsFixed(2)} إلى '
+            '${product.price.toStringAsFixed(2)} د.أ للقطعة',
+      CartLineChange.floor => 'تغيّرت رسوم التوصيل للطابق',
+      CartLineChange.none => null,
+    };
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
-          WaterThumb(imageUrl: line.product.imageUrl, size: 56, radius: 12),
+          WaterThumb(imageUrl: product.imageUrl, size: 56, radius: 12),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  line.product.name,
+                  product.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -249,13 +387,29 @@ class _CartLineRow extends ConsumerWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '${(line.product.price * line.quantity).toStringAsFixed(2)} د.أ',
-                  style: const TextStyle(
+                  item.orderable
+                      ? '${item.total.toStringAsFixed(2)} د.أ'
+                      : 'لن يدخل الطلب',
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.navy,
+                    color: item.orderable
+                        ? AppColors.navy
+                        : AppColors.textSecondary,
                   ),
                 ),
+                if (note != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    note,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.warningInk,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -817,9 +971,12 @@ class _ConfirmBar extends ConsumerWidget {
     required this.floorNumber,
     required this.notes,
     required this.paymentMethod,
+    required this.expectedDeliveryFee,
     this.hint,
   });
 
+  /// رسوم التوصيل التي يعرضها الملخّص ووافق عليها العميل.
+  final double expectedDeliveryFee;
   final Station station;
   final Address? address;
   final double total;
@@ -837,6 +994,7 @@ class _ConfirmBar extends ConsumerWidget {
           note: notes,
           discount: 0.0,
           paymentMethod: paymentMethod,
+          expectedDeliveryFee: expectedDeliveryFee,
         );
 
     if (!context.mounted) return;

@@ -14,6 +14,17 @@ abstract class StationRepository {
   /// منتجات المحطة كما يضبطها صاحبها.
   Stream<List<Product>> watchProducts(String stationId);
 
+  /// هل آخر نسخة وصلت من وثيقة المحطة من كاش الجهاز (بلا اتصال بالخادم)؟
+  /// تعرض الشاشة بها تنبيه «غير متصل» بدل أن توحي بأن الأسعار محدّثة.
+  Stream<bool> watchStationFromCache(String stationId);
+
+  /// المحطة كما هي على الخادم الآن (لا من الكاش) — للتحقق لحظة إرسال الطلب.
+  /// يرمي خطأ إن لم يتوفر اتصال.
+  Future<Station?> fetchStation(String stationId);
+
+  /// منتجات المحطة كما هي على الخادم الآن (لا من الكاش).
+  Future<List<Product>> fetchProducts(String stationId);
+
   /// آراء العملاء، الأحدث أولاً (افتراضياً آخر 20).
   Stream<List<Review>> watchReviews(String stationId, {int limit = 20});
 
@@ -66,6 +77,35 @@ class FirestoreStationRepository implements StationRepository {
               .map((doc) => Product.fromMap(doc.id, doc.data()))
               .toList(),
         );
+  }
+
+  @override
+  Stream<bool> watchStationFromCache(String stationId) {
+    // نفس هدف مستمع watchOne (الـSDK يدمج المستمعَين على الوثيقة نفسها)،
+    // فلا قراءات إضافية؛ نطلب تغييرات البيانات الوصفية لنعرف لحظة الانقطاع
+    // والعودة.
+    return _firestore
+        .collection('stations')
+        .doc(stationId)
+        .snapshots(includeMetadataChanges: true)
+        .map((doc) => doc.metadata.isFromCache)
+        .distinct();
+  }
+
+  @override
+  Future<Station?> fetchStation(String stationId) async {
+    final doc = await _firestore
+        .collection('stations')
+        .doc(stationId)
+        .get(const GetOptions(source: Source.server));
+    return doc.exists ? Station.fromMap(doc.id, doc.data()!) : null;
+  }
+
+  @override
+  Future<List<Product>> fetchProducts(String stationId) async {
+    final snap = await _products(stationId)
+        .get(const GetOptions(source: Source.server));
+    return [for (final d in snap.docs) Product.fromMap(d.id, d.data())];
   }
 
   @override
@@ -202,6 +242,34 @@ class DevStationRepository implements StationRepository {
   Stream<List<Product>> watchProducts(String stationId) async* {
     yield List.unmodifiable(_listFor(stationId));
     yield* _controllerFor(stationId).stream;
+  }
+
+  /// وضع التطوير بلا خادم: البيانات في الذاكرة هي المصدر نفسه، فهي محدّثة
+  /// دائماً. الاختبارات تضبط [offline] لمحاكاة الانقطاع.
+  bool offline = false;
+  final _offlineController = StreamController<bool>.broadcast();
+
+  void setOffline(bool value) {
+    offline = value;
+    _offlineController.add(value);
+  }
+
+  @override
+  Stream<bool> watchStationFromCache(String stationId) async* {
+    yield offline;
+    yield* _offlineController.stream;
+  }
+
+  @override
+  Future<Station?> fetchStation(String stationId) async {
+    if (offline) throw StateError('offline');
+    return _stations[stationId];
+  }
+
+  @override
+  Future<List<Product>> fetchProducts(String stationId) async {
+    if (offline) throw StateError('offline');
+    return List.unmodifiable(_listFor(stationId));
   }
 
   @override
