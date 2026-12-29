@@ -174,12 +174,17 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                     final currentQty = ref
                         .read(cartProvider(widget.stationId).notifier)
                         .quantityOf(widget.product.id);
-                    ref
+                    final added = ref
                         .read(cartProvider(widget.stationId).notifier)
                         .setQuantity(
                           widget.product,
                           currentQty + _quantity,
                         );
+                    if (!added) {
+                      showAppSnack(context, kMaxOrderLinesMessage,
+                          type: SnackType.error);
+                      return;
+                    }
 
                     HapticFeedback.selectionClick();
                     showAppSnack(context, 'أُضيف المنتج إلى السلة',

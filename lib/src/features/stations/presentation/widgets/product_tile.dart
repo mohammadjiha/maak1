@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/ui/app_snack.dart';
 import '../../../../core/ui/ds.dart';
 import '../../application/cart_providers.dart';
 import '../../application/station_providers.dart';
@@ -35,7 +36,9 @@ class ProductTile extends ConsumerWidget {
 
     void setQty(int value) {
       HapticFeedback.selectionClick();
-      notifier.setQuantity(product, value);
+      if (!notifier.setQuantity(product, value)) {
+        showAppSnack(context, kMaxOrderLinesMessage, type: SnackType.error);
+      }
     }
 
     return Opacity(

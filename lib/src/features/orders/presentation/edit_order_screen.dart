@@ -9,6 +9,7 @@ import '../../../core/ui/skeletons.dart';
 import '../../addresses/application/address_providers.dart';
 import '../../addresses/domain/address.dart';
 import '../../addresses/presentation/address_list_screen.dart';
+import '../../stations/application/cart_providers.dart';
 import '../../stations/application/station_providers.dart';
 import '../../stations/domain/product.dart';
 import '../application/order_providers.dart';
@@ -49,6 +50,12 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
   }
 
   void _setQuantity(Product product, int quantity) {
+    quantity = quantity.clamp(0, kMaxLineQuantity);
+    final isNew = _items.every((i) => i.productId != product.id);
+    if (quantity > 0 && isNew && _items.length >= kMaxOrderLines) {
+      showAppSnack(context, kMaxOrderLinesMessage, type: SnackType.error);
+      return;
+    }
     setState(() {
       final index = _items.indexWhere((i) => i.productId == product.id);
       if (quantity == 0) {
@@ -668,7 +675,7 @@ class _ConfirmBar extends ConsumerWidget {
 
   Future<void> _submit(BuildContext context, WidgetRef ref) async {
     if (items.isEmpty) {
-      showAppSnack(context, 'الطلب فارغ، أضف منتجات قبل الحفظ.', type: SnackType.success);
+      showAppSnack(context, 'الطلب فارغ، أضف منتجات قبل الحفظ.', type: SnackType.error);
       return;
     }
     // عنوان جديد بلا دبوس كان يُبقي إحداثيات العنوان القديم مع نص العنوان
@@ -680,9 +687,76 @@ class _ConfirmBar extends ConsumerWidget {
       return;
     }
 
+    if (items.length > kMaxOrderLines) {
+      showAppSnack(context, kMaxOrderLinesMessage, type: SnackType.error);
+      return;
+    }
+
+    // الأسعار تُثبَّت من منتجات المحطة الآن (والقواعد ترفض غيرها): صنف تغيّر
+    // سعره منذ الطلب يُعرض على العميل ليوافق على الإجمالي الجديد قبل الحفظ.
+    final List<Product> current;
+    try {
+      current = await ref
+          .read(stationRepositoryProvider)
+          .watchProducts(order.stationId)
+          .first;
+    } catch (e) {
+      if (!context.mounted) return;
+      showAppSnack(context, 'تعذّر التحقق من أسعار المحطة. ${friendlyError(e)}',
+          type: SnackType.error);
+      return;
+    }
+    if (!context.mounted) return;
+    final byId = {for (final p in current) p.id: p};
+    final repriced = <OrderItem>[];
+    final changes = <String>[];
+    for (final item in items) {
+      final p = byId[item.productId];
+      if (p == null || !p.published || !p.isAvailable) {
+        showAppSnack(context,
+            '«${item.name}» لم يعد متوفراً في المحطة. احذفه من الطلب ثم احفظ.',
+            type: SnackType.error);
+        return;
+      }
+      if (p.price != item.price) {
+        changes.add('«${p.name}»: ${item.price.toStringAsFixed(2)} ← '
+            '${p.price.toStringAsFixed(2)} د.أ');
+      }
+      repriced.add(OrderItem(
+          productId: item.productId,
+          name: item.name,
+          price: p.price,
+          quantity: item.quantity));
+    }
+    if (changes.isNotEmpty) {
+      final newTotal = repriced.fold<double>(0, (s, i) => s + i.total) +
+          order.deliveryFee;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('تغيّرت الأسعار'),
+          content: Text('غيّرت المحطة أسعار بعض الأصناف منذ طلبك:\n'
+              '${changes.join('\n')}\n\n'
+              'الإجمالي بعد التعديل: ${newTotal.toStringAsFixed(2)} د.أ'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('رجوع'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('حفظ بالأسعار الجديدة'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !context.mounted) return;
+    }
+
     final updatedOrder = order.copyWith(
-      items: items,
-      floorNumber: floorNumber,
+      items: repriced,
+      // '' (لا null) حتى يُحذف الطابق فعلاً إن أُلغي توصيل الطابق.
+      floorNumber: floorNumber ?? '',
       note: notes,
       addressLabel: newAddress?.label ?? order.addressLabel,
       addressSummary: newAddress?.summary ?? order.addressSummary,

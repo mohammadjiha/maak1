@@ -2,7 +2,7 @@
 // أنها مسدودة، واختبار للاستخدام الطبيعي كي لا تكسر القواعد التطبيق.
 // التشغيل: cd tool/rules_test && npm install && npm test
 import {initializeTestEnvironment, assertFails, assertSucceeds} from '@firebase/rules-unit-testing';
-import {doc,setDoc,updateDoc,Timestamp} from 'firebase/firestore';
+import {doc,setDoc,updateDoc,Timestamp,serverTimestamp} from 'firebase/firestore';
 import {ref,uploadString,getBytes,listAll} from 'firebase/storage';
 import {readFileSync} from 'fs';
 const env = await initializeTestEnvironment({projectId:'demo-maak',
@@ -69,12 +69,17 @@ await env.withSecurityRulesDisabled(async c=>{
   const db=c.firestore();
   await setDoc(doc(db,'users/vown'),{fullName:'Verified Owner',accountType:'station_owner',city:'a',region:'b',stationId:'vown'});
   await setDoc(doc(db,'stations/vown'),{ownerId:'vown',name:'V',isVerified:true,blocked:false,rating:0,ratingCount:0,isOpen:true});
+  for (const st of ['vown','owner','bown']) await setDoc(doc(db,`stations/${st}/products/w`),{name:'W',price:2.5,isAvailable:true,published:true});
   await setDoc(doc(db,'users/bown'),{fullName:'Blocked Station',accountType:'station_owner',city:'a',region:'b'});
   await setDoc(doc(db,'stations/bown'),{ownerId:'bown',name:'B',isVerified:true,blocked:true,rating:0,ratingCount:0,isOpen:false});
 });
 const profile = (type, extra={}) => ({fullName:'New Person',accountType:type,city:'a',district:'d',region:'b',...extra});
 const newStation = uid => ({ownerId:uid,name:'X',isVerified:false,blocked:false,rating:0,ratingCount:0});
-const order = st => ({customerId:'cust',stationId:st,status:'pending',total:5,items:[]});
+// طلب صحيح بأسعار منتج المحطة (القواعد تطابق كل سعر ومجموع). تفاصيل سلامة
+// الطلب كلها في order_integrity_test.mjs.
+const order = st => ({customerId:'cust',stationId:st,status:'pending',items:[{productId:'w',name:'W',price:2.5,quantity:2}],
+  subtotal:5,deliveryFee:0,total:5,discount:0,paymentMethod:'cash',statusHistory:[{status:'pending',at:'t'}],
+  location:{lat:31.9,lng:35.9},serverCreatedAt:serverTimestamp()});
 // حساب برقم أو بريد ينشئ ملفاً (تأكيد البريد اختياري)، لا جلسة مجهولة
 const unverifiedEmail = env.authenticatedContext('ue',{email:'x@example.com',email_verified:false}).firestore();
 const verifiedEmail = env.authenticatedContext('ve',{email:'y@example.com',email_verified:true}).firestore();
@@ -117,7 +122,8 @@ const bown = env.authenticatedContext('bown').firestore();
 await t('owner cannot reopen a blocked station', assertFails(updateDoc(doc(bown,'stations/bown'),{isOpen:true})));
 await t('owner cannot edit products of a blocked station', assertFails(setDoc(doc(bown,'stations/bown/products/p'),{name:'x',price:1})));
 const vown = env.authenticatedContext('vown').firestore();
-await t('owner of an open station edits it', assertSucceeds(updateDoc(doc(vown,'stations/vown'),{isOpen:false})));
+await t('owner of an open station edits it', assertSucceeds(updateDoc(doc(vown,'stations/vown'),{name:'V2'})));
+await t('customer cannot order from a manually closed station', assertSucceeds(updateDoc(doc(vown,'stations/vown'),{isOpen:false}).then(()=>assertFails(setDoc(doc(cust,'orders/nc'),order('vown')))).then(()=>updateDoc(doc(vown,'stations/vown'),{isOpen:true}))));
 // الطلبات تذهب لمحطات معتمدة فقط
 await t('customer orders from a verified station', assertSucceeds(setDoc(doc(cust,'orders/n1'),order('vown'))));
 await t('customer cannot order from an unverified station', assertFails(setDoc(doc(cust,'orders/n2'),order('owner'))));

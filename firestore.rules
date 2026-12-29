@@ -217,9 +217,12 @@ service cloud.firestore {
     // الطلبات: يقرأها العميل صاحب الطلب، أو صاحب المحطة التي وُجّه إليها
     // الطلب (للوحته وتحليلاته). تحديث الحالة لصاحب المحطة لاحقاً.
     match /orders/{orderId} {
+      // قراءة معرّف غير موجود مسموحة (لا تكشف شيئاً): بها يتأكد التطبيق داخل
+      // معاملة أن الطلب لم يُنشأ بعد، فإعادة الإرسال لا تكرّر الطلب.
       allow read: if request.auth != null
         && (
-          resource.data.customerId == request.auth.uid
+          resource == null
+          || resource.data.customerId == request.auth.uid
           || get(/databases/$(database)/documents/stations/$(resource.data.stationId))
               .data.get('ownerId', '') == request.auth.uid
           || isAdmin()
@@ -227,6 +230,10 @@ service cloud.firestore {
 
       // العميل ينشئ طلباً حقيقياً بحالة pending فقط. الطلبات التجريبية
       // (isTest) للمشرف وحده، فلا يستطيع أي عميل تجاوز دورة حياة الطلب.
+      // ولأن الطلب يُكتب من التطبيق مباشرة (بلا دالة خادم)، القواعد هنا هي
+      // الخادم: كل سعر يطابق منتج المحطة الآن، والمجموع والتوصيل يطابقان
+      // الحساب، وطريقة الدفع من المتاح فعلاً، فلا تصل المحطة فاتورة مزوّرة
+      // ولا تُحسب العمولة على مبلغ مختلَق.
       allow create: if request.auth != null
         && (
           (
@@ -236,6 +243,17 @@ service cloud.firestore {
             && isActiveAccount()
             // الطلب يذهب لمحطة معتمدة وغير مغلقة فقط، كما في قائمة العميل.
             && isOrderableStation(request.resource.data.stationId)
+            && request.resource.data.keys().hasOnly(orderCreateKeys())
+            && request.resource.data.serverCreatedAt == request.time
+            && request.resource.data.statusHistory is list
+            && request.resource.data.statusHistory.size() == 1
+            && request.resource.data.statusHistory[0].status == 'pending'
+            && request.resource.data.deliveryFee is number
+            && request.resource.data.deliveryFee
+              == get(/databases/$(database)/documents/stations/$(request.resource.data.stationId))
+                .data.get('deliveryFee', 0)
+            && 'location' in request.resource.data
+            && validOrderContent(request.resource.data)
           )
           || isAdmin()
         );
@@ -251,20 +269,20 @@ service cloud.firestore {
               // إلغاء قبل القبول — ويُسجَّل العميل نفسه كمن ألغى.
               (resource.data.status == 'pending'
                 && request.resource.data.status == 'cancelled'
-                && request.resource.data.get('cancelledBy', 'customer') == 'customer'
-                && orderCoreUnchanged())
+                && request.resource.data.get('cancelledBy', '') == 'customer'
+                && statusChangeOnly(['cancelledBy', 'cancelReason']))
               // تأكيد الاستلام بعد الوصول — ويُسجَّل العميل كمن أكّد.
               || (resource.data.status == 'arrived'
                 && request.resource.data.status == 'delivered'
-                && request.resource.data.get('deliveredBy', 'customer') == 'customer'
-                && orderCoreUnchanged())
-              // تعديل الطلب قبل قبوله (العنوان/الأصناف) مع بقائه معلّقاً
-              // ومنع تغيير مالكه أو محطته.
+                && request.resource.data.get('deliveredBy', '') == 'customer'
+                && statusChangeOnly(['deliveredBy']))
+              // تعديل الطلب قبل قبوله (العنوان/الأصناف/الدفع) مع بقائه معلّقاً.
+              // الأصناف بأسعار اليوم، ورسوم التوصيل كما كانت وقت الطلب، ولا
+              // يمسّ حالة الطلب ولا أطرافه ولا بيانات التوصيل.
               || (resource.data.status == 'pending'
-                && request.resource.data.status == 'pending'
-                && request.resource.data.customerId == resource.data.customerId
-                && request.resource.data.stationId == resource.data.stationId
-                && request.resource.data.get('isTest', false) == false)
+                && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(orderEditKeys())
+                && validOrderContent(request.resource.data))
             )
           )
           || (
@@ -272,13 +290,18 @@ service cloud.firestore {
               .data.get('ownerId', '') == request.auth.uid
             && isActiveAccount()
             // صاحب المحطة يحدّث الحالة والتوصيل فقط: لا ينقل الطلب لعميل أو
-            // محطة أخرى، ولا يغيّر مبلغه (أساس العمولة) ولا يجعله تجريبياً.
-            && orderCoreUnchanged()
-            // الطلب المنتهي (موصَّل/ملغى) لا تُغيَّر حالته: يمنع جهازاً بقائمة
-            // قديمة من «قبول» طلب ألغاه العميل أو إعادة فتح طلب مُسلَّم.
+            // محطة أخرى، ولا يغيّر مبلغه (أساس العمولة) ولا عنوانه ولا طريقة
+            // دفعه ولا يجعله تجريبياً.
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(ownerOrderKeys())
+            && request.resource.data.get('statusHistory', [])
+              .hasAll(resource.data.get('statusHistory', []))
             && (
-              !(resource.data.status in ['delivered', 'cancelled'])
-              || request.resource.data.status == resource.data.status
+              // تحديث موقع/حجز التوصيل بلا تغيير حالة.
+              request.resource.data.status == resource.data.status
+              // أو انتقال صحيح في دورة الحياة. الطلب المنتهي (موصَّل/ملغى) لا
+              // يتحرّك: يمنع جهازاً بقائمة قديمة من «قبول» طلب ألغاه العميل.
+              || ownerTransition(resource.data.status, request.resource.data)
             )
           )
           || isAdmin()
@@ -516,24 +539,151 @@ service cloud.firestore {
 
     // محطة يمكن الطلب منها: موجودة ومعتمدة وغير مغلقة.
     function isOrderableStation(stationId) {
-      let path = /databases/$(database)/documents/stations/$(stationId);
-      return stationId is string
-        && exists(path)
-        && get(path).data.get('isVerified', false) == true
-        && !get(path).data.get('blocked', false);
+      // محطة غير موجودة (أو معرّف غير نصّي) تجعل القراءة خطأً = رفض.
+      let st = get(/databases/$(database)/documents/stations/$(stationId)).data;
+      return st.get('isVerified', false) == true
+        && !st.get('blocked', false)
+        // أغلقها صاحبها يدوياً: التطبيق يمنع الطلب منها، والقواعد كذلك.
+        && st.get('isOpen', false) == true
+        // صاحبها موقوف (حظر الحساب من لوحة الويب لا يغلق المحطة دائماً):
+        // لا يستطيع قبول الطلب، فلا نرسل له طلباً يعلق بانتظاره.
+        && ownerAccountActive(st.get('ownerId', ''));
+    }
+
+    // ملف صاحب المحطة غير موقوف (ملف غير موجود يجعل القراءة خطأً = رفض).
+    function ownerAccountActive(ownerId) {
+      let owner = get(/databases/$(database)/documents/users/$(ownerId)).data;
+      return !owner.get('blocked', false) && !owner.get('disabled', false);
+    }
+
+    // ـــــ سلامة محتوى الطلب (الأسعار والمجاميع) ـــــ
+
+    // أقصى عدد أصناف مختلفة في طلب واحد (kMaxOrderLines في التطبيق): كل
+    // صنف يُطابَق بمنتجه، ولتقييم القاعدة الواحدة حد 1000 تعبير و10 قراءات.
+    function maxOrderLines() {
+      return 6;
+    }
+
+    // الحقول التي يكتبها التطبيق عند إنشاء الطلب، لا غير: لا يبدأ طلب
+    // «ملغى من النظام» أو «موصَّل» أو محجوز لجهاز توصيل.
+    function orderCreateKeys() {
+      return ['orderNumber', 'customerId', 'customerName', 'stationId',
+        'stationName', 'items', 'statusHistory', 'deliveryFee', 'subtotal',
+        'total', 'status', 'addressLabel', 'addressSummary', 'addressPhone',
+        'addressLandmark', 'location', 'floorNumber', 'discount', 'note',
+        'paymentMethod', 'createdAt', 'serverCreatedAt', 'driverName',
+        'driverPhone', 'driverCarType', 'driverRating', 'driverImageUrl',
+        'driverLocation', 'stationLocation'];
+    }
+
+    // ما يعدّله العميل في طلبه المعلّق.
+    function orderEditKeys() {
+      return ['items', 'subtotal', 'total', 'addressLabel', 'addressSummary',
+        'addressPhone', 'addressLandmark', 'location', 'floorNumber', 'note',
+        'paymentMethod', 'editedAt'];
+    }
+
+    // ما يكتبه صاحب المحطة: الحالة وسجلها والتوصيل، لا الفاتورة ولا العنوان.
+    function ownerOrderKeys() {
+      return ['status', 'statusUpdatedAt', 'statusHistory', 'cancelledBy',
+        'cancelReason', 'deliveredBy', 'driverLocation', 'driverLocationAt',
+        'driverDeviceId', 'driverDeviceAt', 'tripStopsBefore'];
+    }
+
+    // تغيير حالة من العميل: الحالة وسجلها و[extra] فقط، وسجل الحالات يُضاف
+    // إليه ولا يُمحى.
+    function statusChangeOnly(extra) {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'statusUpdatedAt', 'statusHistory'].concat(extra))
+        && request.resource.data.get('statusHistory', [])
+          .hasAll(resource.data.get('statusHistory', []));
+    }
+
+    // انتقالات صاحب المحطة، نفس OrderStatus.allowedFrom في التطبيق:
+    // قيد المراجعة ← قيد التجهيز ← جاهز ← في الطريق ← وصل ← تم التوصيل،
+    // والإلغاء من أي حالة مفتوحة. الإلغاء والتسليم يُنسبان للمحطة.
+    function ownerTransition(from, after) {
+      let to = after.status;
+      return (to == 'preparing' && from == 'pending')
+        || (to == 'ready' && from == 'preparing')
+        || (to == 'onTheWay' && from == 'ready')
+        || (to == 'arrived' && from == 'onTheWay')
+        || (to == 'delivered' && from == 'arrived'
+          && after.get('deliveredBy', '') == 'station')
+        || (to == 'cancelled'
+          && from in ['pending', 'preparing', 'ready', 'onTheWay', 'arrived']
+          && after.get('cancelledBy', '') == 'station');
+    }
+
+    // صنف واحد: منتج منشور ومتوفّر في محطة الطلب، بسعره الحالي، وكمية
+    // صحيحة موجبة. [i] خارج القائمة = لا صنف (صحيح). منتج غير موجود (أو
+    // معرّف فارغ) يجعل القراءة خطأً فيُرفض الطلب. اسم الصنف لقطة للعرض فقط
+    // ولا يدخل في أي حساب، فلا نفحصه (توفيراً من حد التعبيرات).
+    function validLine(items, i, stationId) {
+      return items.size() <= i || validLineItem(items[i], stationId);
+    }
+
+    function validLineItem(it, stationId) {
+      return it.quantity is int
+        && it.quantity >= 1
+        && it.quantity <= 500
+        && validLinePrice(it.price,
+          get(/databases/$(database)/documents/stations/$(stationId)/products/$(it.productId)).data);
+    }
+
+    function validLinePrice(price, product) {
+      return price == product.price
+        && product.get('published', true) == true
+        && product.get('isAvailable', true) == true;
+    }
+
+    // مجموع الأصناف بنفس ترتيب جمع التطبيق (Order.subtotal)، مكتوب مباشرة
+    // بلا دوال مساعدة توفيراً من حد الألف تعبير للطلب الواحد.
+    function itemsSubtotal(items) {
+      return (items.size() > 0 ? items[0].price * items[0].quantity : 0) + (items.size() > 1 ? items[1].price * items[1].quantity : 0) +
+        (items.size() > 2 ? items[2].price * items[2].quantity : 0) + (items.size() > 3 ? items[3].price * items[3].quantity : 0) +
+        (items.size() > 4 ? items[4].price * items[4].quantity : 0) + (items.size() > 5 ? items[5].price * items[5].quantity : 0);
+    }
+
+
+    // فاتورة الطلب كما يحسبها التطبيق: أصناف صحيحة، مجموعها = subtotal،
+    // والإجمالي = المجموع + التوصيل (لا خصومات بعد: لا نظام كوبونات)،
+    // والدفع نقداً أو POS عند الاستلام فقط (المحفظة والبطاقة غير مفعّلتين).
+    function validOrderContent(d) {
+      let items = d.items;
+      return items is list
+        && items.size() >= 1
+        && items.size() <= maxOrderLines()
+        && validLine(items, 0, d.stationId) && validLine(items, 1, d.stationId)
+        && validLine(items, 2, d.stationId) && validLine(items, 3, d.stationId)
+        && validLine(items, 4, d.stationId) && validLine(items, 5, d.stationId)
+        && d.subtotal is number
+        && math.abs(d.subtotal - itemsSubtotal(items)) < 0.001
+        && d.get('discount', 0) == 0
+        && d.deliveryFee is number
+        && d.deliveryFee >= 0
+        && d.total is number
+        && math.abs(d.total - (d.subtotal + d.deliveryFee)) < 0.001
+        && d.get('paymentMethod', 'cash') in ['cash', 'pos']
+        && d.get('note', '') is string
+        && d.get('note', '').size() <= 1000
+        && validOrderLocation(d);
+    }
+
+    // إحداثيات وجهة التوصيل أرقام في نطاقها (إن وُجدت).
+    function validOrderLocation(d) {
+      return !('location' in d) || (
+        d.location is map
+        && d.location.lat is number && d.location.lng is number
+        && d.location.lat >= -90 && d.location.lat <= 90
+        && d.location.lng >= -180 && d.location.lng <= 180
+      );
     }
 
     // حقول المحطة التي يضبطها المشرف وحده.
     function stationAdminKeys() {
       return ['commissionRate', 'reviewStatus', 'reviewNote',
         'idImageUrl', 'licensePdfUrl'];
-    }
-
-    // أطراف الطلب ومبلغه ثابتة بعد إنشائه (إلا تعديل العميل لطلبه المعلّق).
-    function orderCoreUnchanged() {
-      return !request.resource.data.diff(resource.data).affectedKeys()
-        .hasAny(['customerId', 'stationId', 'isTest', 'total', 'subtotal',
-          'deliveryFee', 'items']);
     }
 
     // اشتراك ينشئه صاحب المحطة بنفسه: باقة مفعّلة موجودة، بسعرها ومدتها،

@@ -242,7 +242,7 @@ class _InfoCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 _Stat(
                   value: '${station.minOrderGallons}',
-                  label: 'أقل طلب',
+                  label: 'قطع أقل طلب',
                 ),
               ],
             ],

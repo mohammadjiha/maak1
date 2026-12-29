@@ -1,0 +1,214 @@
+// اختبارات سلامة الطلبات على المحاكي (تدقيق نظام الطلب كاملاً).
+// الطلب يُكتب من التطبيق مباشرة، فالقواعد هي «الخادم»: كل سعر ومجموع
+// وانتقال حالة يُرفض إن لم يطابق المحطة ودورة حياة الطلب.
+// التشغيل: cd tool/rules_test && npm install && npm run test:orders
+import {initializeTestEnvironment, assertFails, assertSucceeds} from '@firebase/rules-unit-testing';
+import {doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where,
+  serverTimestamp, runTransaction, arrayUnion} from 'firebase/firestore';
+import {readFileSync} from 'fs';
+
+const env = await initializeTestEnvironment({projectId: 'demo-maak-orders',
+  firestore: {rules: readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8')}});
+let pass = 0, fail = 0;
+const t = async (name, p) => {
+  try { await p; pass++; console.log('PASS', name); }
+  catch (e) { fail++; console.log('FAIL', name, String(e.message).slice(0, 200)); }
+};
+const profile = (type, extra = {}) => ({fullName: 'Test Person', accountType: type, city: 'a', region: 'b', ...extra});
+
+await env.withSecurityRulesDisabled(async c => {
+  const db = c.firestore();
+  await setDoc(doc(db, 'admins/admin'), {});
+  await setDoc(doc(db, 'users/custA'), profile('customer'));
+  await setDoc(doc(db, 'users/custB'), profile('customer'));
+  await setDoc(doc(db, 'users/blockedC'), profile('customer', {blocked: true}));
+  await setDoc(doc(db, 'users/ownA'), profile('station_owner', {stationId: 'stA'}));
+  await setDoc(doc(db, 'users/ownB'), profile('station_owner', {stationId: 'stB'}));
+  await setDoc(doc(db, 'users/ownSusp'), profile('station_owner', {stationId: 'stSusp', blocked: true}));
+  const st = (owner, extra = {}) => ({ownerId: owner, name: 'S', isVerified: true, blocked: false,
+    isOpen: true, rating: 0, ratingCount: 0, deliveryFee: 0.5, minOrderGallons: 2, ...extra});
+  await setDoc(doc(db, 'stations/stA'), st('ownA'));
+  await setDoc(doc(db, 'stations/stB'), st('ownB', {deliveryFee: 0}));
+  await setDoc(doc(db, 'stations/stClosed'), st('ownB', {isOpen: false}));
+  await setDoc(doc(db, 'stations/stSusp'), st('ownSusp'));
+  await setDoc(doc(db, 'stations/stSusp/products/s1'), {name: 'P', price: 1, isAvailable: true, published: true});
+  const prod = (price, extra = {}) => ({name: 'P', price, isAvailable: true, published: true, ...extra});
+  await setDoc(doc(db, 'stations/stA/products/p1'), prod(0.35));
+  await setDoc(doc(db, 'stations/stA/products/p2'), prod(2.5));
+  await setDoc(doc(db, 'stations/stA/products/hidden'), prod(1, {published: false}));
+  await setDoc(doc(db, 'stations/stA/products/out'), prod(1, {isAvailable: false}));
+  for (let i = 0; i < 9; i++) await setDoc(doc(db, `stations/stA/products/m${i}`), prod(1));
+  await setDoc(doc(db, 'stations/stB/products/q1'), prod(1));
+  await setDoc(doc(db, 'stations/stClosed/products/c1'), prod(1));
+  await setDoc(doc(db, 'users/custA/addresses/home'), {label: 'home', lat: 31.9, lng: 35.9});
+});
+
+const as = uid => env.authenticatedContext(uid).firestore();
+const custA = as('custA'), custB = as('custB'), ownA = as('ownA'), ownB = as('ownB'),
+  admin = as('admin'), blocked = as('blockedC');
+
+// نفس حساب التطبيق (Order.subtotal / Order.total).
+const sum = items => items.reduce((s, i) => s + i.price * i.quantity, 0);
+const line = (productId, price, quantity) => ({productId, name: 'P', price, quantity});
+const SAMPLE = [line('p1', 0.35, 4), line('p2', 2.5, 2)]; // 1.40 + 5.00 كما في لقطة السلة
+const order = (over = {}) => {
+  const items = over.items ?? SAMPLE;
+  const deliveryFee = over.deliveryFee ?? 0.5;
+  const subtotal = sum(items);
+  return {
+    orderNumber: 'GH-1', customerId: 'custA', customerName: 'A', stationId: 'stA', stationName: 'S',
+    items, statusHistory: [{status: 'pending', at: '2026-12-29T10:00:00.000Z'}],
+    deliveryFee, subtotal, total: subtotal + deliveryFee, status: 'pending',
+    addressLabel: 'home', addressSummary: 'Amman', addressPhone: '0790000000',
+    location: {lat: 31.95, lng: 35.91}, discount: 0, note: '', paymentMethod: 'cash',
+    createdAt: '2026-12-29T10:00:00.000Z', serverCreatedAt: serverTimestamp(),
+    driverName: 'مندوب S', driverPhone: '0791111111', driverCarType: 'مركبة توصيل', driverRating: 0,
+    driverLocation: {lat: 31.9, lng: 35.9}, stationLocation: {lat: 31.9, lng: 35.9},
+    ...over,
+  };
+};
+let n = 0;
+const place = (db, data) => setDoc(doc(db, `orders/t${n++}`), data);
+const seed = async (id, data) => env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), `orders/${id}`), data));
+
+console.log('— إنشاء الطلب —');
+await t('valid order (4×0.35 + 2×2.50 + 0.50 delivery = 6.90)', assertSucceeds(place(custA, order())));
+await t('POS on delivery is accepted', assertSucceeds(place(custA, order({paymentMethod: 'pos'}))));
+await t('forged total is rejected', assertFails(place(custA, {...order(), total: 0.01})));
+await t('forged subtotal is rejected', assertFails(place(custA, {...order(), subtotal: 0.01, total: 0.51})));
+await t('forged unit price is rejected (with consistent totals)',
+  assertFails(place(custA, order({items: [line('p1', 0.01, 4), line('p2', 2.5, 2)]}))));
+await t('zero quantity is rejected', assertFails(place(custA, order({items: [line('p1', 0.35, 0), line('p2', 2.5, 2)]}))));
+await t('negative quantity is rejected', assertFails(place(custA, order({items: [line('p1', 0.35, -4), line('p2', 2.5, 8)]}))));
+await t('fractional quantity is rejected', assertFails(place(custA, order({items: [line('p1', 0.35, 2.5)]}))));
+await t('excessive quantity is rejected', assertFails(place(custA, order({items: [line('p1', 0.35, 5000)]}))));
+await t('product of another station is rejected', assertFails(place(custA, order({items: [line('q1', 1, 3)]}))));
+await t('unknown product is rejected', assertFails(place(custA, order({items: [line('ghost', 1, 3)]}))));
+await t('unpublished product is rejected', assertFails(place(custA, order({items: [line('hidden', 1, 3)]}))));
+await t('unavailable product is rejected', assertFails(place(custA, order({items: [line('out', 1, 3)]}))));
+await t('empty order is rejected', assertFails(place(custA, order({items: []}))));
+await t('wrong delivery fee is rejected', assertFails(place(custA, order({deliveryFee: 0}))));
+await t('discount without a promo system is rejected', assertFails(place(custA, {...order(), discount: 1, total: 5.9})));
+await t('wallet payment (not live) is rejected', assertFails(place(custA, order({paymentMethod: 'wallet'}))));
+await t('online card payment (not live) is rejected', assertFails(place(custA, order({paymentMethod: 'online'}))));
+await t('order cannot start cancelled', assertFails(place(custA, order({status: 'cancelled'}))));
+await t('order cannot start delivered', assertFails(place(custA, order({status: 'delivered'}))));
+await t('order cannot carry cancelledBy/deliveredBy', assertFails(place(custA, order({deliveredBy: 'station'}))));
+await t('order cannot be pre-claimed by a delivery device', assertFails(place(custA, order({driverDeviceId: 'x'}))));
+await t('order cannot carry a paid flag', assertFails(place(custA, order({paymentStatus: 'paid'}))));
+await t('order cannot be placed for another customer', assertFails(place(custB, order())));
+await t('order to a manually closed station is rejected',
+  assertFails(place(custA, order({stationId: 'stClosed', items: [line('c1', 1, 3)]}))));
+await t('order to a station whose owner is suspended is rejected',
+  assertFails(place(custA, order({stationId: 'stSusp', items: [line('s1', 1, 3)]}))));
+const noLoc = order(); delete noLoc.location;
+await t('order without delivery location is rejected', assertFails(place(custA, noLoc)));
+await t('invalid latitude is rejected', assertFails(place(custA, order({location: {lat: 123, lng: 35}}))));
+await t('client clock cannot replace server time', assertFails(place(custA, order({serverCreatedAt: new Date(0)}))));
+await t('blocked customer cannot order', assertFails(place(blocked, order({customerId: 'blockedC'}))));
+const six = Array.from({length: 6}, (_, i) => line(`m${i}`, 1, 1));
+const seven = Array.from({length: 7}, (_, i) => line(`m${i}`, 1, 1));
+await t('6 different products in one order are accepted (rule budget)', assertSucceeds(place(custA, order({items: six}))));
+await t('7 different products in one order are rejected', assertFails(place(custA, order({items: seven}))));
+await t('6-line edit stays within the rule budget', assertSucceeds((async () => {
+  await place(custA, order({items: six}));
+  const id = `t${n - 1}`;
+  await updateDoc(doc(custA, `orders/${id}`), {items: six.map(l => ({...l, quantity: 2})), subtotal: 12, total: 12.5, editedAt: 'e'});
+})()));
+await t('admin test order still allowed', assertSucceeds(place(admin, {customerId: 'admin', stationId: 'stA', status: 'onTheWay', isTest: true, items: []})));
+
+console.log('— إعادة الإرسال (idempotency) —');
+const idem = async () => runTransaction(custA, async tx => {
+  const ref = doc(custA, 'orders/idem-1');
+  if ((await tx.get(ref)).exists()) return false;
+  tx.set(ref, order());
+  return true;
+});
+await t('first submission creates the order', assertSucceeds(idem().then(v => { if (!v) throw new Error('not created'); })));
+await t('retry with the same id does not create a second order', assertSucceeds(idem().then(v => { if (v) throw new Error('duplicate'); })));
+await t('blind overwrite of an existing order is rejected', assertFails(setDoc(doc(custA, 'orders/idem-1'), order())));
+
+console.log('— تغيّر السعر أثناء فتح السلة —');
+await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA/products/p2'), {price: 3}));
+await t('order at the old price is rejected after a price change', assertFails(place(custA, order())));
+await t('order at the new price is accepted', assertSucceeds(place(custA, order({items: [line('p1', 0.35, 4), line('p2', 3, 2)]}))));
+await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA/products/p2'), {price: 2.5}));
+
+console.log('— دورة الحياة: صاحب المحطة —');
+const base = order({serverCreatedAt: new Date()});
+await seed('L1', base);
+const step = (db, id, status, extra = {}) => updateDoc(doc(db, `orders/${id}`),
+  {status, statusUpdatedAt: 'x', statusHistory: arrayUnion({status, at: `${status}-${Math.random()}`}), ...extra});
+await t('other station cannot read the order', assertFails(getDoc(doc(ownB, 'orders/L1'))));
+await t('other station cannot accept the order', assertFails(step(ownB, 'L1', 'preparing')));
+await t('owner cannot jump pending → delivered', assertFails(step(ownA, 'L1', 'delivered', {deliveredBy: 'station'})));
+await t('owner cannot jump pending → onTheWay', assertFails(step(ownA, 'L1', 'onTheWay')));
+await t('owner accepts (pending → preparing)', assertSucceeds(step(ownA, 'L1', 'preparing')));
+await t('owner cannot move back to pending', assertFails(step(ownA, 'L1', 'pending')));
+await t('owner cannot change the delivery address', assertFails(updateDoc(doc(ownA, 'orders/L1'), {addressSummary: 'elsewhere'})));
+await t('owner cannot change payment method', assertFails(updateDoc(doc(ownA, 'orders/L1'), {paymentMethod: 'wallet'})));
+await t('owner cannot change the total', assertFails(updateDoc(doc(ownA, 'orders/L1'), {total: 100})));
+await t('owner cannot mark the order paid', assertFails(updateDoc(doc(ownA, 'orders/L1'), {paymentStatus: 'paid'})));
+await t('owner cannot erase status history', assertFails(updateDoc(doc(ownA, 'orders/L1'), {statusHistory: []})));
+await t('owner marks ready', assertSucceeds(step(ownA, 'L1', 'ready')));
+await t('owner dispatches (ready → onTheWay)', assertSucceeds(step(ownA, 'L1', 'onTheWay')));
+await t('owner streams courier location', assertSucceeds(updateDoc(doc(ownA, 'orders/L1'),
+  {driverLocation: {lat: 31.91, lng: 35.92}, driverLocationAt: serverTimestamp(), driverDeviceAt: serverTimestamp()})));
+await t('customer cannot fake courier location', assertFails(updateDoc(doc(custA, 'orders/L1'), {driverLocation: {lat: 0, lng: 0}})));
+await t('customer cannot mark onTheWay order delivered', assertFails(step(custA, 'L1', 'delivered', {deliveredBy: 'customer'})));
+await t('owner marks arrived', assertSucceeds(step(ownA, 'L1', 'arrived')));
+await t('customer cannot confirm and change total', assertFails(step(custA, 'L1', 'delivered', {deliveredBy: 'customer', total: 1})));
+await t('customer confirms receipt (arrived → delivered)', assertSucceeds(step(custA, 'L1', 'delivered', {deliveredBy: 'customer'})));
+await t('delivered order cannot be cancelled by owner', assertFails(step(ownA, 'L1', 'cancelled', {cancelledBy: 'station'})));
+await t('delivered order cannot go back to preparing', assertFails(step(ownA, 'L1', 'preparing')));
+
+await seed('L2', base);
+await t('owner cancel must be attributed to the station', assertFails(step(ownA, 'L2', 'cancelled', {cancelledBy: 'customer'})));
+await t('owner rejects a pending order', assertSucceeds(step(ownA, 'L2', 'cancelled', {cancelledBy: 'station', cancelReason: 'نفد'})));
+await t('rejected order cannot continue to preparing', assertFails(step(ownA, 'L2', 'preparing')));
+await seed('L3', {...base, status: 'arrived'});
+await t('owner delivery must be attributed to the station', assertFails(step(ownA, 'L3', 'delivered', {deliveredBy: 'customer'})));
+await t('owner marks a stuck arrived order delivered', assertSucceeds(step(ownA, 'L3', 'delivered', {deliveredBy: 'station'})));
+
+console.log('— دورة الحياة: العميل —');
+await seed('C1', base);
+await t('other customer cannot read the order', assertFails(getDoc(doc(custB, 'orders/C1'))));
+await t('other customer cannot cancel the order', assertFails(step(custB, 'C1', 'cancelled', {cancelledBy: 'customer'})));
+await t('customer cancel must be attributed to the customer', assertFails(step(custA, 'C1', 'cancelled', {cancelledBy: 'station'})));
+await t('customer cancel cannot change the total', assertFails(step(custA, 'C1', 'cancelled', {cancelledBy: 'customer', total: 0})));
+await t('customer cannot accept own order', assertFails(step(custA, 'C1', 'preparing')));
+await t('customer cancels a pending order', assertSucceeds(step(custA, 'C1', 'cancelled', {cancelledBy: 'customer', cancelReason: 'ألغاه العميل'})));
+await seed('C2', {...base, status: 'preparing'});
+await t('customer cannot cancel after acceptance', assertFails(step(custA, 'C2', 'cancelled', {cancelledBy: 'customer'})));
+await t('customer list query for own orders works', assertSucceeds(getDocs(query(collection(custA, 'orders'), where('customerId', '==', 'custA')))));
+await t('customer cannot list another customer\'s orders', assertFails(getDocs(query(collection(custB, 'orders'), where('customerId', '==', 'custA')))));
+await t('station list query for own orders works', assertSucceeds(getDocs(query(collection(ownA, 'orders'), where('stationId', '==', 'stA')))));
+
+console.log('— تعديل الطلب المعلّق —');
+await seed('E1', base);
+const edited = items => { const s = sum(items); return {items, subtotal: s, total: s + 0.5, editedAt: 'now'}; };
+await t('customer edits quantities at current prices', assertSucceeds(updateDoc(doc(custA, 'orders/E1'), edited([line('p1', 0.35, 6), line('p2', 2.5, 2)]))));
+await t('customer edits address snapshot', assertSucceeds(updateDoc(doc(custA, 'orders/E1'), {addressSummary: 'new', location: {lat: 31.96, lng: 35.92}, editedAt: 'now2'})));
+await t('edit with forged price is rejected', assertFails(updateDoc(doc(custA, 'orders/E1'), edited([line('p1', 0.01, 6)]))));
+await t('edit with forged total is rejected', assertFails(updateDoc(doc(custA, 'orders/E1'), {...edited([line('p1', 0.35, 6)]), total: 0.1})));
+await t('edit cannot drop the delivery fee', assertFails(updateDoc(doc(custA, 'orders/E1'), {...edited([line('p1', 0.35, 6)]), deliveryFee: 0, total: 2.1})));
+await t('edit cannot move the order to another station', assertFails(updateDoc(doc(custA, 'orders/E1'), {stationId: 'stB'})));
+await t('edit cannot change status fields', assertFails(updateDoc(doc(custA, 'orders/E1'), {cancelledBy: 'system'})));
+await t('edit cannot switch to wallet payment', assertFails(updateDoc(doc(custA, 'orders/E1'), {paymentMethod: 'wallet'})));
+await seed('E2', {...base, status: 'preparing'});
+await t('customer cannot edit after acceptance', assertFails(updateDoc(doc(custA, 'orders/E2'), edited([line('p1', 0.35, 9)]))));
+
+console.log('— لقطة العنوان والخصوصية —');
+await t('editing the saved address leaves the order snapshot unchanged', assertSucceeds((async () => {
+  await updateDoc(doc(custA, 'users/custA/addresses/home'), {label: 'changed', lat: 0, lng: 0});
+  let o;
+  await env.withSecurityRulesDisabled(async c => { o = (await getDoc(doc(c.firestore(), 'orders/L1'))).data(); });
+  if (o.location.lat !== 31.95) throw new Error('snapshot moved');
+})()));
+await t('other customer cannot read saved addresses', assertFails(getDoc(doc(custB, 'users/custA/addresses/home'))));
+await t('other customer cannot write saved addresses', assertFails(setDoc(doc(custB, 'users/custA/addresses/x'), {label: 'x'})));
+await t('station owner cannot read customer saved addresses', assertFails(getDoc(doc(ownA, 'users/custA/addresses/home'))));
+await t('station owner cannot read customer profile', assertFails(getDoc(doc(ownA, 'users/custA'))));
+
+console.log(`\n${pass} passed, ${fail} failed`);
+await env.cleanup(); process.exit(fail ? 1 : 0);

@@ -722,10 +722,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
                   style: const TextStyle(
                       fontSize: 12, color: AppColors.textSecondary),
                 ),
-                if ((live.driverRating ?? 0) > 0) ...[
-                  const SizedBox(height: 3),
-                  RatingPill(value: live.driverRating!),
-                ],
+                // لا تقييم هنا: لا نظام لتقييم المندوب، وكان يُعرض تقييم المحطة
+                // كأنه تقييم شخص التوصيل.
               ],
             ),
           ),
