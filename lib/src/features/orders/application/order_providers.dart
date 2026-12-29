@@ -276,7 +276,19 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         driverLng: station.longitude,
       );
 
-      final id = await ref.read(orderRepositoryProvider).place(order);
+      final String id;
+      try {
+        id = await ref.read(orderRepositoryProvider).place(order);
+      } on FirebaseException catch (e) {
+        // الخادم رفض الطلب رغم أن السلة طابقت المنتجات والأسعار الحالية:
+        // السبب عادة حالة المحطة (مغلقة أو موقوفة أو بلا صاحب حساب مفعّل،
+        // كمحطة تجريبية) أو حسابك. «ما عندك صلاحية» هنا تضلّل العميل.
+        if (e.code == 'permission-denied') {
+          throw Exception('هذه المحطة لا تستقبل طلبات الآن. جرّب محطة '
+              'أخرى، وإن تكرّر هذا مع كل المحطات تواصل مع الدعم.');
+        }
+        rethrow;
+      }
       final finalOrder = order.copyWith(id: id);
       _attemptKey = null;
       // التفريغ بعد نجاح الإرسال فقط، وإلا ضاعت السلة عند فشل الشبكة.
