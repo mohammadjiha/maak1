@@ -1,5 +1,14 @@
 {
   "projects": {
     "default": "maak-app-4f605"
+  },
+  "targets": {
+    "maak-app-4f605": {
+      "hosting": {
+        "account": [
+          "maak-app-4f605-account"
+        ]
+      }
+    }
   }
 }

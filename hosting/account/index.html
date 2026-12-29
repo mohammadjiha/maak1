@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>حسابك في غيث</title>
+<link rel="icon" href="/assets/logo.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="card">
+  <img class="logo" src="/assets/logo.png" width="88" height="88" alt="غيث">
+  <h1 id="title" tabindex="-1">لحظة…</h1>
+  <p id="message" class="lead" role="status">بنتحقق من الرابط.</p>
+
+  <form id="form" hidden novalidate>
+    <!-- لمدير كلمات المرور: يربط الكلمة الجديدة بالبريد الصحيح. -->
+    <input id="email" type="email" autocomplete="username" readonly hidden>
+    <label for="password">كلمة المرور الجديدة</label>
+    <input id="password" type="password" dir="ltr" autocomplete="new-password" aria-describedby="hint error">
+    <p id="hint" class="hint">6 أحرف على الأقل</p>
+    <label for="confirm">تأكيد كلمة المرور</label>
+    <input id="confirm" type="password" dir="ltr" autocomplete="new-password" aria-describedby="error">
+    <label class="show"><input id="show" type="checkbox"> إظهار كلمة المرور</label>
+    <p id="error" class="error" role="alert"></p>
+    <button id="save" type="submit">حفظ كلمة المرور</button>
+  </form>
+
+  <button id="action" type="button" hidden></button>
+</main>
+<noscript><p class="lead">فعّل JavaScript في المتصفح لإكمال الطلب.</p></noscript>
+<script src="/app.js"></script>
+</body>
+</html>

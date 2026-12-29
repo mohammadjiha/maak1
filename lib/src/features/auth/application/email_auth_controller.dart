@@ -10,6 +10,8 @@ class EmailAuthController extends AsyncNotifier<void> {
   void build() {}
 
   Future<bool> _run(Future<void> Function() action) async {
+    // ضغطة ثانية أثناء التنفيذ لا ترسل طلباً ثانياً.
+    if (state.isLoading) return false;
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(action);
     return !state.hasError;

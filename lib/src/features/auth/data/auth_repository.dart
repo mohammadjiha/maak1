@@ -4,55 +4,16 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../domain/auth_failure.dart';
 
-/// جلسة تحقق برقم الهاتف.
-class OtpSession {
-  const OtpSession({
-    required this.verificationId,
-    this.resendToken,
-    this.autoVerified = false,
-  });
-
-  final String verificationId;
-
-  /// رمز يمرّره Firebase لإعادة الإرسال دون بدء تدفّق تحقق جديد.
-  final int? resendToken;
-
-  /// تحقق أندرويد من الرقم فوراً دون رسالة، فلا رمز يُدخل ولا شاشة رمز.
-  final bool autoVerified;
-}
-
-/// يُستدعى بعد دخول تلقائي (أندرويد التقط الرمز أو تحقق فوراً)؛
-/// [isNewUser] كما في [AuthRepository.verifyOtp].
-typedef AutoVerifiedCallback = Future<void> Function(bool isNewUser);
-
 /// واجهة المصادقة — تسمح باستبدال Firebase بنسخة تطوير محلية.
 abstract class AuthRepository {
   Stream<String?> authStateChanges();
   String? get currentUserId;
   String? get currentUserEmail;
-  String? get currentUserPhone;
 
   /// وقت آخر دخول للمستخدم الحالي؛ Firebase يطلب دخولاً حديثاً لحذف الحساب.
   DateTime? get lastSignInTime;
 
-  /// يرسل رمز التحقق. [resendToken] يُمرّر عند إعادة الإرسال،
-  /// و[onAutoVerified] تُستدعى إذا التقط أندرويد الرمز وسجّل الدخول تلقائياً.
-  /// [isCurrent] يمنع تحققاً تلقائياً متأخراً لمحاولة قديمة (رقم عدّله
-  /// المستخدم أو شاشة تركها) من تسجيل الدخول بدل المحاولة الحالية.
-  Future<OtpSession> sendOtp(
-    String phoneE164, {
-    int? resendToken,
-    AutoVerifiedCallback? onAutoVerified,
-    bool Function()? isCurrent,
-  });
-
-  /// يتحقق من الرمز ويعيد true إن كان الحساب أُنشئ للتوّ.
-  Future<bool> verifyOtp({
-    required String verificationId,
-    required String code,
-  });
-
-  /// يحذف الحساب الحالي — يُستخدم للتراجع عن حساب أُنشئ بالخطأ.
+  /// يحذف حساب الدخول الحالي (من «حذف الحساب»).
   Future<void> deleteCurrentUser();
 
   Future<void> signInWithEmail({required String email, required String password});
@@ -61,7 +22,7 @@ abstract class AuthRepository {
 
   Future<void> sendPasswordResetEmail(String email);
 
-  /// هل للحساب كلمة مرور؟ حساب الجوال يدخل برمز SMS فقط، فلا كلمة مرور له.
+  /// هل للحساب كلمة مرور؟ جلسة مفتوحة لحساب جوال قديم ليست لها.
   bool get hasPassword;
 
   /// هل أكّد صاحب الحساب بريده بالرابط؟ التأكيد اختياري ولا يمنع الدخول.
@@ -91,7 +52,7 @@ class FirebaseAuthRepository implements AuthRepository {
   /// يُنفَّذ والمستخدم ما يزال مسجّلاً (مثل فصل توكن الإشعارات عن حسابه).
   final Future<void> Function()? beforeSignOut;
 
-  /// يُنفَّذ بعد كل دخول ناجح (بريد أو رمز جوال) دون انتظاره، مثل طلب إيميل
+  /// يُنفَّذ بعد كل دخول ناجح دون انتظاره، مثل طلب إيميل
   /// تنبيه الدخول. إنشاء حساب جديد بالبريد ما بيعتبر دخولاً.
   final Future<void> Function()? afterSignIn;
 
@@ -111,95 +72,7 @@ class FirebaseAuthRepository implements AuthRepository {
   String? get currentUserEmail => _auth.currentUser?.email;
 
   @override
-  String? get currentUserPhone => _auth.currentUser?.phoneNumber;
-
-  @override
   DateTime? get lastSignInTime => _auth.currentUser?.metadata.lastSignInTime;
-
-  /// أقصى انتظار لرد Firebase على طلب الرمز. التحقق الأمني (reCAPTCHA) قد
-  /// يُغلق دون أي رد، فيبقى زر الإرسال يدور للأبد بدون هذا الحد.
-  static const _sendTimeout = Duration(seconds: 120);
-
-  @override
-  Future<OtpSession> sendOtp(
-    String phoneE164, {
-    int? resendToken,
-    AutoVerifiedCallback? onAutoVerified,
-    bool Function()? isCurrent,
-  }) async {
-    final completer = Completer<OtpSession>();
-
-    await _auth.verifyPhoneNumber(
-      phoneNumber: phoneE164,
-      forceResendingToken: resendToken,
-      // أندرويد قد يلتقط الرمز من الرسالة ويكمل التحقق دون إدخال يدوي.
-      verificationCompleted: (credential) async {
-        // محاولة قديمة: لا ندخل برقم تركه المستخدم.
-        if (isCurrent != null && !isCurrent()) return;
-        try {
-          final result = await _auth.signInWithCredential(credential);
-          _signedIn();
-          await onAutoVerified
-              ?.call(result.additionalUserInfo?.isNewUser ?? false);
-          // التحقق الفوري يحدث أحياناً دون codeSent: ننهي الانتظار هنا.
-          if (!completer.isCompleted) {
-            completer.complete(
-              const OtpSession(verificationId: '', autoVerified: true),
-            );
-          }
-        } on FirebaseAuthException catch (e) {
-          if (!completer.isCompleted) {
-            completer.completeError(AuthFailure.fromCode(e.code));
-          }
-        }
-      },
-      verificationFailed: (e) {
-        if (!completer.isCompleted) {
-          completer.completeError(
-            AuthFailure.fromException(e.code, e.message),
-          );
-        }
-      },
-      codeSent: (verificationId, token) {
-        if (!completer.isCompleted) {
-          completer.complete(
-            OtpSession(verificationId: verificationId, resendToken: token),
-          );
-        }
-      },
-      codeAutoRetrievalTimeout: (verificationId) {
-        if (!completer.isCompleted) {
-          completer.complete(OtpSession(verificationId: verificationId));
-        }
-      },
-      timeout: const Duration(seconds: 60),
-    );
-
-    return completer.future.timeout(
-      _sendTimeout,
-      onTimeout: () => throw const AuthFailure(
-        'لم يكتمل إرسال الرمز. تحقّق من الإنترنت وحاول مرة أخرى.',
-      ),
-    );
-  }
-
-  @override
-  Future<bool> verifyOtp({
-    required String verificationId,
-    required String code,
-  }) async {
-    try {
-      final credential = PhoneAuthProvider.credential(
-        verificationId: verificationId,
-        smsCode: code,
-      );
-      final result = await _auth.signInWithCredential(credential);
-      _signedIn();
-      return result.additionalUserInfo?.isNewUser ?? false;
-    } on FirebaseAuthException catch (e) {
-      throw AuthFailure.fromCode(e.code);
-    }
-  }
 
   @override
   Future<void> deleteCurrentUser() async {
@@ -288,7 +161,7 @@ class FirebaseAuthRepository implements AuthRepository {
     final user = _auth.currentUser;
     final email = user?.email;
     if (user == null || email == null || !hasPassword) {
-      throw const AuthFailure('هذا الحساب يدخل برقم الجوال وما إله كلمة مرور.');
+      throw const AuthFailure('هذا الحساب ما إله كلمة مرور.');
     }
     try {
       // Firebase يطلب دخولاً حديثاً لتغيير كلمة المرور؛ التحقق من الحالية
@@ -317,14 +190,9 @@ class FirebaseAuthRepository implements AuthRepository {
 }
 
 /// نسخة محلية تعمل بدون مشروع Firebase، لتشغيل الواجهات أثناء التطوير.
-/// رمز التحقق الثابت هو 123456.
 class DevAuthRepository implements AuthRepository {
-  static const devOtpCode = '123456';
-
   final _controller = StreamController<String?>.broadcast();
-  final _knownPhones = <String>{};
   String? _userId;
-  String? _pendingPhone;
 
   @override
   Stream<String?> authStateChanges() async* {
@@ -337,9 +205,6 @@ class DevAuthRepository implements AuthRepository {
 
   @override
   String? get currentUserEmail => _userId == null ? null : 'dev@maak.app';
-
-  @override
-  String? get currentUserPhone => _userId == null ? null : _pendingPhone;
 
   @override
   DateTime? get lastSignInTime => _userId == null ? null : _signedInAt;
@@ -355,34 +220,7 @@ class DevAuthRepository implements AuthRepository {
   Future<void> _delay() => Future.delayed(const Duration(milliseconds: 700));
 
   @override
-  Future<OtpSession> sendOtp(
-    String phoneE164, {
-    int? resendToken,
-    AutoVerifiedCallback? onAutoVerified,
-    bool Function()? isCurrent,
-  }) async {
-    await _delay();
-    _pendingPhone = phoneE164;
-    return const OtpSession(verificationId: 'dev-verification-id');
-  }
-
-  @override
-  Future<bool> verifyOtp({
-    required String verificationId,
-    required String code,
-  }) async {
-    await _delay();
-    if (code != devOtpCode) {
-      throw AuthFailure.fromCode('invalid-verification-code');
-    }
-    _emit('dev-user');
-    final phone = _pendingPhone ?? '';
-    return _knownPhones.add(phone);
-  }
-
-  @override
   Future<void> deleteCurrentUser() async {
-    _knownPhones.remove(_pendingPhone);
     _emit(null);
   }
 
@@ -398,7 +236,6 @@ class DevAuthRepository implements AuthRepository {
     }
     _passwords[email] = password;
     _email = email;
-    _pendingPhone = null;
     _emit('dev-user');
   }
 
@@ -413,7 +250,6 @@ class DevAuthRepository implements AuthRepository {
     }
     _passwords[email] = password;
     _email = email;
-    _pendingPhone = null;
     _emit('dev-user');
   }
 
@@ -444,7 +280,7 @@ class DevAuthRepository implements AuthRepository {
     await _delay();
     final email = _email;
     if (_userId == null || email == null) {
-      throw const AuthFailure('هذا الحساب يدخل برقم الجوال وما إله كلمة مرور.');
+      throw const AuthFailure('هذا الحساب ما إله كلمة مرور.');
     }
     if (_passwords[email] != currentPassword) {
       throw const AuthFailure('كلمة المرور الحالية غير صحيحة.', 'wrong-password');

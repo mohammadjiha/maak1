@@ -3,13 +3,11 @@
 // ونوع الحساب المخزّن، وعدد الملفات، والصلاحيات الفعلية على الخادم.
 // يحاكي خطوات التطبيق نفسها (createIfAbsent، الاستعادة، التراجع عن حساب جديد).
 // التشغيل ضمن: npm run test:auth
-import {createHash} from 'node:crypto';
 import {initializeApp} from 'firebase/app';
 import {
   getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signOut,
   signInWithEmailAndPassword, sendEmailVerification, applyActionCode,
   sendPasswordResetEmail, confirmPasswordReset, signInWithCustomToken,
-  deleteUser,
 } from 'firebase/auth';
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc,
@@ -85,10 +83,6 @@ await admin('stations/open-st', {ownerId: {stringValue: 'someone'}, isVerified: 
 
 const TYPES = ['customer', 'station_owner'];
 const makers = {
-  phone: {
-    async create(id) { const d = device(); await phoneSignIn(d, id); return d; },
-    async login(id) { const d = device(); await phoneSignIn(d, id); return d; },
-  },
   email: {
     async create(id) {
       const d = device();
@@ -104,7 +98,7 @@ const makers = {
 let phoneSeq = 1000000 + (run % 1000000);
 const newId = m => m === 'phone' ? `+96279${phoneSeq++}` : `u${n++}.${run}@example.com`;
 
-for (const method of ['phone', 'email']) {
+for (const method of ['email']) {
   for (const actual of TYPES) {
     const id = newId(method);
     // حساب جديد: هوية بلا ملف لا صلاحيات لها
@@ -161,25 +155,29 @@ for (const method of ['phone', 'email']) {
     // حساب موقوف: يقرأ سبب الإيقاف فقط ولا يكتب
     await admin(`users/${uid}`, {disabled: bool(true)}, ['disabled']);
     const s = device();
-    method === 'phone' ? await phoneSignIn(s, id)
-      : await signInWithEmailAndPassword(s.auth, id, 'second-pass');
+    await signInWithEmailAndPassword(s.auth, id, 'second-pass');
     ok(`${method} | suspended ${actual} | cannot order, manage a station, or lift suspension`,
       !await order(s, 'open-st') && !await canStation(s)
         && !await allowed(updateDoc(doc(s.db, 'users', uid), {disabled: false})));
   }
 }
 
-// استعادة برقم غير مسجّل: هوية جديدة تُحذف ولا يبقى ملف
-const rec = device();
-const isNew = await phoneSignIn(rec, '+962780000001');
-const recUid = rec.auth.currentUser.uid;
-await deleteUser(rec.auth.currentUser);
-const left = await fetch(`${FS}/users/${recUid}`, {headers: {authorization: 'Bearer owner'}});
-ok('phone recovery | unregistered number leaves no identity and no profile',
-  isNew && rec.auth.currentUser === null && left.status === 404);
+// الدخول بالرقم أُلغي: لو بقي مزوّد Phone مفعّلاً في Firebase، هوية الرقم لا
+// تنشئ ملفاً ولا طلباً ولا محطة. وملف حساب الجوال القديم باقٍ بلا تغيير.
+for (const type of TYPES) {
+  const d = device();
+  await phoneSignIn(d, newId('phone'));
+  const uid = d.auth.currentUser.uid;
+  ok(`phone | ${type} | a phone identity cannot create a profile, order or station`,
+    !await allowed(createIfAbsent(d, type)) && !await order(d, 'open-st')
+      && !await allowed(setDoc(doc(d.db, 'stations', uid), station(uid))));
+  await admin(`users/${uid}`, {accountType: {stringValue: type}, fullName: {stringValue: 'حساب قديم'}});
+  const old = await stored(d);
+  ok(`phone | ${type} | an old phone account keeps its profile and role`,
+    old.accountType === type && old.fullName === 'حساب قديم');
+}
 
-// التسجيل بالبريد بلا رابط تأكيد ولا SMS، ورقم التواصل ليس طريقة دخول: نفس
-// الرقم يفتح حساباً مستقلاً بعد رمزه، ولا يصل لحساب البريد.
+// التسجيل بالبريد بلا رابط تأكيد ولا SMS، ورقم التواصل ليس طريقة دخول.
 for (const type of TYPES) {
   const mail = newId('email'), phone = newId('phone');
   const e = device();
@@ -193,15 +191,14 @@ for (const type of TYPES) {
   ok(`separate | ${type} | the right password signs in directly`, direct.auth.currentUser.uid === uid);
   ok(`separate | ${type} | a wrong password is rejected`,
     !await allowed(signInWithEmailAndPassword(device().auth, mail, 'wrong-pass')));
+  // نفس رقم التواصل في حسابين: مسموح، ولا يصل أحدهما للآخر.
   const p = device();
-  const isNew = await phoneSignIn(p, phone);
-  ok(`separate | ${type} | its contact number opens a separate phone account`,
-    isNew && p.auth.currentUser.uid !== uid && await createIfAbsent(p, type));
-  ok(`separate | ${type} | the phone account cannot read or edit the email account`,
-    !await allowed(getDoc(doc(p.db, 'users', uid)))
+  await createUserWithEmailAndPassword(p.auth, newId('email'), 'first-pass');
+  await createIfAbsent(p, type);
+  ok(`separate | ${type} | two accounts may share a contact number without reaching each other`,
+    await allowed(updateDoc(doc(p.db, 'users', p.auth.currentUser.uid), {phone}))
+      && !await allowed(getDoc(doc(p.db, 'users', uid)))
       && !await allowed(updateDoc(doc(p.db, 'users', uid), {fullName: 'someone else'})));
-  ok(`separate | ${type} | the email account cannot claim the number in the index`,
-    !await allowed(setDoc(doc(e.db, 'phone_index', createHash('sha256').update(phone).digest('hex')), {uid})));
 }
 
 console.log(`\nمصفوفة الأدوار: ${rows.filter(r => r[3]).length}/${rows.length} | ${pass} PASS / ${fail} FAIL`);

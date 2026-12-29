@@ -2,11 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 import '../../../core/notifications/push_service.dart';
 import '../data/auth_repository.dart';
-import '../data/phone_index_repository.dart';
 import '../data/sign_in_alert.dart';
 
 /// يُضبط في [main]: هل نجحت تهيئة Firebase؟
@@ -25,15 +22,8 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
       afterSignIn: () => SignInAlert().notify(),
     );
   }
-  debugPrint('Firebase غير مهيّأ — يعمل التطبيق بوضع التطوير (رمز التحقق 123456)');
+  debugPrint('Firebase غير مهيّأ — يعمل التطبيق بوضع التطوير');
   return DevAuthRepository();
-});
-
-final phoneIndexRepositoryProvider = Provider<PhoneIndexRepository>((ref) {
-  if (ref.watch(firebaseReadyProvider)) {
-    return FirestorePhoneIndexRepository(FirebaseFirestore.instance);
-  }
-  return DevPhoneIndexRepository();
 });
 
 /// معرّف المستخدم الحالي، أو null إذا لم يسجّل الدخول.

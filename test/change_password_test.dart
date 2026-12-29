@@ -45,19 +45,6 @@ void main() {
       expect(repo.currentUserId, isNotNull);
     });
 
-    test('حساب الجوال ما إله كلمة مرور', () async {
-      final repo = DevAuthRepository();
-      final s = await repo.sendOtp('+962791234567');
-      await repo.verifyOtp(
-        verificationId: s.verificationId,
-        code: DevAuthRepository.devOtpCode,
-      );
-      expect(repo.hasPassword, isFalse);
-      await expectLater(
-        repo.changePassword(currentPassword: 'x', newPassword: 'yyyyyy'),
-        throwsA(isA<AuthFailure>()),
-      );
-    });
   });
 
   testWidgets('الشاشة تتحقق من الحقول وتعرض خطأ كلمة المرور الحالية', (

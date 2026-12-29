@@ -302,23 +302,6 @@ class AdminUserDetailScreen extends ConsumerWidget {
                 owner: owner,
                 stationId: stationId,
               ),
-              if (u.str('phone').isNotEmpty)
-                TextButton.icon(
-                  onPressed: () => runAdminAction(
-                    context,
-                    () async {
-                      final ok = await repo.releasePhone(u.str('phone'), uid);
-                      if (!ok) throw Exception('الرقم مش مربوط بهذا الحساب');
-                    },
-                    success: 'انفكّ ارتباط الرقم، بيقدر يسجّل فيه من جديد',
-                    confirmTitle: 'فكّ ارتباط رقم الجوال؟',
-                    confirmMessage: 'الرقم ${u.str('phone')} بيصير متاح '
-                        'للتسجيل بحساب جديد.',
-                    confirmIcon: Icons.phonelink_erase_rounded,
-                  ),
-                  icon: const Icon(Icons.phonelink_erase_rounded, size: 18),
-                  label: const Text('فكّ ارتباط رقم الجوال'),
-                ),
             ],
           ),
         ),

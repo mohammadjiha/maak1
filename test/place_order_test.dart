@@ -39,10 +39,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final auth = DevAuthRepository();
-    final session = await auth.sendOtp('+962791234567');
-    await auth.verifyOtp(
-        verificationId: session.verificationId,
-        code: DevAuthRepository.devOtpCode);
+    await auth.registerWithEmail(email: 'a@x.com', password: 'secret1');
     stations = DevStationRepository();
     container = ProviderContainer(overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),

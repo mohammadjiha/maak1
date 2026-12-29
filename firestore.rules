@@ -26,11 +26,10 @@ service cloud.firestore {
       allow read: if request.auth != null
         && (request.auth.uid == userId || isAdmin());
 
-      // الملف يُنشأ لحساب دخول حقيقي: رقم جوال تحقّق برسالة، أو بريد وكلمة
-      // مرور. تأكيد البريد ليس شرطاً (قرار المنتج: التسجيل بالبريد مباشر).
+      // الملف يُنشأ لحساب دخول حقيقي: بريد وكلمة مرور. تأكيد البريد ليس شرطاً (قرار المنتج: التسجيل بالبريد مباشر).
       allow create: if request.auth != null
         && request.auth.uid == userId
-        && hasLoginIdentity()
+        && hasEmailLogin()
         && isValidProfile(request.resource.data)
         && ownStationLink(request.resource.data.get('stationId', null), userId);
 
@@ -91,26 +90,6 @@ service cloud.firestore {
         allow read, write: if request.auth != null
           && (request.auth.uid == userId || isAdmin());
       }
-    }
-
-    // فهرس أرقام الهواتف: معرّف الوثيقة هو بصمة SHA-256 للرقم.
-    // القراءة بالمعرّف مسموحة (للتحقق من رقم نعرفه قبل إرسال رسالة)،
-    // بينما `list` ممنوع فلا يمكن سحب قائمة الأرقام المسجّلة.
-    match /phone_index/{fingerprint} {
-      allow get: if true;
-      allow list: if false;
-
-      // لا يُسجَّل إلا الرقم الذي تحقّق منه صاحبه برسالة SMS: البصمة تطابق
-      // رقم الجوال في توكن الدخول، فلا يحجز أحدٌ رقم غيره.
-      allow create: if request.auth != null
-        && request.resource.data.uid == request.auth.uid
-        && request.auth.token.phone_number is string
-        && fingerprint == hashing.sha256(request.auth.token.phone_number)
-          .toHexString().lower();
-
-      // الرقم يبقى مرتبطاً بصاحبه؛ المشرف وحده يفكّ الارتباط (حساب محذوف
-      // أو رقم انتقل لشخص آخر).
-      allow update, delete: if isAdmin();
     }
 
     // المحطات: يقرأها كل مسجّل دخول. صاحب المحطة ينشئ محطته (معرّفها = uid)
@@ -521,10 +500,10 @@ service cloud.firestore {
         .data.get('accountType', '') == 'station_owner';
     }
 
-    // حساب دخول برقم مؤكَّد أو ببريد؛ الجلسة المجهولة لا تنشئ ملفاً.
-    function hasLoginIdentity() {
-      return request.auth.token.get('phone_number', null) is string
-        || request.auth.token.get('email', null) is string;
+    // الدخول بالبريد وكلمة المرور فقط: هوية رقم الجوال أو الجلسة المجهولة لا
+    // تنشئ ملفاً. ملفات حسابات الجوال القديمة باقية كما هي.
+    function hasEmailLogin() {
+      return request.auth.token.get('email', null) is string;
     }
 
     // ربط الملف بمحطة: محطة صاحب الحساب نفسه (معرّفها uid) أو محطة مسجّلة

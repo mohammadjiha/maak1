@@ -1,5 +1,5 @@
 // اختبار شامل للمصادقة على محاكي Firebase (Auth + Firestore + Functions):
-// تسجيل وتأكيد بالبريد، دخول برمز الجوال، تغيير كلمة المرور، خروج ودخول،
+// تسجيل وتأكيد بالبريد، تغيير كلمة المرور، خروج ودخول،
 // والتأكد أن القديمة تُرفض والجديدة تعمل بكل الواجهات (تطبيق العميل/المحطة
 // ولوحة المشرف كلها نسخ منفصلة من نفس حساب Firebase).
 // التشغيل: cd tool/rules_test && npm ci && npm run test:auth
@@ -47,13 +47,6 @@ function iface(label) {
 }
 const oobCodes = async () =>
   (await (await fetch(`${AUTH}/emulator/v1/projects/${PROJECT}/oobCodes`)).json()).oobCodes;
-const smsCodes = async () =>
-  (await (await fetch(`${AUTH}/emulator/v1/projects/${PROJECT}/verificationCodes`)).json()).verificationCodes;
-const idtk = (path, body) => fetch(
-  `${AUTH}/identitytoolkit.googleapis.com/v1/${path}?key=${KEY}`,
-  {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)},
-).then(async r => ({status: r.status, body: await r.json()}));
-
 // ───────────── البريد الإلكتروني ─────────────
 console.log('\n== البريد: إنشاء حساب وتأكيده ==');
 const EMAIL = 'customer.e2e@example.com';
@@ -147,41 +140,6 @@ await signInWithEmailAndPassword(nonAdmin.auth, EMAIL, ADMIN_SET);
 await rejects('مستخدم عادي ما يقدر يعيّن كلمة مرور غيره',
   httpsCallable(nonAdmin.fns, 'adminPasswordAction')({uid: adminCred.user.uid, action: 'set', password: 'hacked1'}),
   'permission-denied');
-
-// ───────────── رقم الجوال ─────────────
-console.log('\n== الجوال: رمز التحقق ==');
-const PHONE = '+962791234567';
-const OTHER = '+962781111111';
-async function sendCode(phone) {
-  const r = await idtk('accounts:sendVerificationCode', {phoneNumber: phone, recaptchaToken: 'x'});
-  const codes = (await smsCodes()).filter(c => c.sessionInfo === r.body.sessionInfo);
-  return {sessionInfo: r.body.sessionInfo, sent: codes[0]};
-}
-const first = await sendCode(PHONE);
-ok('الرمز أُرسل لنفس الرقم المُدخل', first.sent?.phoneNumber === PHONE, JSON.stringify(first.sent));
-const wrong = await idtk('accounts:signInWithPhoneNumber', {sessionInfo: first.sessionInfo,
-  code: first.sent.code === '000000' ? '111111' : '000000'});
-ok('رمز خاطئ يُرفض', wrong.status === 400 && /INVALID_CODE/.test(wrong.body.error?.message),
-  JSON.stringify(wrong.body));
-const other = await sendCode(OTHER);
-const cross = await idtk('accounts:signInWithPhoneNumber', {sessionInfo: first.sessionInfo, code: other.sent.code});
-ok('رمز رقم آخر ما يدخل هذا الرقم', cross.status === 400 || cross.body.phoneNumber !== PHONE);
-const okSign = await idtk('accounts:signInWithPhoneNumber', {sessionInfo: first.sessionInfo, code: first.sent.code});
-ok('الرمز الصحيح ينشئ الحساب', okSign.status === 200 && okSign.body.isNewUser === true && okSign.body.phoneNumber === PHONE,
-  JSON.stringify(okSign.body));
-const phoneUid = okSign.body.localId;
-const reuse = await idtk('accounts:signInWithPhoneNumber', {sessionInfo: first.sessionInfo, code: first.sent.code});
-console.log('INFO إعادة استخدام نفس الرمز على المحاكي:', reuse.status, reuse.body.error?.message ?? 'قُبل');
-
-console.log('\n== الجوال: خروج ودخول مرة ثانية ==');
-const again = await sendCode(PHONE);
-const again2 = await idtk('accounts:signInWithPhoneNumber', {sessionInfo: again.sessionInfo, code: again.sent.code});
-ok('الدخول الثاني يرجع لنفس الحساب (ليس حساباً جديداً)',
-  again2.body.localId === phoneUid && !again2.body.isNewUser, JSON.stringify(again2.body));
-const st = (await action({uid: phoneUid, action: 'status'})).data;
-ok('حساب الجوال بلا كلمة مرور', st.hasPassword === false && st.phone === PHONE);
-await rejects('المشرف ما يقدر يعيّن كلمة مرور لحساب جوال بلا بريد',
-  action({uid: phoneUid, action: 'set', password: 'whatever1'}), 'failed-precondition');
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

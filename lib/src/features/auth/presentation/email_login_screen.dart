@@ -1,9 +1,11 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../account_type/application/account_type_providers.dart';
 import '../../account_type/domain/account_type.dart';
+import '../../legal/legal_screen.dart';
 import '../application/email_auth_controller.dart';
 import '../domain/auth_failure.dart';
 import 'forgot_password_screen.dart';
@@ -113,10 +115,10 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
       hero: const AuthBadge(icon: Icons.alternate_email_rounded),
       title: switch (accountType) {
         AccountType.customer =>
-          _isSignUp ? 'حساب عميل جديد بالبريد' : 'دخول العميل بالبريد',
+          _isSignUp ? 'حساب عميل جديد' : 'دخول العميل',
         AccountType.stationOwner =>
-          _isSignUp ? 'حساب محطة جديد بالبريد' : 'دخول صاحب المحطة بالبريد',
-        null => _isSignUp ? 'إنشاء حساب بالبريد' : 'الدخول بالبريد الإلكتروني',
+          _isSignUp ? 'حساب محطة جديد' : 'دخول صاحب المحطة',
+        null => _isSignUp ? 'إنشاء حساب' : 'تسجيل الدخول',
       },
       subtitle: _isSignUp
           ? 'اختر بريداً وكلمة مرور لإنشاء حسابك.'
@@ -221,7 +223,53 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 20),
+        const _TermsText(),
       ],
+    );
+  }
+}
+
+class _TermsText extends StatelessWidget {
+  const _TermsText();
+
+  @override
+  Widget build(BuildContext context) {
+    const linkStyle = TextStyle(
+      fontSize: 12.5,
+      color: AppColors.primary,
+      fontWeight: FontWeight.w600,
+    );
+
+    void openLegal(Widget screen) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+    }
+
+    return Text.rich(
+      TextSpan(
+        style: const TextStyle(
+          fontSize: 12.5,
+          color: AppColors.textSecondary,
+          height: 1.7,
+        ),
+        children: [
+          const TextSpan(text: 'بمتابعتك، أنت توافق على '),
+          TextSpan(
+            text: 'شروط الاستخدام',
+            style: linkStyle,
+            recognizer: TapGestureRecognizer()
+              ..onTap = () => openLegal(LegalScreen.terms()),
+          ),
+          const TextSpan(text: ' و '),
+          TextSpan(
+            text: 'سياسة الخصوصية',
+            style: linkStyle,
+            recognizer: TapGestureRecognizer()
+              ..onTap = () => openLegal(LegalScreen.privacy()),
+          ),
+        ],
+      ),
+      textAlign: TextAlign.center,
     );
   }
 }

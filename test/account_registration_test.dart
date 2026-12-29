@@ -1,13 +1,11 @@
-// حساب البريد وحساب الرقم مستقلان: البريد يُنشأ بكلمة مرور فقط (ورقمه
-// للتواصل)، والرقم لا يُنشأ له حساب إلا بعد رمز صحيح.
+// التسجيل بالبريد وكلمة المرور فقط، والرقم في الملف للتواصل لا للدخول.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maak/src/features/account_type/domain/account_type.dart';
 import 'package:maak/src/features/auth/application/auth_providers.dart';
-import 'package:maak/src/features/auth/application/phone_auth_controller.dart';
+import 'package:maak/src/features/auth/application/email_auth_controller.dart';
 import 'package:maak/src/features/auth/data/auth_repository.dart';
-import 'package:maak/src/features/auth/domain/auth_mode.dart';
 import 'package:maak/src/features/auth/presentation/widgets/phone_field.dart';
 import 'package:maak/src/features/onboarding/application/onboarding_providers.dart';
 import 'package:maak/src/features/profile/application/profile_form_controller.dart';
@@ -17,8 +15,6 @@ import 'package:maak/src/features/profile/presentation/profile_completion_screen
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _uid = 'dev-user';
-const _phone = '+962791234567';
-const _code = DevAuthRepository.devOtpCode;
 
 void main() {
   late DevAuthRepository auth;
@@ -59,16 +55,14 @@ void main() {
   }
 
   for (final type in AccountType.values) {
-    test('التسجيل برقم فقط بلا بريد: ${type.id}', () async {
+    test('التسجيل بالبريد وكلمة المرور فقط: ${type.id}', () async {
       final c = container();
-      final phone = c.read(phoneAuthControllerProvider.notifier);
-      expect(await phone.sendOtp(_phone, mode: AuthMode.auto), isTrue);
-      // بلا رمز صحيح لا دخول ولا حساب.
-      expect(await phone.verifyOtp('000000'), isFalse);
-      expect(auth.currentUserId, isNull);
-
-      expect(await phone.verifyOtp(_code), isTrue);
-      expect(auth.hasPassword, isFalse);
+      expect(
+        await c
+            .read(emailAuthControllerProvider.notifier)
+            .register(email: 'a@x.com', password: 'secret1'),
+        isTrue,
+      );
       expect(
         await c.read(profileFormControllerProvider.notifier).submit(
               fullName: 'مستخدم جديد',
@@ -76,22 +70,41 @@ void main() {
               city: 'عمّان',
               district: 'القصبة',
               region: 'أ',
-              phone: auth.currentUserPhone!,
+              email: auth.currentUserEmail!,
             ),
         isTrue,
       );
       final stored = (await profiles.fetch(_uid))!;
       expect(stored.accountType, type);
-      expect(stored.phone, _phone);
-      expect(stored.email, isEmpty);
+      expect(stored.phone, isEmpty);
     });
   }
+
+  test('ضغطتان على الدخول أو التسجيل: طلب واحد فقط', () async {
+    final c = container();
+    final ctrl = c.read(emailAuthControllerProvider.notifier);
+    final results = await Future.wait([
+      ctrl.register(email: 'a@x.com', password: 'secret1'),
+      ctrl.register(email: 'a@x.com', password: 'secret1'),
+    ]);
+    expect(results, [true, false]);
+    expect(c.read(emailAuthControllerProvider).hasError, isFalse);
+  });
+
+  test('كلمة خاطئة ثم صحيحة: يدخل بعد التصحيح', () async {
+    await auth.registerWithEmail(email: 'a@x.com', password: 'secret1');
+    await auth.signOut();
+    final c = container();
+    final ctrl = c.read(emailAuthControllerProvider.notifier);
+    expect(await ctrl.signIn(email: 'a@x.com', password: 'wrong-1'), isFalse);
+    expect(auth.currentUserId, isNull);
+    expect(await ctrl.signIn(email: 'a@x.com', password: 'secret1'), isTrue);
+  });
 
   testWidgets('حساب البريد: رقم التواصل اختياري ولا يطلب رمزاً', (tester) async {
     await tester.runAsync(
         () => auth.registerWithEmail(email: 'a@x.com', password: 'secret1'));
     await pumpCompletion(tester);
-    expect(auth.currentUserPhone, isNull);
     expect(find.text('رقم للتواصل (اختياري)'), findsOneWidget);
 
     // فارغ: لا خطأ عليه. مكتوب خطأ: يُنبَّه.
@@ -106,22 +119,5 @@ void main() {
     await tester.tap(find.text('إنشاء الحساب'));
     await tester.pump();
     expect(find.textContaining('يجب أن يتكوّن'), findsOneWidget);
-  });
-
-  testWidgets('حساب الرقم: لا يُسأل عن رقم تواصل', (tester) async {
-    await tester.runAsync(() async {
-      final s = await auth.sendOtp(_phone);
-      await auth.verifyOtp(verificationId: s.verificationId, code: _code);
-    });
-    await pumpCompletion(tester);
-    expect(find.text('رقم للتواصل (اختياري)'), findsNothing);
-  });
-
-  test('الدخول بالبريد بعد حساب رقم على نفس الجهاز لا يحمل رقمه', () async {
-    final s = await auth.sendOtp(_phone);
-    await auth.verifyOtp(verificationId: s.verificationId, code: _code);
-    await auth.signOut();
-    await auth.registerWithEmail(email: 'a@x.com', password: 'secret1');
-    expect(auth.currentUserPhone, isNull);
   });
 }
