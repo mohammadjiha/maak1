@@ -6,7 +6,15 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import '../domain/order.dart';
 
 abstract class OrderRepository {
+  /// ينشئ الطلب ويعيد معرّفه بعد تأكيد الخادم فقط.
+  ///
+  /// إن حمل [order] معرّفاً (مفتاح المحاولة) فإعادة الإرسال بنفس المعرّف بعد
+  /// انقطاع الشبكة لا تنشئ طلباً ثانياً: إن كان الطلب الأول قد وصل نعيد
+  /// معرّفه كما هو.
   Future<String> place(Order order);
+
+  /// معرّف جديد لطلب لم يُرسل بعد (مفتاح محاولة الإرسال).
+  String newOrderId();
 
   /// طلبات عميل واحد، الأحدث أولاً.
   Stream<List<Order>> watchForCustomer(String customerId);
@@ -74,13 +82,25 @@ class FirestoreOrderRepository implements OrderRepository {
       _firestore.collection('orders');
 
   @override
+  String newOrderId() => _orders.doc().id;
+
+  @override
   Future<String> place(Order order) async {
-    final doc = await _orders.add({
-      ...order.toMap(),
-      // وقت الخادم للترتيب والفلترة بدل ساعة جهاز العميل.
-      'serverCreatedAt': FieldValue.serverTimestamp(),
-    });
-    return doc.id;
+    final ref = order.id.isEmpty ? _orders.doc() : _orders.doc(order.id);
+    // معاملة لا كتابة عادية: الكتابة العادية بلا إنترنت تُحفظ في ذاكرة الجهاز
+    // وتُرسل لاحقاً دون علم العميل (فيعيد الطلب فيتكرّر)، بينما المعاملة
+    // تفشل بوضوح بلا اتصال ولا تنجح إلا بتأكيد الخادم.
+    await _firestore.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      // إعادة محاولة لطلب وصل فعلاً (انقطع الرد لا الطلب): لا نكرّره.
+      if (snap.exists) return;
+      tx.set(ref, {
+        ...order.toMap(),
+        // وقت الخادم للترتيب والفلترة بدل ساعة جهاز العميل.
+        'serverCreatedAt': FieldValue.serverTimestamp(),
+      });
+    }, timeout: const Duration(seconds: 20));
+    return ref.id;
   }
 
   /// تغيير حالة مع توقيت وسجل وحقول إضافية في كتابة واحدة.
@@ -228,7 +248,16 @@ class FirestoreOrderRepository implements OrderRepository {
 
   @override
   Future<void> update(String orderId, Order order) {
-    return _orders.doc(orderId).update(order.toMap());
+    // تعديل العميل لطلبه المعلّق: الحقول القابلة للتعديل فقط (القواعد ترفض
+    // غيرها)، فلا تُعاد كتابة الحالة أو وقت الإنشاء أو بيانات التوصيل.
+    final map = order.toMap();
+    return _orders.doc(orderId).update({
+      for (final key in kOrderEditableFields)
+        if (map.containsKey(key)) key: map[key],
+      if (!map.containsKey('floorNumber')) 'floorNumber': FieldValue.delete(),
+      if (!map.containsKey('addressLandmark'))
+        'addressLandmark': FieldValue.delete(),
+    });
   }
 
   @override
@@ -251,8 +280,12 @@ class DevOrderRepository implements OrderRepository {
   void _emit() => _controller.add(List.unmodifiable(_orders));
 
   @override
+  String newOrderId() => 'o${_nextId++}';
+
+  @override
   Future<String> place(Order order) async {
-    final id = 'o${_nextId++}';
+    if (order.id.isNotEmpty && _findOrNull(order.id) != null) return order.id;
+    final id = order.id.isNotEmpty ? order.id : 'o${_nextId++}';
     _orders.insert(0, Order.fromMap(id, order.toMap()));
     _emit();
     return id;

@@ -58,6 +58,23 @@ enum OrderStatus {
   }
 }
 
+/// حقول الطلب التي يعدّلها العميل قبل قبوله (نفس orderEditKeys في قواعد
+/// Firestore). رسوم التوصيل تبقى كما كانت وقت الطلب.
+const kOrderEditableFields = <String>[
+  'items',
+  'subtotal',
+  'total',
+  'addressLabel',
+  'addressSummary',
+  'addressPhone',
+  'addressLandmark',
+  'location',
+  'floorNumber',
+  'note',
+  'paymentMethod',
+  'editedAt',
+];
+
 /// مدة صلاحية حجز التوصيل بلا نبض: بعدها يستطيع جهاز آخر استلام الطلب
 /// (مثلاً إن انطفأ جهاز المندوب أو أُغلق التطبيق فجأة).
 const kDeliveryLockTtl = Duration(minutes: 3);

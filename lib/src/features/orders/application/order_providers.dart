@@ -174,6 +174,12 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
   @override
   Order? build() => null;
 
+  /// مفتاح المحاولة الحالية: نفس السلة والعنوان والدفع تُرسل بنفس المعرّف
+  /// ورقم الطلب، فإعادة المحاولة بعد انقطاع الرد لا تكرّر الطلب.
+  String? _attemptKey;
+  String? _attemptId;
+  String? _attemptNumber;
+
   Future<Order?> submit({
     required Station station,
     required Address address,
@@ -190,6 +196,7 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
 
       final lines = ref.read(cartProvider(station.id));
       if (lines.isEmpty) throw Exception('السلة فارغة.');
+      if (lines.length > kMaxOrderLines) throw Exception(kMaxOrderLinesMessage);
       // قد تبقى السلة مفتوحة طويلاً: نتحقق لحظة الإرسال لا وقت فتحها.
       if (!station.isOpenNow) {
         throw Exception('المحطة مغلقة الآن، لا يمكن الطلب حتى تفتح.');
@@ -199,10 +206,24 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       final profile = ref.read(currentProfileProvider).value;
       final customerName = profile?.fullName ?? '';
       final now = DateTime.now();
-      final orderNumber = generateOrderNumber(now);
+      final key = [
+        uid,
+        station.id,
+        for (final l in lines) '${l.product.id}:${l.quantity}:${l.product.price}',
+        address.id,
+        floorNumber ?? '',
+        note,
+        paymentMethod.name,
+      ].join('|');
+      if (key != _attemptKey) {
+        _attemptKey = key;
+        _attemptId = ref.read(orderRepositoryProvider).newOrderId();
+        _attemptNumber = generateOrderNumber(now);
+      }
+      final orderNumber = _attemptNumber!;
 
       final order = Order(
-        id: '',
+        id: _attemptId!,
         orderNumber: orderNumber,
         customerId: uid,
         customerName: customerName,
@@ -245,6 +266,7 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
 
       final id = await ref.read(orderRepositoryProvider).place(order);
       final finalOrder = order.copyWith(id: id);
+      _attemptKey = null;
       // التفريغ بعد نجاح الإرسال فقط، وإلا ضاعت السلة عند فشل الشبكة.
       ref.read(cartProvider(station.id).notifier).clear();
       return finalOrder;
