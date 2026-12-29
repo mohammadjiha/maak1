@@ -37,9 +37,15 @@ class _LostResponseRepository extends DevOrderRepository {
   int calls = 0;
   final ids = <String>{};
 
+  /// false: المحاولة الأولى تفشل قبل أن تصل للخادم (لا رد ولا طلب).
+  bool reachServerOnFirstCall = true;
+
   @override
   Future<String> place(Order order) async {
     calls++;
+    if (calls == 1 && !reachServerOnFirstCall) {
+      throw Exception('لا يوجد اتصال');
+    }
     final id = await super.place(order);
     ids.add(id);
     if (calls == 1) throw Exception('انقطع الاتصال');
@@ -182,15 +188,36 @@ void main() {
       expect(stored.single.orderNumber, second.orderNumber);
     });
 
-    test('سلة مختلفة بعد فشل = محاولة جديدة بمعرّف جديد', () async {
+    test('وصل الطلب وضاع الرد ثم تغيّرت السلة: لا طلب مكرّر، وتُطرح أصنافه',
+        () async {
       final cart = container.read(cartProvider(station.id).notifier);
       // 5 و6 فوق الحد الأدنى لمحطة النقاء (5 قطع) الذي يُفحص لحظة الإرسال.
       cart.setQuantity(demoProducts[0], 5);
-      await submit(); // فشل الرد
+      await submit(); // وصل للخادم، والرد ضاع
+      cart.setQuantity(demoProducts[0], 6);
+      // كان هذا ينشئ طلباً ثانياً (نفس الخمس قطع مرتين). الآن نكتشف أن
+      // المحاولة السابقة وصلت، فنطرح ما أُرسل ونخبر العميل.
+      final again = await submit();
+      expect(again, isNull);
+      expect(orders.ids, hasLength(1));
+      expect('${container.read(placeOrderProvider).error}',
+          contains('وصل للمحطة فعلاً'));
+      expect(cart.quantityOf(demoProducts[0].id), 1,
+          reason: 'القطعة المضافة بعد الإرسال تبقى');
+    });
+
+    test('سلة مختلفة بعد فشل لم يصل للخادم = محاولة جديدة بمعرّف جديد',
+        () async {
+      orders.reachServerOnFirstCall = false;
+      final cart = container.read(cartProvider(station.id).notifier);
+      cart.setQuantity(demoProducts[0], 5);
+      expect(await submit(), isNull);
+      expect(orders.ids, isEmpty);
       cart.setQuantity(demoProducts[0], 6);
       final order = await submit();
       expect(order, isNotNull);
-      expect(orders.ids, hasLength(2));
+      expect(orders.ids, hasLength(1));
+      expect(order!.items.single.quantity, 6);
     });
   });
 }

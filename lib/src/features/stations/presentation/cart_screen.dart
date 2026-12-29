@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/ui/app_dialogs.dart';
 import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../../core/ui/ds.dart';
@@ -21,14 +22,23 @@ import '../../orders/presentation/order_success_dialog.dart';
 import '../application/cart_providers.dart';
 import '../application/station_providers.dart';
 import '../domain/station.dart';
+import 'station_detail_screen.dart';
 import 'widgets/station_offline_banner.dart';
 
 /// السلة: المنتجات، التوصيل، الملاحظات، الدفع، الملخّص، ثم زر تأكيد
 /// يحمل المبلغ النهائي كي لا يتفاجأ العميل.
 class CartScreen extends ConsumerStatefulWidget {
-  const CartScreen({super.key, required this.station});
+  const CartScreen({
+    super.key,
+    required this.station,
+    this.openedFromStation = true,
+  });
 
   final Station station;
+
+  /// فُتحت من صفحة المحطة (فالرجوع يعيد إليها)، أو من «سلتي» فـ«أضف المزيد»
+  /// يفتح صفحة هذه المحطة.
+  final bool openedFromStation;
 
   @override
   ConsumerState<CartScreen> createState() => _CartScreenState();
@@ -87,9 +97,29 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        actions: [
+          if (lines.isNotEmpty)
+            IconButton(
+              key: const ValueKey('clear-station-cart'),
+              tooltip: 'إفراغ سلة المحطة',
+              icon: const Icon(Icons.delete_sweep_outlined),
+              onPressed: () async {
+                final ok = await confirmAction(
+                  context,
+                  title: 'إفراغ سلة ${live.name}؟',
+                  message: 'تُحذف أصناف هذه المحطة وحدها، وتبقى سلالك من '
+                      'المحطات الأخرى كما هي.',
+                  confirmLabel: 'إفراغ',
+                );
+                if (!ok) return;
+                HapticFeedback.selectionClick();
+                ref.read(cartProvider(live.id).notifier).clear();
+              },
+            ),
+        ],
         title: Column(
           children: [
-            const Text('سلّتك'),
+            const Text('سلة المحطة'),
             Text(
               live.name,
               style: const TextStyle(
@@ -102,7 +132,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         ),
       ),
       body: lines.isEmpty
-          ? const _EmptyCart()
+          ? _EmptyCart(onBack: () => _continueShopping(context, live))
           : ListView(
               padding: EdgeInsets.fromLTRB(
                 context.pagePadding,
@@ -131,7 +161,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   title: 'المنتجات',
                   padding: const EdgeInsets.only(top: 8, bottom: 10),
                   actionLabel: '+ أضف المزيد',
-                  onAction: () => Navigator.of(context).maybePop(),
+                  onAction: () => _continueShopping(context, live),
                 ),
                 AppCard(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -249,6 +279,18 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                               : null,
             ),
     );
+  }
+}
+
+/// متابعة التسوّق من نفس المحطة: رجوع لصفحتها إن فُتحت السلة منها.
+extension on _CartScreenState {
+  void _continueShopping(BuildContext context, Station station) {
+    if (widget.openedFromStation) {
+      Navigator.of(context).maybePop();
+    } else {
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+          builder: (_) => StationDetailScreen(initialStation: station)));
+    }
   }
 }
 
@@ -1083,7 +1125,7 @@ class _ConfirmBar extends ConsumerWidget {
                         ),
                       )
                     : Text(
-                        'تأكيد الطلب · ${total.toStringAsFixed(2)} د.أ',
+                        'تأكيد طلب المحطة · ${total.toStringAsFixed(2)} د.أ',
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -1099,7 +1141,9 @@ class _ConfirmBar extends ConsumerWidget {
 }
 
 class _EmptyCart extends StatelessWidget {
-  const _EmptyCart();
+  const _EmptyCart({required this.onBack});
+
+  final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -1121,18 +1165,19 @@ class _EmptyCart extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             const Text(
-              'سلّتك فارغة',
+              'لم تضف منتجات من هذه المحطة بعد',
+              textAlign: TextAlign.center,
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 6),
             const Text(
-              'أضف منتجات من المحطة لتكمل طلبك.',
+              'سلالك من المحطات الأخرى محفوظة في «سلتي».',
               style: TextStyle(color: AppColors.textSecondary),
             ),
             const SizedBox(height: 18),
             OutlinedButton(
-              onPressed: () => Navigator.of(context).maybePop(),
-              child: const Text('رجوع للمحطة'),
+              onPressed: onBack,
+              child: const Text('تسوّق من المحطة'),
             ),
           ],
         ),

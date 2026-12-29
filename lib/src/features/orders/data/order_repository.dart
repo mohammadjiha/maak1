@@ -16,6 +16,10 @@ abstract class OrderRepository {
   /// معرّف جديد لطلب لم يُرسل بعد (مفتاح محاولة الإرسال).
   String newOrderId();
 
+  /// هل وصل الطلب [orderId] للخادم؟ يقرأ من الخادم لا من كاش الجهاز، ليعرف
+  /// التطبيق أن محاولة سابقة انقطع ردّها نجحت فعلاً.
+  Future<bool> existsOnServer(String orderId);
+
   /// طلبات عميل واحد، الأحدث أولاً.
   Stream<List<Order>> watchForCustomer(String customerId);
 
@@ -83,6 +87,15 @@ class FirestoreOrderRepository implements OrderRepository {
 
   @override
   String newOrderId() => _orders.doc().id;
+
+  @override
+  Future<bool> existsOnServer(String orderId) async {
+    final snap = await _orders
+        .doc(orderId)
+        .get(const GetOptions(source: Source.server))
+        .timeout(const Duration(seconds: 15));
+    return snap.exists;
+  }
 
   @override
   Future<String> place(Order order) async {
@@ -284,6 +297,10 @@ class DevOrderRepository implements OrderRepository {
 
   @override
   String newOrderId() => 'o${_nextId++}';
+
+  @override
+  Future<bool> existsOnServer(String orderId) async =>
+      _findOrNull(orderId) != null;
 
   @override
   Future<String> place(Order order) async {

@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../addresses/domain/address.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../onboarding/application/onboarding_providers.dart';
 import '../../profile/application/profile_providers.dart';
 import '../../stations/application/cart_providers.dart';
 import '../../stations/application/station_providers.dart';
@@ -177,9 +180,13 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
 
   /// مفتاح المحاولة الحالية: نفس السلة والعنوان والدفع تُرسل بنفس المعرّف
   /// ورقم الطلب، فإعادة المحاولة بعد انقطاع الرد لا تكرّر الطلب.
-  String? _attemptKey;
-  String? _attemptId;
-  String? _attemptNumber;
+  ///
+  /// المحاولة تُحفظ لكل محطة على الجهاز (لا في الذاكرة فقط): لو أُغلق التطبيق
+  /// بعد أن وصل الطلب للخادم وقبل أن يصل الرد، نعرف عند الفتح التالي أن
+  /// الطلب موجود فلا نكرّره ولا نُبقي أصنافه في السلة.
+  final Map<String, CheckoutAttempt> _memoryAttempts = {};
+
+  CheckoutAttempts get _attempts => CheckoutAttempts(ref, _memoryAttempts);
 
   Future<Order?> submit({
     required Station station,
@@ -196,6 +203,7 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       final uid = ref.read(authRepositoryProvider).currentUserId;
       if (uid == null) throw Exception('انتهت الجلسة، سجّل الدخول من جديد.');
 
+      // لقطة السلة لحظة الضغط: هذا نطاق الطلب. ما يُضاف بعدها يبقى في السلة.
       final lines = ref.read(cartProvider(station.id));
       if (lines.isEmpty) throw Exception('السلة فارغة.');
       if (lines.length > kMaxOrderLines) throw Exception(kMaxOrderLinesMessage);
@@ -226,15 +234,38 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         paymentMethod.name,
         if (wantsFloor) '${floor!.productId}:${floor.fee}',
       ].join('|');
-      if (key != _attemptKey) {
-        _attemptKey = key;
-        _attemptId = ref.read(orderRepositoryProvider).newOrderId();
-        _attemptNumber = generateOrderNumber(now);
+      final repo = ref.read(orderRepositoryProvider);
+      var attempt = _attempts.load(uid, station.id);
+      if (attempt != null && attempt.key != key) {
+        // محاولة سابقة بمحتوى مختلف: هل وصلت للخادم رغم أن ردّها لم يصل؟
+        final bool reached;
+        try {
+          reached = await repo.existsOnServer(attempt.id);
+        } catch (_) {
+          throw Exception(_offlineMessage);
+        }
+        if (reached) {
+          ref
+              .read(cartProvider(station.id).notifier)
+              .removePurchased(attempt.items);
+          _attempts.clear(uid, station.id);
+          throw Exception('طلبك السابق من ${station.name} وصل للمحطة فعلاً '
+              '(رقم ${attempt.number}) فأزلنا أصنافه من السلة. تابعه من '
+              '«طلباتي»، وراجع ما بقي في السلة قبل طلب جديد.');
+        }
+        attempt = null;
       }
-      final orderNumber = _attemptNumber!;
+      attempt ??= CheckoutAttempt(
+        key: key,
+        id: repo.newOrderId(),
+        number: generateOrderNumber(now),
+        items: {for (final l in lines) l.product.id: l.quantity},
+      );
+      _attempts.save(uid, station.id, attempt);
+      final orderNumber = attempt.number;
 
       final order = Order(
-        id: _attemptId!,
+        id: attempt.id,
         orderNumber: orderNumber,
         customerId: uid,
         customerName: customerName,
@@ -279,7 +310,7 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
 
       final String id;
       try {
-        id = await ref.read(orderRepositoryProvider).place(order);
+        id = await repo.place(order);
       } on FirebaseException catch (e) {
         // الخادم رفض الطلب رغم أن السلة طابقت المنتجات والأسعار الحالية:
         // السبب عادة حالة المحطة (مغلقة أو موقوفة أو بلا صاحب حساب مفعّل،
@@ -291,9 +322,13 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         rethrow;
       }
       final finalOrder = order.copyWith(id: id);
-      _attemptKey = null;
-      // التفريغ بعد نجاح الإرسال فقط، وإلا ضاعت السلة عند فشل الشبكة.
-      ref.read(cartProvider(station.id).notifier).clear();
+      _attempts.clear(uid, station.id);
+      // بعد نجاح الإرسال فقط، وإلا ضاعت السلة عند فشل الشبكة. نطرح الكميات
+      // التي أُرسلت فعلاً: ما أضافه العميل أثناء الإرسال يبقى، وسلال المحطات
+      // الأخرى لا تُمسّ.
+      ref
+          .read(cartProvider(station.id).notifier)
+          .removePurchased(attempt.items);
       return finalOrder;
     });
 
@@ -462,5 +497,87 @@ class UpdateOrderController extends AsyncNotifier<void> {
 
     state = result;
     return !result.hasError;
+  }
+}
+
+/// محاولة إرسال طلب لمحطة واحدة: معرّف الطلب ورقمه ثابتان لنفس المحتوى،
+/// والكميات التي أُرسلت (لتُطرح من السلة بعد النجاح).
+class CheckoutAttempt {
+  const CheckoutAttempt({
+    required this.key,
+    required this.id,
+    required this.number,
+    required this.items,
+  });
+
+  final String key;
+  final String id;
+  final String number;
+
+  /// معرّف المنتج ← الكمية المرسلة.
+  final Map<String, int> items;
+
+  Map<String, dynamic> toJson() =>
+      {'key': key, 'id': id, 'number': number, 'items': items};
+
+  static CheckoutAttempt? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final items = json['items'];
+    if (json['key'] is! String || json['id'] is! String || items is! Map) {
+      return null;
+    }
+    return CheckoutAttempt(
+      key: json['key'] as String,
+      id: json['id'] as String,
+      number: json['number'] as String? ?? '',
+      items: {
+        for (final e in items.entries)
+          if (e.key is String && e.value is int) e.key as String: e.value as int,
+      },
+    );
+  }
+}
+
+/// تخزين محاولات الإرسال لكل حساب ومحطة على الجهاز (وفي الذاكرة إن لم يتوفر).
+class CheckoutAttempts {
+  CheckoutAttempts(this._ref, this._memory);
+
+  final Ref _ref;
+  final Map<String, CheckoutAttempt> _memory;
+
+  static String storageKey(String uid, String stationId) =>
+      'checkout_attempt_v1_${uid}_$stationId';
+
+  SharedPreferences? get _prefs {
+    try {
+      return _ref.read(sharedPreferencesProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  CheckoutAttempt? load(String uid, String stationId) {
+    final key = storageKey(uid, stationId);
+    final prefs = _prefs;
+    if (prefs == null) return _memory[key];
+    final raw = prefs.getString(key);
+    if (raw == null) return null;
+    try {
+      return CheckoutAttempt.fromJson(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void save(String uid, String stationId, CheckoutAttempt attempt) {
+    final key = storageKey(uid, stationId);
+    _memory[key] = attempt;
+    _prefs?.setString(key, jsonEncode(attempt.toJson()));
+  }
+
+  void clear(String uid, String stationId) {
+    final key = storageKey(uid, stationId);
+    _memory.remove(key);
+    _prefs?.remove(key);
   }
 }

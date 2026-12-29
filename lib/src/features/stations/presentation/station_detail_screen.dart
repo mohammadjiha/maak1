@@ -28,6 +28,7 @@ import '../application/favorites_provider.dart';
 import '../domain/product.dart';
 import '../domain/station.dart';
 import 'cart_screen.dart';
+import 'my_carts_screen.dart';
 import 'widgets/product_tile.dart';
 import 'widgets/station_hero.dart';
 import 'widgets/station_offline_banner.dart';
@@ -786,21 +787,41 @@ class _CartBar extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'عرض السلة',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                    ),
+                // سلة هذه المحطة وحدها: اسمها، عدد قطعها ومجموع منتجاتها.
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'سلة ${station.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${cartPiecesLabel(count)} · ${total.toStringAsFixed(2)} د.أ',
+                        key: const ValueKey('station-cart-bar-summary'),
+                        maxLines: 1,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                Text(
-                  '${total.toStringAsFixed(2)} د.أ',
-                  style: const TextStyle(
+                const Text(
+                  'عرض السلة',
+                  style: TextStyle(
                     color: Colors.white,
-                    fontSize: 15.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

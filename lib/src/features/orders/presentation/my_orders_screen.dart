@@ -385,9 +385,9 @@ class _OrderCard extends ConsumerWidget {
         }
         return;
       }
+      // من الخادم لا من كاش الجهاز: إعادة الطلب تضيف للسلة بأسعار اليوم.
       final products = (await repo
-              .watchProducts(order.stationId)
-              .first
+              .fetchProducts(order.stationId)
               .timeout(const Duration(seconds: 10)))
           .where((p) => p.published && p.isAvailable)
           .toList();
