@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/application/auth_providers.dart';
 import '../../../core/ui/ds.dart';
 import '../../alerts/presentation/order_alerts_listener.dart';
 import '../../alerts/presentation/support_alerts_listener.dart';
@@ -15,7 +16,11 @@ import '../../profile/presentation/profile_screen.dart';
 class OwnerTabIndexNotifier extends Notifier<int> {
   // نبدأ بتبويب الطلبات: أهم ما يحتاجه صاحب المحطة لحظة فتح التطبيق.
   @override
-  int build() => 1;
+  int build() {
+    // حساب آخر على نفس الجهاز يبدأ من التبويب الأول لا من تبويب من سبقه.
+    ref.watch(authStateProvider.select((user) => user.value));
+    return 1;
+  }
 
   void select(int index) => state = index;
 }

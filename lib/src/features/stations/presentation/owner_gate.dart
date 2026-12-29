@@ -41,7 +41,21 @@ class OwnerGate extends ConsumerWidget {
           error: (error, _) => _StationLoadError(error: error),
           data: (station) {
             if (station == null) return const _SubmitScreen();
+            // محطة حظرها المشرف قبل اعتمادها: ليست «قيد المراجعة».
+            if (station.blocked && !station.isVerified) {
+              return const _BlockedStationScreen();
+            }
             if (!station.isVerified) return _PendingScreen(station: station);
+            // معتمدة ثم حُظرت: تبقى اللوحة ليُنهي طلباته الجارية، مع تنبيه
+            // واضح؛ القواعد تمنعه من إعادة فتحها أو تعديلها.
+            if (station.blocked) {
+              return const Column(
+                children: [
+                  _BlockedStationBanner(),
+                  Expanded(child: OwnerShell()),
+                ],
+              );
+            }
             return const OwnerShell();
           },
         );
@@ -361,6 +375,52 @@ class _StepsCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// تنبيه أعلى لوحة محطة محظورة.
+class _BlockedStationBanner extends StatelessWidget {
+  const _BlockedStationBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Material(
+      color: AppColors.dangerSoft,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Text(
+            'أوقفت إدارة غيث محطتك، فلا تستقبل طلبات جديدة. يمكنك إنهاء '
+            'طلباتك الجارية والتواصل مع الدعم.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                fontSize: 13, height: 1.5, color: AppColors.dangerInk),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// محطة أغلقتها إدارة غيث: لا تُفتح لوحتها حتى يرفع المشرف الإغلاق.
+class _BlockedStationScreen extends ConsumerWidget {
+  const _BlockedStationScreen();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return AuthScaffold(
+      centerHeader: true,
+      hero: const AuthBadge(icon: Icons.block_rounded),
+      title: 'محطتك مغلقة',
+      subtitle: 'أغلقت إدارة غيث هذه المحطة، فلا تستقبل طلبات ولا يمكن '
+          'تعديلها حالياً. إذا بتعتقد إنه في خطأ، تواصل مع الدعم.',
+      bottom: TextButton(
+        onPressed: () => ref.read(authRepositoryProvider).signOut(),
+        child: const Text('تسجيل الخروج'),
+      ),
+      children: const [],
     );
   }
 }

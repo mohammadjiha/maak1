@@ -31,14 +31,16 @@ final reportsLocalCacheProvider = Provider<ReportsLocalCache>((ref) {
 /// معرّف محطة صاحب الحساب الحالي، مع تراجع لمحطة العرض في وضع التطوير.
 final ownerStationIdProvider = Provider<String?>((ref) {
   final profile = ref.watch(currentProfileProvider).value;
-  final fromProfile = profile?.stationId;
-  if (fromProfile != null && fromProfile.isNotEmpty) return fromProfile;
-  if (!ref.watch(firebaseReadyProvider)) return 'naqaa';
-  // معرّف المحطة = uid صاحبها (تفرضه القواعد). إن ضاع الربط من الملف (حُذف
-  // ملفه ثم أكمله من جديد، أو فشلت كتابة الربط بعد إنشاء المحطة) نجد محطته
-  // القائمة بدل أن يُطلب منه إنشاؤها ثانيةً فيُكتب فوقها.
-  if (profile?.accountType == AccountType.stationOwner) return profile!.uid;
-  return null;
+  if (!ref.watch(firebaseReadyProvider)) {
+    final fromProfile = profile?.stationId;
+    return fromProfile != null && fromProfile.isNotEmpty ? fromProfile : 'naqaa';
+  }
+  // نوع الحساب المخزّن هو الحكم: العميل لا لوحة محطة له ولو حمل ملفه stationId.
+  if (profile?.accountType != AccountType.stationOwner) return null;
+  // القواعد تسمح بربط الملف بمحطة صاحبه فقط. إن ضاع الربط (حُذف ملفه ثم
+  // أكمله، أو فشلت كتابته بعد إنشاء المحطة) فمعرّف محطته هو uid.
+  final linked = profile!.stationId;
+  return linked != null && linked.isNotEmpty ? linked : profile.uid;
 });
 
 /// طلبات محطة صاحب الحساب، متابَعة لحظياً.

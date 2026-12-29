@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../auth/application/email_auth_controller.dart';
+import '../../auth/application/phone_auth_controller.dart';
 import '../../auth/domain/auth_mode.dart';
 import '../../auth/presentation/login_screen.dart';
 import '../../auth/presentation/widgets/auth_scaffold.dart';
@@ -22,6 +24,9 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
   AccountType _selected = AccountType.customer;
 
   Future<void> _openAuth(AuthMode mode) async {
+    // كل محاولة تبدأ نظيفة: لا رقم ولا رمز ولا خطأ من محاولة أو مستخدم سابق.
+    ref.read(phoneAuthControllerProvider.notifier).reset();
+    ref.invalidate(emailAuthControllerProvider);
     await ref.read(accountTypeProvider.notifier).select(_selected);
     if (!mounted) return;
     Navigator.of(context).push(

@@ -6,6 +6,7 @@ import '../../../core/notifications/push_service.dart';
 import '../../alerts/data/alerts_remote.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/domain/auth_failure.dart';
+import '../../reports/application/reports_providers.dart';
 
 final accountDeletionProvider =
     AsyncNotifierProvider<AccountDeletionController, void>(
@@ -46,6 +47,19 @@ class AccountDeletionController extends AsyncNotifier<void> {
         // نفصل توكن الجهاز قبل حذف الملف، فلا يُعاد إنشاؤه عند تجديد التوكن.
         if (!kIsWeb) await ref.read(pushServiceProvider).forgetDevice();
         final db = FirebaseFirestore.instance;
+        // محطة صاحب الحساب تُغلق قبل حذف ملفه: بعده لا يملك تعديلها، وتبقى
+        // تستقبل طلبات لا أحد يعالجها. حذفها النهائي للمشرف.
+        final stationId = ref.read(ownerStationIdProvider);
+        if (stationId != null) {
+          final station = db.collection('stations').doc(stationId);
+          final snapshot =
+              await station.get(const GetOptions(source: Source.server));
+          if (snapshot.exists &&
+              snapshot.data()!['isOpen'] == true &&
+              !(snapshot.data()!['blocked'] as bool? ?? false)) {
+            await station.update({'isOpen': false});
+          }
+        }
         // سجل التنبيهات على الحساب.
         await FirestoreAlertsRemote(db).clear(uid);
         // حذف العناوين (مجموعة فرعية) ثم مستند المستخدم.

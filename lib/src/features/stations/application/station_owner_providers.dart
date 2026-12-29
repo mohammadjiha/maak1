@@ -48,6 +48,7 @@ class CreateStationController extends AsyncNotifier<void> {
   FutureOr<void> build() {}
 
   Future<bool> create() async {
+    if (state.isLoading) return false;
     state = const AsyncValue.loading();
 
     final result = await AsyncValue.guard(() async {
@@ -62,6 +63,18 @@ class CreateStationController extends AsyncNotifier<void> {
       final profile = ref.read(currentProfileProvider).value;
       final firestore = FirebaseFirestore.instance;
       final stationRef = firestore.collection('stations').doc(uid);
+
+      // المحطة موجودة على الخادم (ظهرت الشاشة من كاش قديم، أو ضغطة مكررة،
+      // أو جهاز آخر): لا نكتب فوق بياناتها ولا نضيف منتجات مكررة، نربطها فقط.
+      final existing =
+          await stationRef.get(const GetOptions(source: Source.server));
+      if (existing.exists) {
+        await firestore
+            .collection('users')
+            .doc(uid)
+            .set({'stationId': uid}, SetOptions(merge: true));
+        return;
+      }
 
       await stationRef.set({
         'name': profile == null || profile.fullName.isEmpty

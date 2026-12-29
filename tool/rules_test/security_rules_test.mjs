@@ -68,6 +68,63 @@ await t('other user cannot read alerts', assertFails(import('firebase/firestore'
 await t('other user cannot plant an alert', assertFails(setDoc(doc(owner,'users/cust/alerts/x'),alertDoc)));
 await t('alert rejects unknown fields', assertFails(setDoc(doc(cust,'users/cust/alerts/a2'),{...alertDoc,evil:1})));
 await t('user deletes own alert', assertSucceeds(import('firebase/firestore').then(m=>m.deleteDoc(doc(cust,'users/cust/alerts/a1')))));
+// ───── فصل الأدوار والهوية (مراجعة المصادقة قبل الإطلاق) ─────
+await env.withSecurityRulesDisabled(async c=>{
+  const db=c.firestore();
+  await setDoc(doc(db,'users/vown'),{fullName:'Verified Owner',accountType:'station_owner',city:'a',region:'b',stationId:'vown'});
+  await setDoc(doc(db,'stations/vown'),{ownerId:'vown',name:'V',isVerified:true,blocked:false,rating:0,ratingCount:0,isOpen:true});
+  await setDoc(doc(db,'users/bown'),{fullName:'Blocked Station',accountType:'station_owner',city:'a',region:'b'});
+  await setDoc(doc(db,'stations/bown'),{ownerId:'bown',name:'B',isVerified:true,blocked:true,rating:0,ratingCount:0,isOpen:false});
+});
+const profile = (type, extra={}) => ({fullName:'New Person',accountType:type,city:'a',district:'d',region:'b',...extra});
+const newStation = uid => ({ownerId:uid,name:'X',isVerified:false,blocked:false,rating:0,ratingCount:0});
+const order = st => ({customerId:'cust',stationId:st,status:'pending',total:5,items:[]});
+// هوية مُثبتة فقط تنشئ ملفاً
+const unverifiedEmail = env.authenticatedContext('ue',{email:'x@example.com',email_verified:false}).firestore();
+const verifiedEmail = env.authenticatedContext('ve',{email:'y@example.com',email_verified:true}).firestore();
+const phoneUser = env.authenticatedContext('pu',{phone_number:'+962793333333'}).firestore();
+await t('unverified email cannot create a profile', assertFails(setDoc(doc(unverifiedEmail,'users/ue'),profile('customer'))));
+await t('verified email creates a customer profile', assertSucceeds(setDoc(doc(verifiedEmail,'users/ve'),profile('customer'))));
+await t('verified phone creates a station-owner profile', assertSucceeds(setDoc(doc(phoneUser,'users/pu'),profile('station_owner'))));
+await t('profile cannot link to someone else\'s station', assertFails(setDoc(doc(phoneUser,'users/pu'),{stationId:'vown'},{merge:true})));
+await t('owner links profile to own station', assertSucceeds(setDoc(doc(phoneUser,'users/pu'),{stationId:'pu'},{merge:true})));
+await t('existing owner cannot switch self to customer', assertFails(setDoc(doc(owner,'users/owner'),profile('customer'))));
+await t('existing customer cannot switch self to owner', assertFails(setDoc(doc(cust,'users/cust'),profile('station_owner'))));
+// محطة قديمة بمعرّف غير uid صاحبها تبقى مربوطة به
+await env.withSecurityRulesDisabled(async c=>{ const db=c.firestore();
+  await setDoc(doc(db,'users/legacy'),{fullName:'Legacy Owner',accountType:'station_owner',city:'a',region:'b',stationId:'old-id'});
+  await setDoc(doc(db,'stations/old-id'),{ownerId:'legacy',name:'L',isVerified:true,blocked:false,rating:0,ratingCount:0}); });
+const legacy = env.authenticatedContext('legacy').firestore();
+await t('legacy owner still edits own profile', assertSucceeds(updateDoc(doc(legacy,'users/legacy'),{fullName:'Legacy Renamed'})));
+await t('legacy owner still edits own station', assertSucceeds(updateDoc(doc(legacy,'stations/old-id'),{name:'L2'})));
+await t('existing user without station edits own profile', assertSucceeds(updateDoc(doc(cust,'users/cust'),{fullName:'Cust Renamed'})));
+await t('customer cannot subscribe as a station', assertFails(setDoc(doc(cust,'subscriptions/cx'),{ownerId:'cust',planId:'p1',price:10,durationMonths:1,status:'active',autoRenew:false,expiresAt:ok})));
+// هوية بلا ملف لا تحصل على صلاحيات
+const noProfile = env.authenticatedContext('np',{phone_number:'+962794444444'}).firestore();
+await t('identity without profile cannot order', assertFails(setDoc(doc(noProfile,'orders/np1'),{...order('vown'),customerId:'np'})));
+await t('identity without profile cannot create a station', assertFails(setDoc(doc(noProfile,'stations/np'),newStation('np'))));
+await t('identity without profile cannot open a ticket', assertFails(setDoc(doc(noProfile,'tickets/np1'),{customerId:'np',subject:'s'})));
+await t('identity without profile can still index its own number', assertSucceeds(setDoc(doc(noProfile,'phone_index/'+fp('+962794444444')),{uid:'np'})));
+// العميل لا ينشئ محطة ولا يديرها
+await t('customer cannot create a station', assertFails(setDoc(doc(cust,'stations/cust'),newStation('cust'))));
+await t('new owner creates own station', assertSucceeds(setDoc(doc(phoneUser,'stations/pu'),newStation('pu'))));
+await env.withSecurityRulesDisabled(async c=>{ await setDoc(doc(c.firestore(),'users/demoted'),{fullName:'Demoted',accountType:'customer',city:'a',region:'b'});
+  await setDoc(doc(c.firestore(),'stations/demoted'),{ownerId:'demoted',name:'D',isVerified:true,blocked:false,rating:0,ratingCount:0}); });
+const demoted = env.authenticatedContext('demoted').firestore();
+await t('customer (admin-demoted) cannot edit a station it still owns', assertFails(updateDoc(doc(demoted,'stations/demoted'),{name:'hack'})));
+await t('customer cannot add products to a station', assertFails(setDoc(doc(demoted,'stations/demoted/products/p'),{name:'x',price:1})));
+// المحطة المغلقة
+const bown = env.authenticatedContext('bown').firestore();
+await t('owner cannot reopen a blocked station', assertFails(updateDoc(doc(bown,'stations/bown'),{isOpen:true})));
+await t('owner cannot edit products of a blocked station', assertFails(setDoc(doc(bown,'stations/bown/products/p'),{name:'x',price:1})));
+const vown = env.authenticatedContext('vown').firestore();
+await t('owner of an open station edits it', assertSucceeds(updateDoc(doc(vown,'stations/vown'),{isOpen:false})));
+// الطلبات تذهب لمحطات معتمدة فقط
+await t('customer orders from a verified station', assertSucceeds(setDoc(doc(cust,'orders/n1'),order('vown'))));
+await t('customer cannot order from an unverified station', assertFails(setDoc(doc(cust,'orders/n2'),order('owner'))));
+await t('customer cannot order from a blocked station', assertFails(setDoc(doc(cust,'orders/n3'),order('bown'))));
+await t('customer cannot order from a missing station', assertFails(setDoc(doc(cust,'orders/n4'),order('nope'))));
+await t('admin can still place a test order anywhere', assertSucceeds(setDoc(doc(admin,'orders/n5'),{...order('owner'),isTest:true})));
 // storage
 const sc = env.authenticatedContext('cust').storage();
 const so = env.authenticatedContext('owner').storage();

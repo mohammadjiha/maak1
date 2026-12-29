@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/ds.dart';
 import '../application/email_auth_controller.dart';
+import '../application/phone_auth_controller.dart';
+import '../domain/auth_mode.dart';
 import 'login_screen.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/auth_text_field.dart';
@@ -108,12 +110,20 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       hero: const AuthBadge(icon: Icons.smartphone_rounded),
       title: 'حسابك لا يحتاج كلمة مرور',
       subtitle: 'الحسابات المسجّلة برقم الهاتف تدخل برمز تحقق يصلك برسالة في '
-          'كل مرة، فلا يوجد ما يُستعاد.',
+          'كل مرة، فلا يوجد ما يُستعاد. أدخل رقمك وبندخّلك على حسابك كما هو، '
+          'عميلاً كان أو صاحب محطة.',
       children: [
         ElevatedButton(
-          onPressed: () => Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const LoginScreen()),
-          ),
+          // وضع «الدخول» لا «المتابعة»: الاستعادة لا تنشئ حساباً جديداً.
+          // الرقم غير المسجّل يُرفض بعد الرمز ويُحذف ما أنشأه Firebase له.
+          onPressed: () {
+            ref.read(phoneAuthControllerProvider.notifier).reset();
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (_) => const LoginScreen(mode: AuthMode.signIn),
+              ),
+            );
+          },
           child: const Text('الدخول برمز التحقق'),
         ),
       ],
@@ -154,9 +164,11 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       centerHeader: true,
       hero: const AuthBadge(icon: Icons.mark_email_read_outlined),
       title: 'تحقّق من بريدك',
+      // نفس الرد سواء كان البريد مسجّلاً أم لا، فلا تكشف الشاشة الحسابات.
       subtitle:
-          'أرسلنا رابط إعادة تعيين كلمة المرور إلى ${_emailController.text.trim()}. '
-          'إن لم تجد الرسالة، تفقّد مجلد البريد المزعج.',
+          'إذا كان ${_emailController.text.trim()} مسجّلاً لدينا بكلمة مرور، '
+          'يصلك عليه رابط لتعيين كلمة مرور جديدة. إن لم تجد الرسالة، تفقّد '
+          'مجلد البريد المزعج.',
       children: [
         ElevatedButton(
           onPressed: () => Navigator.of(context).pop(),

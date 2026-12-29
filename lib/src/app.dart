@@ -8,9 +8,9 @@ import 'dart:async';
 import 'core/notifications/push_service.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
-import 'core/ui/app_snack.dart';
 import 'features/account_type/application/account_type_providers.dart';
 import 'features/account_type/presentation/account_type_screen.dart';
+import 'features/account_type/presentation/role_mismatch_screen.dart';
 import 'features/account_type/domain/account_type.dart';
 import 'features/admin/application/admin_providers.dart';
 import 'features/admin/presentation/admin_home.dart';
@@ -67,6 +67,12 @@ class _AppEntry extends ConsumerStatefulWidget {
 
 class _AppEntryState extends ConsumerState<_AppEntry> {
   bool _splashDone = false;
+
+  /// دخل حساب مكتمل في هذه الجلسة.
+  bool _hadProfile = false;
+
+  void _closeProtectedScreens() =>
+      appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
   final _tapSubs = <StreamSubscription<String>>[];
 
   @override
@@ -115,25 +121,15 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
   }
 
   /// نوع الحساب الفعلي هو المحفوظ في ملفه، لا ما اختير قبل الدخول. من اختار
-  /// «صاحب محطة» ودخل برقم حساب عميل (أو العكس) يُبلَّغ بدل أن تتغيّر
-  /// الواجهة بصمت، ونحدّث الاختيار المحفوظ ليطابق الحساب.
+  /// «صاحب محطة» ودخل برقم حساب عميل (أو العكس) تظهر له شاشة توضيح قبل
+  /// واجهته، بدل أن تتغيّر بصمت. الحساب نفسه لا يتغيّر (لا نوعه ولا محطته
+  /// ولا طلباته)، ونحدّث الاختيار المحفوظ على الجهاز ليطابقه.
   void _alignAccountType(AccountType actual) {
     final chosen = ref.read(accountTypeProvider);
     if (chosen == actual) return;
     ref.read(accountTypeProvider.notifier).select(actual);
     if (chosen == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final context = appNavigatorKey.currentContext;
-      final messenger = context == null ? null : ScaffoldMessenger.maybeOf(context);
-      if (messenger == null) return;
-      showAppSnackOn(
-        messenger,
-        actual == AccountType.stationOwner
-            ? 'هذا الحساب مسجّل كحساب صاحب محطة، فتحنا لك لوحة المحطة.'
-            : 'هذا الحساب مسجّل كحساب عميل، فتحنا لك واجهة العميل.',
-        duration: const Duration(seconds: 5),
-      );
-    });
+    ref.read(roleMismatchProvider.notifier).report(actual);
   }
 
   @override
@@ -143,6 +139,17 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
       if (next.value != null && next.value != previous?.value) {
         _syncPushToken();
       }
+      // تنبيه اختلاف النوع يخصّ دخولاً واحداً: لا ينتقل لمستخدم بعده.
+      if (next.value != previous?.value) {
+        ref.read(roleMismatchProvider.notifier).clear();
+      }
+      // انتهت جلسة حساب مكتمل (خروج، أو إلغاء من الخادم): نغلق كل شاشة
+      // مفتوحة فوق الجذر، فلا تبقى بياناته ظاهرة لمن بعده. محاولة دخول
+      // مرفوضة لا ملف لها، فتبقى شاشتها لتعرض السبب.
+      if (next.hasValue && next.value == null && _hadProfile) {
+        _hadProfile = false;
+        _closeProtectedScreens();
+      }
     });
     // الحساب الجديد: حفظ التوكن قبل إنشاء ملفه ترفضه قواعد Firestore، فنعيده
     // فور اكتمال الملف وإلا لا تصله أي إشعارات حتى يعيد فتح التطبيق.
@@ -150,6 +157,10 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
       final before = previous?.value;
       final profile = next.value;
       if (profile == null) return;
+      _hadProfile = true;
+      if (profile.isSuspended && !(before?.isSuspended ?? false)) {
+        _closeProtectedScreens();
+      }
       if (before == null) {
         _syncPushToken();
         _alignAccountType(profile.accountType);
@@ -183,6 +194,12 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
     if (kIsWeb) return const AdminWebGate();
 
     if (!_splashDone) return const SplashScreen();
+
+    // تعذّرت تهيئة Firebase في نسخة الإصدار: لا نفتح «وضع التطوير» (رمزه
+    // الثابت 123456 وبياناته الوهمية) لمستخدم حقيقي.
+    if (kReleaseMode && !ref.watch(firebaseReadyProvider)) {
+      return const _BackendUnavailable();
+    }
 
     if (!ref.watch(onboardingSeenProvider)) {
       return const OnboardingScreen();
@@ -224,6 +241,9 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
                       blocked: profile.blocked,
                       reason: profile.suspendReason,
                     )
+                  // اختار نوعاً ودخل لحساب بالنوع الآخر: نوضّح قبل المتابعة.
+                  : ref.watch(roleMismatchProvider) == profile.accountType
+                  ? RoleMismatchScreen(actual: profile.accountType)
                   : profile.accountType == AccountType.stationOwner
                       ? const OwnerGate()
                       : const CustomerShell(),
@@ -385,6 +405,41 @@ class _ProfileLoadError extends ConsumerWidget {
                       fontSize: 11, color: AppColors.textSecondary),
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// نسخة الإصدار بلا اتصال بالخادم (تعذّرت تهيئة Firebase).
+class _BackendUnavailable extends StatelessWidget {
+  const _BackendUnavailable();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Icon(Icons.cloud_off_rounded, size: 56, color: AppColors.primary),
+              SizedBox(height: 20),
+              Text(
+                'تعذّر تشغيل غيث',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              ),
+              SizedBox(height: 8),
+              Text(
+                'تحقّق من اتصالك بالإنترنت، ثم أغلق التطبيق وافتحه من جديد.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary, height: 1.6),
+              ),
             ],
           ),
         ),
