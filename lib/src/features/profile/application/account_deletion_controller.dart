@@ -10,6 +10,7 @@ import '../../reports/application/reports_providers.dart';
 import '../data/account_purge.dart';
 import '../../account_type/domain/account_type.dart';
 import 'profile_providers.dart';
+import '../../restoration/saved_data.dart';
 
 final accountPurgeProvider = Provider<AccountPurge>((ref) =>
     AccountPurge(FirebaseFirestore.instance, FirebaseStorage.instance));
@@ -77,6 +78,7 @@ class AccountDeletionController extends AsyncNotifier<void> {
       }
 
       await auth.deleteCurrentUser();
+      await wipeDeviceDataForDeletedAccount(ref.read, uid);
     });
     return !state.hasError;
   }
@@ -98,6 +100,7 @@ class AccountDeletionController extends AsyncNotifier<void> {
       try {
         _ensureRecentLogin();
         await auth.deleteCurrentUser();
+        await wipeDeviceDataForDeletedAccount(ref.read, uid);
       } on AuthFailure {
         await auth.signOut();
       }

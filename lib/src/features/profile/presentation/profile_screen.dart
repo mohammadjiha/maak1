@@ -36,6 +36,7 @@ import '../../account_type/domain/account_type.dart';
 import '../application/profile_providers.dart';
 import '../domain/user_profile.dart';
 import 'edit_profile_screen.dart';
+import '../../restoration/saved_data.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -311,6 +312,12 @@ class ProfileScreen extends ConsumerWidget {
               _SettingsGroup(
                 children: [
                   _SettingsTile(
+                    title: 'مسح البيانات المحفوظة على الجهاز',
+                    icon: Icons.cleaning_services_outlined,
+                    trailing: const SizedBox.shrink(),
+                    onTap: () => _confirmClearSaved(context, ref),
+                  ),
+                  _SettingsTile(
                     title: 'تسجيل الخروج',
                     icon: Icons.logout_rounded,
                     danger: true,
@@ -382,6 +389,26 @@ class ProfileScreen extends ConsumerWidget {
     );
     if (!ok) return;
     await ref.read(authRepositoryProvider).signOut();
+  }
+
+  /// ينسى البريد المحفوظ والمسودات وآخر شاشة على هذا الجهاز (لا السلال).
+  Future<void> _confirmClearSaved(BuildContext context, WidgetRef ref) async {
+    final ok = await confirmAction(
+      context,
+      title: 'مسح البيانات المحفوظة؟',
+      message: 'ننسى على هذا الجهاز بريدك المحفوظ بـ«تذكرني» والمسودات غير '
+          'المكتملة (طلبات ورسائل ونماذج) وآخر صفحة فتحتها. سلالك وحسابك '
+          'وطلباتك تبقى كما هي.',
+      confirmLabel: 'مسح',
+      cancelLabel: 'تراجع',
+      icon: Icons.cleaning_services_outlined,
+    );
+    if (!ok) return;
+    await clearSavedDeviceData(ref.read);
+    if (context.mounted) {
+      showAppSnack(context, 'مسحنا البيانات المحفوظة على هذا الجهاز.',
+          type: SnackType.success);
+    }
   }
 
   /// تأكيد ثم حذف الحساب وبياناته نهائياً.

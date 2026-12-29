@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_providers.dart';
+import '../../../core/persistence/local_store.dart';
+import '../../../core/persistence/screen_journal.dart';
+import '../../restoration/last_screen_restorer.dart';
 import '../../../core/ui/ds.dart';
 import '../../alerts/presentation/order_alerts_listener.dart';
 import '../../alerts/presentation/support_alerts_listener.dart';
@@ -16,16 +19,32 @@ class CustomerTabIndexNotifier extends Notifier<int> {
   @override
   int build() {
     // حساب آخر على نفس الجهاز يبدأ من التبويب الأول لا من تبويب من سبقه.
-    ref.watch(authStateProvider.select((user) => user.value));
-    return 0;
+    // التبويب الأخير لنفس الحساب يُستعاد عند فتح التطبيق من جديد.
+    final uid = ref.watch(authStateProvider.select((user) => user.value));
+    if (uid == null) return 0;
+    final saved = ref
+        .read(localStoreProvider)
+        .read(uid, StoreNamespace.tab, 'customer')
+        ?.data['index'];
+    return saved is int && saved >= 0 && saved < 5 ? saved : 0;
   }
 
   /// الانتقال إلى تبويب: 0 الرئيسية، 1 طلباتي، 2 المفضلة، 3 الرسائل، 4 حسابي.
-  void select(int index) => state = index;
+  void select(int index) {
+    state = index;
+    final uid = ref.read(authStateProvider).value;
+    if (uid != null) {
+      ref.read(localStoreProvider).write(uid, StoreNamespace.tab, 'customer', {
+        'index': index,
+      });
+    }
+  }
 }
 
 final customerTabIndexProvider =
-    NotifierProvider<CustomerTabIndexNotifier, int>(CustomerTabIndexNotifier.new);
+    NotifierProvider<CustomerTabIndexNotifier, int>(
+      CustomerTabIndexNotifier.new,
+    );
 
 /// الهيكل السفلي لتطبيق العميل: خمسة تبويبات.
 class CustomerShell extends ConsumerStatefulWidget {
@@ -40,13 +59,29 @@ class _CustomerShellState extends ConsumerState<CustomerShell> {
   // تدلّ مباشرة على محتوى شاشتها.
   static const _tabs = [
     // الرئيسية: المحطات القريبة على الخريطة وفي القائمة.
-    (icon: Icons.storefront_outlined, active: Icons.storefront_rounded, label: 'الرئيسية'),
+    (
+      icon: Icons.storefront_outlined,
+      active: Icons.storefront_rounded,
+      label: 'الرئيسية',
+    ),
     // طلباتي: توصيلات جارية وسابقة.
-    (icon: Icons.local_shipping_outlined, active: Icons.local_shipping_rounded, label: 'طلباتي'),
-    (icon: Icons.favorite_border_rounded, active: Icons.favorite_rounded, label: 'المفضلة'),
+    (
+      icon: Icons.local_shipping_outlined,
+      active: Icons.local_shipping_rounded,
+      label: 'طلباتي',
+    ),
+    (
+      icon: Icons.favorite_border_rounded,
+      active: Icons.favorite_rounded,
+      label: 'المفضلة',
+    ),
     // الرسائل: عدة محادثات (محطات ومندوبون ودعم).
     (icon: Icons.forum_outlined, active: Icons.forum_rounded, label: 'الرسائل'),
-    (icon: Icons.account_circle_outlined, active: Icons.account_circle_rounded, label: 'حسابي'),
+    (
+      icon: Icons.account_circle_outlined,
+      active: Icons.account_circle_rounded,
+      label: 'حسابي',
+    ),
   ];
 
   @override
@@ -60,18 +95,21 @@ class _CustomerShellState extends ConsumerState<CustomerShell> {
       // المحتوى يمرّ خلف الشريط العائم فيبقى ما حوله شفافاً.
       extendBody: true,
       // يستمع لطلبات العميل لحظياً فينبّهه عند تغيّر حالة أي طلب.
-      body: CustomerAlertsListener(
-        child: SupportAlertsListener(
-        child: IndexedStack(
-          index: index,
-          children: const [
-            CustomerHomeScreen(),
-            MyOrdersScreen(),
-            FavoritesScreen(),
-            MessagesScreen(),
-            ProfileScreen(),
-          ],
-        ),
+      body: LastScreenRestorer(
+        role: JournalRole.customer,
+        child: CustomerAlertsListener(
+          child: SupportAlertsListener(
+            child: IndexedStack(
+              index: index,
+              children: const [
+                CustomerHomeScreen(),
+                MyOrdersScreen(),
+                FavoritesScreen(),
+                MessagesScreen(),
+                ProfileScreen(),
+              ],
+            ),
+          ),
         ),
       ),
       bottomNavigationBar: FloatingNavBar(

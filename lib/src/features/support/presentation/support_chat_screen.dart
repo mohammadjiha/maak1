@@ -6,6 +6,9 @@ import '../../../core/ui/app_snack.dart';
 import '../application/ticket_providers.dart';
 import 'support_screen.dart';
 import 'widgets/support_chat.dart';
+import '../../../core/persistence/draft_autosaver.dart';
+import '../../../core/persistence/local_store.dart';
+import '../../../features/auth/application/auth_providers.dart';
 
 /// محادثة مباشرة مع الإدارة (السوبر أدمن) بلا نموذج شكوى: يفتح المستخدم
 /// محادثته المستمرة إن وُجدت، وإلا تبدأ أول رسالة يكتبها محادثة جديدة.
@@ -18,10 +21,26 @@ class SupportChatScreen extends ConsumerStatefulWidget {
 }
 
 class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
+  late final TextDraftBinding _draft;
+
+  @override
+  void initState() {
+    super.initState();
+    // ما كُتب ولم يُرسل يبقى بعد الخروج من الشاشة أو إغلاق التطبيق.
+    _draft = TextDraftBinding.attach(
+      controller: _reply,
+      store: ref.read(localStoreProvider),
+      uid: ref.read(authRepositoryProvider).currentUserId,
+      namespace: StoreNamespace.chatDraft,
+      id: 'support-start',
+    );
+  }
+
   final _reply = TextEditingController();
 
   @override
   void dispose() {
+    _draft.dispose();
     _reply.dispose();
     super.dispose();
   }

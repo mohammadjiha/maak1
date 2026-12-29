@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/persistence/local_store.dart';
 import '../../addresses/domain/address.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../onboarding/application/onboarding_providers.dart';
@@ -249,6 +250,9 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
               .read(cartProvider(station.id).notifier)
               .removePurchased(attempt.items);
           _attempts.clear(uid, station.id);
+          await ref
+              .read(localStoreProvider)
+              .remove(uid, StoreNamespace.checkoutDraft, station.id);
           throw Exception('طلبك السابق من ${station.name} وصل للمحطة فعلاً '
               '(رقم ${attempt.number}) فأزلنا أصنافه من السلة. تابعه من '
               '«طلباتي»، وراجع ما بقي في السلة قبل طلب جديد.');
@@ -329,6 +333,10 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       ref
           .read(cartProvider(station.id).notifier)
           .removePurchased(attempt.items);
+      // اكتمل الطلب: مسودة إتمامه لم تعد غير مكتملة.
+      await ref
+          .read(localStoreProvider)
+          .remove(uid, StoreNamespace.checkoutDraft, station.id);
       return finalOrder;
     });
 
@@ -540,9 +548,15 @@ class CheckoutAttempt {
 
 /// تخزين محاولات الإرسال لكل حساب ومحطة على الجهاز (وفي الذاكرة إن لم يتوفر).
 class CheckoutAttempts {
-  CheckoutAttempts(this._ref, this._memory);
+  CheckoutAttempts(Ref ref, this._memory)
+      : _prefsOf = (() => ref.read(sharedPreferencesProvider));
 
-  final Ref _ref;
+  /// نفس التخزين من خارج المزوّدات (استعادة الإقلاع).
+  CheckoutAttempts.withPrefs(SharedPreferences? prefs)
+      : _prefsOf = (() => prefs),
+        _memory = {};
+
+  final SharedPreferences? Function() _prefsOf;
   final Map<String, CheckoutAttempt> _memory;
 
   static String storageKey(String uid, String stationId) =>
@@ -550,7 +564,7 @@ class CheckoutAttempts {
 
   SharedPreferences? get _prefs {
     try {
-      return _ref.read(sharedPreferencesProvider);
+      return _prefsOf();
     } catch (_) {
       return null;
     }

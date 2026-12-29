@@ -17,6 +17,9 @@ import '../../profile/domain/jordan_places.dart';
 import '../../profile/presentation/widgets/jordan_place_fields.dart';
 import '../application/station_owner_providers.dart';
 import '../domain/station.dart';
+import '../../../core/persistence/screen_journal.dart';
+import '../../../core/persistence/form_draft.dart';
+import '../../../core/persistence/local_store.dart';
 
 /// نموذج إجباري يملأ فيه صاحب المحطة البيانات التي تظهر للعميل.
 class StationInfoFormScreen extends ConsumerStatefulWidget {
@@ -30,7 +33,8 @@ class StationInfoFormScreen extends ConsumerStatefulWidget {
 }
 
 class _StationInfoFormScreenState
-    extends ConsumerState<StationInfoFormScreen> {
+    extends ConsumerState<StationInfoFormScreen>
+    with FormDraftMixin<StationInfoFormScreen> {
   late final TextEditingController _name;
   late final TextEditingController _description;
   late final TextEditingController _address;
@@ -90,10 +94,106 @@ class _StationInfoFormScreenState
     _opensAt = s.opensAt;
     _closesAt = s.closesAt;
     _isOpen = s.isOpen;
+    // تعديلات لم تُحفظ تبقى لو أُغلق التطبيق، ولا تُطبَّق على المحطة إلا
+    // بزر الحفظ. الأصل للمقارنة: بيانات المحطة لحظة فتح النموذج.
+    initFormDraft(
+      namespace: StoreNamespace.stationDraft,
+      id: s.id.isEmpty ? 'new' : s.id,
+      base: _baseOf(s),
+      controllers: [
+        _name,
+        _description,
+        _address,
+        _phone,
+        _deliveryFee,
+        _minOrder,
+        _etaFrom,
+        _etaTo,
+      ],
+    );
+  }
+
+  static Map<String, Object?> _baseOf(Station s) => {
+        'name': s.name,
+        'description': s.description,
+        'address': s.address,
+        'city': s.city,
+        'district': s.district,
+        'region': s.region,
+        'phone': s.phone,
+        'deliveryFee': s.deliveryFee,
+        'minOrder': s.minOrderGallons,
+        'etaFrom': s.etaMinFrom,
+        'etaTo': s.etaMinTo,
+        'opensAt': s.opensAt,
+        'closesAt': s.closesAt,
+        'isOpen': s.isOpen,
+        'lat': s.latitude,
+        'lng': s.longitude,
+        'cover': s.imageUrl,
+        'logo': s.logoUrl,
+      };
+
+  /// صور الهوية والترخيص لا تدخل المسودة عمداً: مستندات خاصة لا تُترك على
+  /// الجهاز، ويُطلب رفعها من جديد إن لم تُحفظ.
+  @override
+  Map<String, Object?> draftValues() => {
+        'name': _name.text,
+        'description': _description.text,
+        'address': _address.text,
+        'city': _city,
+        'district': _district,
+        'region': _region,
+        'phone': _phone.text,
+        'deliveryFee': _deliveryFee.text,
+        'minOrder': _minOrder.text,
+        'etaFrom': _etaFrom.text,
+        'etaTo': _etaTo.text,
+        'opensAt': _opensAt,
+        'closesAt': _closesAt,
+        'isOpen': _isOpen,
+        'lat': _lat,
+        'lng': _lng,
+        'cover': _coverUrl,
+        'logo': _logoUrl,
+      };
+
+  @override
+  void applyDraft(Map<String, Object?> v) {
+    String str(String k, String fallback) =>
+        v[k] is String ? v[k] as String : fallback;
+    _name.text = str('name', _name.text);
+    _description.text = str('description', _description.text);
+    _address.text = str('address', _address.text);
+    _city = v['city'] is String ? v['city'] as String : _city;
+    _district = v['district'] is String ? v['district'] as String : _district;
+    _region = v['region'] is String ? v['region'] as String : _region;
+    _phone.text = str('phone', _phone.text);
+    _deliveryFee.text = str('deliveryFee', _deliveryFee.text);
+    _minOrder.text = str('minOrder', _minOrder.text);
+    _etaFrom.text = str('etaFrom', _etaFrom.text);
+    _etaTo.text = str('etaTo', _etaTo.text);
+    _opensAt = str('opensAt', _opensAt);
+    _closesAt = str('closesAt', _closesAt);
+    if (v['isOpen'] is bool) _isOpen = v['isOpen'] as bool;
+    if (v['lat'] is num) _lat = (v['lat'] as num).toDouble();
+    if (v['lng'] is num) _lng = (v['lng'] as num).toDouble();
+    _coverUrl = str('cover', _coverUrl);
+    _logoUrl = str('logo', _logoUrl);
+    if (_hasLocation) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        try {
+          _mapController.move(LatLng(_lat, _lng), _mapController.camera.zoom);
+        } catch (_) {
+          // الخريطة لم تُرسم بعد: تبدأ من الموقع المستعاد على أي حال.
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    disposeFormDraft();
     for (final c in [
       _name,
       _description,
@@ -112,6 +212,15 @@ class _StationInfoFormScreenState
 
   @override
   Widget build(BuildContext context) {
+    // شاشة قابلة للاستعادة عند فتح التطبيق من جديد (معرّفات فقط).
+    return TrackedScreen(
+      role: JournalRole.owner,
+      screen: const ScreenRef(ScreenKind.ownerStationForm),
+      child: _buildScreen(context),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context) {
     final busy = ref.watch(saveStationInfoProvider).isLoading;
 
     return Scaffold(
@@ -128,6 +237,7 @@ class _StationInfoFormScreenState
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          draftBanner(),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -249,20 +359,22 @@ class _StationInfoFormScreenState
           const SizedBox(height: 12),
           _label('صورة واجهة المحطة'),
           ImageUploadField(
+            key: ValueKey('cover:$_coverUrl'),
             initialUrl: _coverUrl,
             folder: 'stations/${widget.station.id}',
             placeholder: 'إضافة صورة الواجهة',
-            onChanged: (url) => _coverUrl = url,
+            onChanged: (url) => setState(() => _coverUrl = url),
           ),
           const SizedBox(height: 12),
           _label('شعار المحطة'),
           ImageUploadField(
+            key: ValueKey('logo:$_logoUrl'),
             initialUrl: _logoUrl,
             folder: 'stations/${widget.station.id}',
             placeholder: 'شعار',
             height: 90,
             circle: true,
-            onChanged: (url) => _logoUrl = url,
+            onChanged: (url) => setState(() => _logoUrl = url),
           ),
           const SizedBox(height: 16),
           _label('مستندات التوثيق (تُراجَع من الإدارة)'),
@@ -585,6 +697,7 @@ class _StationInfoFormScreenState
     );
 
     final ok = await ref.read(saveStationInfoProvider.notifier).save(updated);
+    if (ok) await clearFormDraft();
 
     // مستندات التوثيق (صورة الهوية والترخيص) تُكتب في وثيقة خاصة
     // stations/{id}/private/kyc لا يقرأها إلا صاحب المحطة والمشرف، لا على

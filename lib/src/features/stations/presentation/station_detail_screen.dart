@@ -32,6 +32,7 @@ import 'my_carts_screen.dart';
 import 'widgets/product_tile.dart';
 import 'widgets/station_hero.dart';
 import 'widgets/station_offline_banner.dart';
+import '../../../core/persistence/screen_journal.dart';
 
 /// تفاصيل محطة واحدة: بياناتها ومنتجاتها وتقييماتها.
 /// كل ما يظهر هنا مصدره وثيقة المحطة في Firestore، فيختلف من محطة لأخرى
@@ -44,6 +45,15 @@ class StationDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // شاشة قابلة للاستعادة عند فتح التطبيق من جديد (معرّفات فقط).
+    return TrackedScreen(
+      role: JournalRole.customer,
+      screen: ScreenRef(ScreenKind.station, {'station': initialStation.id}),
+      child: _buildScreen(context, ref),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context, WidgetRef ref) {
     // نتابع الوثيقة بدل الاكتفاء بنسخة لحظة الضغط، وإلا بقيت الشاشة
     // تعرض بيانات قديمة بعد أن يعدّلها صاحب المحطة.
     final stationAsync = ref.watch(stationProvider(initialStation.id));

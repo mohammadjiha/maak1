@@ -9,6 +9,9 @@ import '../../../core/ui/app_snack.dart';
 import '../../auth/application/auth_providers.dart';
 import '../application/product_admin_providers.dart';
 import '../domain/product.dart';
+import '../../../core/persistence/screen_journal.dart';
+import '../../../core/persistence/form_draft.dart';
+import '../../../core/persistence/local_store.dart';
 
 class ProductFormScreen extends ConsumerStatefulWidget {
   const ProductFormScreen({super.key, this.product});
@@ -20,7 +23,8 @@ class ProductFormScreen extends ConsumerStatefulWidget {
   ConsumerState<ProductFormScreen> createState() => _ProductFormScreenState();
 }
 
-class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
+class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
+    with FormDraftMixin<ProductFormScreen> {
   late final TextEditingController _name;
   late final TextEditingController _size;
   late final TextEditingController _price;
@@ -58,10 +62,53 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     _freeShipping = p?.freeShipping ?? false;
     _floorDelivery = p?.floorDeliveryAvailable ?? false;
     _imageUrl = p?.imageUrl ?? '';
+    // مسودة هذا المنتج (أو «منتج جديد») تبقى لو أُغلق التطبيق قبل الحفظ.
+    initFormDraft(
+      namespace: StoreNamespace.productDraft,
+      id: p?.id ?? 'new',
+      base: p?.toMap() ?? const {},
+      controllers: [_name, _size, _price, _description, _floorFee],
+    );
+  }
+
+  @override
+  Map<String, Object?> draftValues() => {
+        'name': _name.text,
+        'size': _size.text,
+        'price': _price.text,
+        'description': _description.text,
+        'floorFee': _floorFee.text,
+        'category': _category.name,
+        'sizeUnit': _sizeUnit,
+        'isAvailable': _isAvailable,
+        'freeShipping': _freeShipping,
+        'floorDelivery': _floorDelivery,
+        // رابط صورة رُفعت فعلاً إلى Storage (لا ملف محلي قد يختفي).
+        'imageUrl': _imageUrl,
+      };
+
+  @override
+  void applyDraft(Map<String, Object?> v) {
+    String str(String k, String fallback) =>
+        v[k] is String ? v[k] as String : fallback;
+    bool flag(String k, bool fallback) =>
+        v[k] is bool ? v[k] as bool : fallback;
+    _name.text = str('name', _name.text);
+    _size.text = str('size', _size.text);
+    _price.text = str('price', _price.text);
+    _description.text = str('description', _description.text);
+    _floorFee.text = str('floorFee', _floorFee.text);
+    _category = ProductCategory.values.asNameMap()[v['category']] ?? _category;
+    _sizeUnit = str('sizeUnit', _sizeUnit);
+    _isAvailable = flag('isAvailable', _isAvailable);
+    _freeShipping = flag('freeShipping', _freeShipping);
+    _floorDelivery = flag('floorDelivery', _floorDelivery);
+    _imageUrl = str('imageUrl', _imageUrl);
   }
 
   @override
   void dispose() {
+    disposeFormDraft();
     _name.dispose();
     _size.dispose();
     _price.dispose();
@@ -72,6 +119,15 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // شاشة قابلة للاستعادة عند فتح التطبيق من جديد (معرّفات فقط).
+    return TrackedScreen(
+      role: JournalRole.owner,
+      screen: ScreenRef(ScreenKind.ownerProductForm, {'product': widget.product?.id ?? ''}),
+      child: _buildScreen(context),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context) {
     final busy = ref.watch(productAdminProvider).isLoading;
 
     return Scaffold(
@@ -88,13 +144,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          draftBanner(),
           ImageUploadField(
+            // يُعاد بناؤه حين تُستعاد صورة من المسودة.
+            key: ValueKey(_imageUrl),
             initialUrl: _imageUrl,
             // مجلّد صاحب المحطة: القواعد تمنع غيره من استبدال صور منتجاته.
             folder:
                 'products/${ref.read(authRepositoryProvider).currentUserId ?? 'unknown'}',
             placeholder: 'إضافة صورة المنتج',
-            onChanged: (url) => _imageUrl = url,
+            onChanged: (url) => setState(() => _imageUrl = url),
           ),
           const SizedBox(height: 16),
           _label('اسم المنتج'),
@@ -432,6 +491,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     );
 
     final ok = await ref.read(productAdminProvider.notifier).save(product);
+    if (ok) await clearFormDraft();
     if (!mounted) return;
     if (ok) {
       Navigator.of(context).pop();
@@ -452,6 +512,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     if (!confirmed) return;
     final ok =
         await ref.read(productAdminProvider.notifier).delete(widget.product!.id);
+    if (ok) await clearFormDraft();
     if (!mounted) return;
     if (ok) {
       Navigator.of(context).pop();

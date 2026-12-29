@@ -23,6 +23,7 @@ import '../application/order_providers.dart';
 import '../domain/order.dart';
 import 'chat_screen.dart';
 import 'widgets/order_ui.dart';
+import '../../../core/persistence/screen_journal.dart';
 
 /// تتبّع حقيقي: يقرأ موقع السائق لحظياً من وثيقة الطلب في Firestore ويعرضه
 /// على الخريطة مع مسافة ووقت وصول محسوبين، بلا أي محاكاة.
@@ -245,6 +246,15 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
 
   @override
   Widget build(BuildContext context) {
+    // شاشة قابلة للاستعادة عند فتح التطبيق من جديد (معرّفات فقط).
+    return TrackedScreen(
+      role: JournalRole.customer,
+      screen: ScreenRef(ScreenKind.orderTracking, {'order': widget.order.id}),
+      child: _buildScreen(context),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context) {
     final live =
         ref.watch(orderStreamProvider(widget.order.id)).value ?? widget.order;
 

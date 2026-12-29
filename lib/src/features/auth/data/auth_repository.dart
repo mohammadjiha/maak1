@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 
 import '../domain/auth_failure.dart';
 
@@ -43,6 +44,10 @@ abstract class AuthRepository {
   });
 
   Future<void> signOut();
+
+  /// الويب فقط (لوحة المشرف): هل تبقى الجلسة بعد إغلاق المتصفح؟ على الجوال
+  /// تبقى دائماً وتُدار «تذكرني» من التطبيق.
+  Future<void> setWebSessionPersistence({required bool remember});
 }
 
 class FirebaseAuthRepository implements AuthRepository {
@@ -190,10 +195,21 @@ class FirebaseAuthRepository implements AuthRepository {
     await beforeSignOut?.call();
     await _auth.signOut();
   }
+
+  @override
+  Future<void> setWebSessionPersistence({required bool remember}) async {
+    if (!kIsWeb) return;
+    await _auth.setPersistence(
+        remember ? Persistence.LOCAL : Persistence.SESSION);
+  }
 }
 
 /// نسخة محلية تعمل بدون مشروع Firebase، لتشغيل الواجهات أثناء التطوير.
 class DevAuthRepository implements AuthRepository {
+  DevAuthRepository({this.beforeSignOut});
+
+  final Future<void> Function()? beforeSignOut;
+
   final _controller = StreamController<String?>.broadcast();
   String? _userId;
 
@@ -294,7 +310,11 @@ class DevAuthRepository implements AuthRepository {
 
   @override
   Future<void> signOut() async {
+    await beforeSignOut?.call();
     _email = null;
     _emit(null);
   }
+
+  @override
+  Future<void> setWebSessionPersistence({required bool remember}) async {}
 }

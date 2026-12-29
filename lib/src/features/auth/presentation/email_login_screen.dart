@@ -1,12 +1,15 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../account_type/application/account_type_providers.dart';
 import '../../account_type/domain/account_type.dart';
 import '../../legal/legal_screen.dart';
+import '../application/auth_providers.dart';
 import '../application/email_auth_controller.dart';
+import '../application/remember_me.dart';
 import '../domain/auth_failure.dart';
 import 'forgot_password_screen.dart';
 import '../domain/auth_mode.dart';
@@ -29,7 +32,14 @@ class EmailLoginScreen extends ConsumerStatefulWidget {
 }
 
 class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
-  late final _emailController = TextEditingController(text: widget.initialEmail);
+  // البريد المحفوظ بـ«تذكرني» (لا كلمة المرور: تلك يملؤها مدير كلمات
+  // المرور في النظام إن حفظها المستخدم).
+  late final _emailController = TextEditingController(
+    text: widget.initialEmail.isNotEmpty || _isSignUp
+        ? widget.initialEmail
+        : ref.read(rememberMeProvider).rememberedEmail,
+  );
+  late bool _remember = ref.read(rememberMeProvider).enabled;
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
   bool _obscure = true;
@@ -99,7 +109,19 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
         ? await controller.register(email: email, password: password)
         : await controller.signIn(email: email, password: password);
 
-    if (!mounted || !ok) return;
+    if (!ok) return;
+    // يعرض النظام حفظ البريد وكلمة المرور في مدير كلمات المرور (Google
+    // Password Manager / iCloud Keychain) — هو المخزن الآمن لها، لا التطبيق.
+    TextInput.finishAutofillContext();
+    final uid = ref.read(authRepositoryProvider).currentUserId;
+    if (uid != null) {
+      await ref.read(rememberMeProvider).onSignedIn(
+            uid: uid,
+            email: email,
+            remember: _isSignUp || _remember,
+          );
+    }
+    if (!mounted) return;
     // تغيّر حالة المصادقة ينقل المستخدم تلقائياً للخطوة التالية.
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
@@ -169,9 +191,15 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
           ),
         ),
         if (!_isSignUp)
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton(
+          Row(
+            children: [
+              Expanded(
+                child: _RememberMeToggle(
+                  value: _remember,
+                  onChanged: (v) => setState(() => _remember = v),
+                ),
+              ),
+              TextButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => ForgotPasswordScreen(
@@ -181,6 +209,7 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
               ),
               child: const Text('نسيت كلمة المرور؟'),
             ),
+            ],
           ),
         if (state.hasError) ...[
           const SizedBox(height: 8),
@@ -226,6 +255,41 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
         const SizedBox(height: 20),
         const _TermsText(),
       ],
+    );
+  }
+}
+
+/// «تذكرني»: يبقى الحساب مسجّلاً بعد إغلاق التطبيق ويُحفظ البريد.
+class _RememberMeToggle extends StatelessWidget {
+  const _RememberMeToggle({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return MergeSemantics(
+      child: InkWell(
+        key: const ValueKey('remember-me'),
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => onChanged(!value),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Checkbox(
+              value: value,
+              onChanged: (v) => onChanged(v ?? false),
+              visualDensity: VisualDensity.compact,
+            ),
+            const Flexible(
+              child: Text(
+                'تذكرني',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

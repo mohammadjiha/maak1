@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -45,6 +46,10 @@ class _AdminLoginScreenState extends ConsumerState<_AdminLoginScreen> {
   bool _busy = false;
   String? _error;
 
+  /// المشرف: الافتراضي أن تنتهي الجلسة بإغلاق المتصفح (جهاز مشترك محتمل)،
+  /// إلا إن اختار «تذكرني» على جهازه.
+  bool _remember = false;
+
   @override
   void dispose() {
     _email.dispose();
@@ -57,10 +62,18 @@ class _AdminLoginScreenState extends ConsumerState<_AdminLoginScreen> {
       _busy = true;
       _error = null;
     });
+    try {
+      await ref
+          .read(authRepositoryProvider)
+          .setWebSessionPersistence(remember: _remember);
+    } catch (_) {
+      // المتصفح لا يدعم الخيار: يبقى السلوك الافتراضي.
+    }
     final ok = await ref.read(emailAuthControllerProvider.notifier).signIn(
           email: _email.text.trim(),
           password: _password.text,
         );
+    if (ok) TextInput.finishAutofillContext();
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -109,8 +122,13 @@ class _AdminLoginScreenState extends ConsumerState<_AdminLoginScreen> {
                       style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
                 ),
                 const SizedBox(height: 24),
+                AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                 TextField(
                   controller: _email,
+                  autofillHints: const [AutofillHints.email],
                   textDirection: TextDirection.ltr,
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
@@ -123,12 +141,24 @@ class _AdminLoginScreenState extends ConsumerState<_AdminLoginScreen> {
                 TextField(
                   controller: _password,
                   obscureText: true,
+                  autofillHints: const [AutofillHints.password],
                   onSubmitted: (_) => _login(),
                   decoration: const InputDecoration(
                     labelText: 'كلمة المرور',
                     prefixIcon: Icon(Icons.lock_outline),
                     border: OutlineInputBorder(),
                   ),
+                ),
+                    ],
+                  ),
+                ),
+                CheckboxListTile(
+                  value: _remember,
+                  onChanged: (v) => setState(() => _remember = v ?? false),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  dense: true,
+                  title: const Text('تذكرني على هذا الجهاز'),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
