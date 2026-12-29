@@ -23,7 +23,9 @@ import 'features/legal/legal_documents.dart';
 import 'features/stations/presentation/owner_gate.dart';
 import 'features/onboarding/application/onboarding_providers.dart';
 import 'features/onboarding/presentation/onboarding_screen.dart';
+import 'features/profile/application/account_deletion_controller.dart';
 import 'features/profile/application/profile_providers.dart';
+import 'features/profile/presentation/deleted_account_screen.dart';
 import 'features/profile/presentation/profile_completion_screen.dart';
 import 'features/splash/presentation/splash_screen.dart';
 
@@ -230,7 +232,14 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
           loading: () => const SplashScreen(),
           error: (error, stack) => _ProfileLoadError(error: error),
           data: (profile) => profile == null
-              ? const ProfileCompletionScreen()
+              // لا ملف: حساب جديد يكمل بياناته، أو حساب محذوف نهائياً.
+              ? ref.watch(accountDeletedProvider).when(
+                    loading: () => const SplashScreen(),
+                    error: (_, _) => const ProfileCompletionScreen(),
+                    data: (deleted) => deleted
+                        ? const DeletedAccountScreen()
+                        : const ProfileCompletionScreen(),
+                  )
               // حساب أوقفه المشرف (حظر/تعطيل) لا يدخل التطبيق.
               : profile.isSuspended
                   ? _SuspendedAccount(

@@ -14,6 +14,7 @@ import '../admin_nav.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_account_panels.dart';
 import 'admin_dashboard_screen.dart';
+import 'admin_delete_account.dart';
 import 'admin_password_panel.dart';
 import 'admin_stations_screen.dart';
 
@@ -299,6 +300,13 @@ class AdminUserDetailScreen extends ConsumerWidget {
               AccountClosureControl(
                 uid: uid,
                 user: u,
+                owner: owner,
+                stationId: stationId,
+              ),
+              const SizedBox(height: 8),
+              AdminDeleteAccountButton(
+                uid: uid,
+                name: u.str('fullName'),
                 owner: owner,
                 stationId: stationId,
               ),

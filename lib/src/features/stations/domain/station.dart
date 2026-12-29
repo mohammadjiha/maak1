@@ -167,7 +167,10 @@ class Station {
       closesAt: map['closesAt'] as String? ?? '',
       phone: map['phone'] as String? ?? '',
       ownerId: map['ownerId'] as String? ?? '',
-      blocked: map['blocked'] as bool? ?? false,
+      // محطة صاحب حساب محذوف تبقى سجلاً مالياً فقط: تُعامل كمغلقة، فتختفي
+      // من القوائم والخريطة والمفضلة ولا يُطلب منها.
+      blocked: (map['blocked'] as bool? ?? false) ||
+          (map['deleted'] as bool? ?? false),
       reviewStatus: map['reviewStatus'] as String? ?? '',
       reviewNote: map['reviewNote'] as String? ?? '',
     );

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="احذف حسابك في غيث نهائياً بدون التطبيق.">
+<title>حذف حسابك في غيث</title>
+<link rel="icon" href="/assets/logo.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="card">
+  <img class="logo" src="/assets/logo.png" width="88" height="88" alt="غيث">
+  <h1 id="title" tabindex="-1">حذف حسابك في غيث</h1>
+  <p id="message" class="lead" role="status">ادخل ببريد حسابك وكلمة المرور، وبنحذف حسابك نهائياً بدون ما تحتاج التطبيق.</p>
+
+  <form id="login" novalidate>
+    <label for="email">البريد الإلكتروني</label>
+    <input id="email" type="text" inputmode="email" dir="ltr" autocomplete="username" aria-describedby="error">
+    <label for="password" class="gap">كلمة المرور</label>
+    <input id="password" type="password" dir="ltr" autocomplete="current-password" aria-describedby="error">
+    <p id="error" class="error" role="alert"></p>
+    <button id="signin" type="submit">متابعة</button>
+  </form>
+
+  <section id="confirm" hidden>
+    <h2>ينحذف نهائياً</h2>
+    <ul>
+      <li>حساب الدخول، فما بتقدر تدخل فيه مرة ثانية.</li>
+      <li>اسمك ورقمك وبريدك وعناوينك وصورتك.</li>
+      <li>المحادثات وتذاكر الدعم والتنبيهات وطرق الدفع المحفوظة.</li>
+      <li>لصاحب المحطة: المنتجات وصور المحطة ووثائق التوثيق وبيانات التواصل.</li>
+    </ul>
+    <h2>يبقى للأمور المالية فقط، بدون اسمك أو رقمك أو عنوانك</h2>
+    <ul>
+      <li>الطلبات المنتهية: الأصناف والمبالغ والتواريخ والمحطة.</li>
+      <li>العمولات والتسويات والاشتراكات وحركات المحفظة.</li>
+      <li>رقم تقييمك للمحطة (بدون اسمك ونص التعليق).</li>
+    </ul>
+    <label class="show"><input id="sure" type="checkbox"> فهمت، احذف حسابي نهائياً</label>
+    <p id="error2" class="error" role="alert"></p>
+    <button id="delete" type="button" class="danger" disabled>حذف حسابي نهائياً</button>
+    <button id="cancel" type="button" class="ghost">تراجع</button>
+  </section>
+
+  <p class="foot">مش قادر تدخل؟ راسلنا من بريد حسابك على <a href="mailto:support@ghaith.app?subject=%D8%B7%D9%84%D8%A8%20%D8%AD%D8%B0%D9%81%20%D8%AD%D8%B3%D8%A7%D8%A8">support@ghaith.app</a> وبنحذفه خلال 30 يوماً.</p>
+</main>
+<noscript><p class="lead">فعّل JavaScript في المتصفح لإكمال الطلب.</p></noscript>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+<script src="/purge.js"></script>
+<script src="/delete.js"></script>
+</body>
+</html>

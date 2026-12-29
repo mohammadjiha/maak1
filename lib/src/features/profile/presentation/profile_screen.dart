@@ -19,6 +19,7 @@ import '../../stations/application/station_providers.dart';
 import '../../../core/prefs/hidden_items.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../application/account_deletion_controller.dart';
+import '../data/account_purge.dart';
 import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/domain/auth_failure.dart';
@@ -386,12 +387,17 @@ class ProfileScreen extends ConsumerWidget {
   /// تأكيد ثم حذف الحساب وبياناته نهائياً.
   Future<void> _confirmDeleteAccount(
       BuildContext context, WidgetRef ref) async {
+    final isOwner = ref.read(currentProfileProvider).value?.accountType ==
+        AccountType.stationOwner;
     final confirmed = await confirmAction(
       context,
       title: 'حذف الحساب نهائياً؟',
-      message:
-          'سيُحذف حسابك وكل بياناتك (العناوين والملف الشخصي) نهائياً ولا يمكن '
-          'التراجع. هل أنت متأكد؟',
+      message: 'سيُحذف حسابك نهائياً ولا يمكن التراجع، وما بتقدر تدخل فيه '
+          'مرة ثانية.\n\n'
+          'ينحذف: اسمك ورقمك وبريدك وعناوينك وصورك ومحادثاتك وتذاكر الدعم'
+          '${isOwner ? ' ومنتجات محطتك ووثائق توثيقها' : ''}.\n'
+          'يبقى للأمور المالية فقط، بدون اسمك أو رقمك أو عنوانك: الطلبات '
+          'المنتهية ومبالغها وتواريخها${isOwner ? ' والعمولات والتسويات' : ''}.',
       confirmLabel: 'حذف نهائي',
       cancelLabel: 'تراجع',
       destructive: true,
@@ -412,9 +418,11 @@ class ProfileScreen extends ConsumerWidget {
               err.toString().contains('سجّل الدخول');
       showAppSnack(
         context,
-        needsRelogin
-            ? 'لأمان حسابك، سجّل الخروج ثم ادخل من جديد وأعد المحاولة.'
-            : 'تعذّر حذف الحساب، حاول مرة أخرى.',
+        err is DeletionBlocked
+            ? err.message
+            : needsRelogin
+                ? 'لأمان حسابك، سجّل الخروج ثم ادخل من جديد وأعد المحاولة.'
+                : 'تعذّر حذف الحساب، حاول مرة أخرى.',
         type: SnackType.error,
       );
     }
