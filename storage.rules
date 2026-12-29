@@ -11,6 +11,12 @@ service firebase.storage {
         && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
     }
 
+    // صاحب الملفات يمسحها (حذف الحساب، أو استبدال صورة)، والمشرف كذلك.
+    function canDeleteOwn(userId) {
+      return request.auth != null
+        && (request.auth.uid == userId || isAdmin());
+    }
+
     function isImageUpload() {
       return request.resource != null
         && request.resource.size < 5 * 1024 * 1024
@@ -25,6 +31,7 @@ service firebase.storage {
       allow write: if request.auth != null
         && request.auth.uid == userId
         && isImageUpload();
+      allow delete: if canDeleteOwn(userId);
     }
 
     // صور واجهة المحطة وشعارها: يقرأها الجميع، ويكتبها صاحب المحطة فقط.
@@ -33,6 +40,7 @@ service firebase.storage {
       allow write: if request.auth != null
         && request.auth.uid == userId
         && isImageUpload();
+      allow delete: if canDeleteOwn(userId);
     }
 
     // صور المنتجات: كل صاحب محطة في مجلّده، فلا يستبدل أحدٌ صور غيره.
@@ -41,6 +49,7 @@ service firebase.storage {
       allow write: if request.auth != null
         && request.auth.uid == userId
         && isImageUpload();
+      allow delete: if canDeleteOwn(userId);
     }
 
     // صور المنتجات القديمة (قبل مجلّد لكل محطة): تبقى مقروءة، ويُسمح برفع
@@ -58,6 +67,7 @@ service firebase.storage {
       allow write: if request.auth != null
         && request.auth.uid == userId
         && isImageUpload();
+      allow delete: if canDeleteOwn(userId);
     }
 
     match /{allPaths=**} {

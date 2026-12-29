@@ -906,3 +906,24 @@ exports.notMe = onRequest(async (req, res) => {
 <p class="muted">إذا وصلك رمز دخول ما طلبته، لا تعطيه لحدا أبداً.</p>`,
   }));
 });
+
+// ـــــــــ حذف الحساب نهائياً ـــــــــ
+
+// المشرف حذف حساباً من لوحته (شاهد deletedAccounts/{uid} بـ by=admin بعد مسح
+// بياناته): نحذف حساب الدخول نفسه، فلا يعود صاحبه يدخل ولا يُعاد استخدامه.
+// صاحب الحساب يحذف حساب دخوله بنفسه من التطبيق أو صفحة الويب، فلا نمسّه هنا
+// (حذفه قبل انتهاء المسح يقطع جلسته في منتصفه).
+// بلا خطة Blaze لا تعمل الدوال: الحساب يبقى مقفلاً (لا يدخل التطبيق ولا ينشئ
+// ملفاً)، ويُحذف حساب دخوله أول ما يحاول الدخول، أو بتشغيل
+// functions/purge_deleted_auth.js.
+exports.onAccountDeleted = onDocumentCreated("deletedAccounts/{uid}", async (event) => {
+  const data = event.data && event.data.data();
+  if (!data || data.by !== "admin") return;
+  const uid = event.params.uid;
+  try {
+    await getAuth().deleteUser(uid);
+  } catch (e) {
+    if (e.code !== "auth/user-not-found") throw e;
+  }
+  await event.data.ref.set({authDeleted: true}, {merge: true});
+});

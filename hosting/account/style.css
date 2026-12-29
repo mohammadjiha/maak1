@@ -17,3 +17,10 @@ input:focus-visible,button:focus-visible{outline:3px solid #4ba3e3;outline-offse
 .error:empty{display:none}
 button{width:100%;min-height:52px;margin-top:18px;border:0;border-radius:14px;background:#1971bb;color:#fff;font:700 16px Plex,Arial,sans-serif;cursor:pointer}
 button:disabled{opacity:.6;cursor:default}
+.gap{margin-top:14px}
+h2{margin:18px 0 6px;font-size:16px}
+ul{margin:0;padding-inline-start:20px;color:#33495f;font-size:15px}
+button.danger{background:#a82c31}
+button.ghost{background:transparent;color:#1971bb;border:1.2px solid #b9ddf6}
+.foot{margin:24px 0 0;font-size:13px;color:#5b7189;text-align:center}
+.foot a{color:#1971bb}

@@ -21,6 +21,35 @@ service cloud.firestore {
         && isAdmin();
     }
 
+    // شاهد الحساب المحذوف: يُكتب أول خطوة في الحذف النهائي، فيبقى الحذف
+    // نهائياً حتى لو انقطع في منتصفه (التطبيق يكمله عند أي دخول لاحق)،
+    // ويمنع إنشاء ملف جديد على نفس حساب الدخول. لا يحوي أي بيانات شخصية.
+    // صاحب الحساب ينشئه لنفسه (إن لم يكن موقوفاً)، والمشرف لأي حساب.
+    match /deletedAccounts/{uid} {
+      allow read: if request.auth != null
+        && (request.auth.uid == uid || isAdmin());
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(
+          ['by', 'accountType', 'stationId', 'requestedAt', 'purgedAt', 'authDeleted'])
+        && request.resource.data.requestedAt == request.time
+        && request.resource.data.get('authDeleted', false) == false
+        && (
+          (request.auth.uid == uid
+            && request.resource.data.by == 'self'
+            && isActiveAccount())
+          || (isAdmin() && request.resource.data.by == 'admin')
+        );
+      // صاحب الحساب يسجّل انتهاء المسح فقط؛ حالة حساب الدخول للخادم/المشرف.
+      allow update: if request.auth != null
+        && (
+          (request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['purgedAt']))
+          || isAdmin()
+        );
+      allow delete: if false;
+    }
+
     match /users/{userId} {
       // كل مستخدم يقرأ ملفه، والمشرف يقرأ الجميع.
       allow read: if request.auth != null
@@ -30,6 +59,8 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.auth.uid == userId
         && hasEmailLogin()
+        // حساب محذوف نهائياً لا يعود بملف جديد ولو بقي حساب دخوله.
+        && !exists(/databases/$(database)/documents/deletedAccounts/$(userId))
         && isValidProfile(request.resource.data)
         && ownStationLink(request.resource.data.get('stationId', null), userId);
 
@@ -72,7 +103,7 @@ service cloud.firestore {
       // صاحبه إلى أي تلفون يدخل منه. يملكه صاحب الحساب وحده.
       match /alerts/{alertId} {
         allow read, delete: if request.auth != null
-          && request.auth.uid == userId;
+          && (request.auth.uid == userId || isAdmin());
         allow create, update: if request.auth != null
           && request.auth.uid == userId
           && request.resource.data.keys().hasOnly(
@@ -125,6 +156,23 @@ service cloud.firestore {
             // (isOpen) ولا يعدّلها حتى يرفع المشرف الإغلاق.
             && !resource.data.get('blocked', false)
           )
+          // حذف حساب صاحب المحطة: تبقى وثيقتها للحسابات المالية (الطلبات
+          // والعمولات والتسويات مربوطة بمعرّفها)، مقفلة ومخفية وبلا بيانات
+          // تواصل أو صور أو عنوان تفصيلي.
+          || (
+            resource.data.ownerId == request.auth.uid
+            && isDeleting()
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(stationRedactKeys())
+            && request.resource.data.deleted == true
+            && request.resource.data.isOpen == false
+            && request.resource.data.get('phone', '') == ''
+            && request.resource.data.get('address', '') == ''
+            && request.resource.data.get('description', '') == ''
+            && request.resource.data.get('imageUrl', '') == ''
+            && request.resource.data.get('logoUrl', '') == ''
+            && request.resource.data.get('location', null) == null
+          )
           || isAdmin()
         );
 
@@ -145,12 +193,16 @@ service cloud.firestore {
               && isOwnerAccount())
             || isAdmin()
           );
-        allow delete: if isAdmin();
+        allow delete: if isAdmin()
+          || (request.auth != null && isStationOwner(stationId) && isDeleting());
       }
 
       // منتجات المحطة يضبطها صاحبها من لوحته (والمشرف)؛ يقرأها الجميع.
       match /products/{productId} {
         allow read: if request.auth != null;
+        // صاحب المحطة يمسح منتجاته عند حذف حسابه.
+        allow delete: if request.auth != null
+          && isStationOwner(stationId) && isDeleting();
         allow write: if request.auth != null
           && (
             (get(/databases/$(database)/documents/stations/$(stationId))
@@ -179,7 +231,18 @@ service cloud.firestore {
           && reviewId == request.resource.data.orderId
           && hasDeliveredOrder(request.resource.data.orderId, stationId)
           && isActiveAccount();
-        allow update: if false;
+        // حذف حساب الكاتب: يبقى رقم التقييم (متوسط المحطة) بلا اسمه وصورته
+        // ونصّه.
+        allow update: if request.auth != null
+          && resource.data.authorId == request.auth.uid
+          && isDeleting()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['authorName', 'authorPhotoUrl', 'comment', 'authorDeleted'])
+          && request.resource.data.get('authorName', '') == ''
+          && request.resource.data.get('authorPhotoUrl', '') == ''
+          && request.resource.data.get('comment', '') == ''
+          && request.resource.data.authorDeleted == true
+          || isAdmin();
         // المشرف يحذف التقييمات المسيئة.
         allow delete: if isAdmin();
       }
@@ -196,7 +259,10 @@ service cloud.firestore {
           && request.resource.data.lastText is string
           && request.resource.data.lastText.size() <= 2000
           && isActiveAccount();
-        allow delete: if isAdmin();
+        allow delete: if isAdmin()
+          || (request.auth != null
+            && (request.auth.uid == customerId || isStationOwner(stationId))
+            && isDeleting());
       }
 
       // محادثة عامة بين العميل والمحطة (غير مرتبطة بطلب): يكتبها طرفاها فقط،
@@ -210,7 +276,10 @@ service cloud.firestore {
           && request.resource.data.senderId == request.auth.uid
           && isActiveAccount();
         allow update: if false;
-        allow delete: if isAdmin();
+        allow delete: if isAdmin()
+          || (request.auth != null
+            && (request.auth.uid == customerId || isStationOwner(stationId))
+            && isDeleting());
       }
     }
 
@@ -304,6 +373,39 @@ service cloud.firestore {
               || ownerTransition(resource.data.status, request.resource.data)
             )
           )
+          // حذف حساب العميل: الطلب المنتهي يبقى سجلاً مالياً (المبلغ والأصناف
+          // والتاريخ والمحطة) بلا اسمه وهاتفه وعنوانه وموقعه.
+          || (
+            resource.data.customerId == request.auth.uid
+            && isDeleting()
+            && resource.data.status in ['delivered', 'cancelled']
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(customerRedactKeys())
+            && request.resource.data.customerDeleted == true
+            && request.resource.data.get('customerName', '') == ''
+            && request.resource.data.get('addressPhone', '') == ''
+            && request.resource.data.get('addressSummary', '') == ''
+            && request.resource.data.get('addressLandmark', '') == ''
+            && request.resource.data.get('addressLabel', '') == ''
+            && request.resource.data.get('note', '') == ''
+            && request.resource.data.get('location', null) == null
+            && request.resource.data.get('driverLocation', null) == null
+          )
+          // حذف حساب صاحب المحطة: طلبات محطته المنتهية بلا بيانات المندوب.
+          || (
+            get(/databases/$(database)/documents/stations/$(resource.data.stationId))
+              .data.get('ownerId', '') == request.auth.uid
+            && isDeleting()
+            && resource.data.status in ['delivered', 'cancelled']
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['driverName', 'driverPhone', 'driverImageUrl',
+                'driverLocation', 'stationDeleted'])
+            && request.resource.data.stationDeleted == true
+            && request.resource.data.get('driverName', '') == ''
+            && request.resource.data.get('driverPhone', '') == ''
+            && request.resource.data.get('driverImageUrl', '') == ''
+            && request.resource.data.get('driverLocation', null) == null
+          )
           || isAdmin()
         );
 
@@ -321,7 +423,9 @@ service cloud.firestore {
           && request.resource.data.senderId == request.auth.uid
           && isActiveAccount();
         allow update: if false;
-        allow delete: if isAdmin();
+        // محادثات الطلب تُمسح مع حساب أي من طرفيه.
+        allow delete: if isAdmin()
+          || (request.auth != null && isOrderParticipant(orderId) && isDeleting());
       }
     }
 
@@ -461,7 +565,11 @@ service cloud.firestore {
           || isAdmin()
         );
 
-      allow delete: if isAdmin();
+      // تذاكر العميل تُمسح مع حسابه.
+      allow delete: if isAdmin()
+        || (request.auth != null
+          && resource.data.customerId == request.auth.uid
+          && isDeleting());
 
       // ردود التذكرة: يقرأها ويكتبها طرفاها والمشرف. دور الكاتب يطابق
       // حقيقته: «support» للمشرف وحده، و«owner» لصاحب المحطة المعنيّة.
@@ -476,7 +584,11 @@ service cloud.firestore {
           && isTicketRole(ticketId, request.resource.data.get('role', 'customer'))
           && (isAdmin() || isActiveAccount());
         allow update: if false;
-        allow delete: if isAdmin();
+        allow delete: if isAdmin()
+          || (request.auth != null
+            && get(/databases/$(database)/documents/tickets/$(ticketId))
+              .data.customerId == request.auth.uid
+            && isDeleting());
       }
     }
 
@@ -543,6 +655,8 @@ service cloud.firestore {
       let st = get(/databases/$(database)/documents/stations/$(stationId)).data;
       return st.get('isVerified', false) == true
         && !st.get('blocked', false)
+        // محطة صاحب حساب محذوف: سجل مالي فقط.
+        && !st.get('deleted', false)
         // أغلقها صاحبها يدوياً: التطبيق يمنع الطلب منها، والقواعد كذلك.
         && st.get('isOpen', false) == true
         // صاحبها موقوف (حظر الحساب من لوحة الويب لا يغلق المحطة دائماً):
@@ -697,6 +811,23 @@ service cloud.firestore {
     }
 
     // حقول المحطة التي يضبطها المشرف وحده.
+    // صاحب الحساب بدأ حذف حسابه نهائياً (شاهد الحذف موجود).
+    function isDeleting() {
+      return exists(/databases/$(database)/documents/deletedAccounts/$(request.auth.uid));
+    }
+
+    // ما يُمسح من الطلب المنتهي عند حذف حساب العميل.
+    function customerRedactKeys() {
+      return ['customerName', 'addressPhone', 'addressSummary', 'addressLandmark',
+        'addressLabel', 'note', 'location', 'driverLocation', 'customerDeleted'];
+    }
+
+    // ما يتغيّر في وثيقة المحطة عند حذف حساب صاحبها.
+    function stationRedactKeys() {
+      return ['deleted', 'deletedAt', 'isOpen', 'phone', 'address', 'description',
+        'imageUrl', 'logoUrl', 'location'];
+    }
+
     function stationAdminKeys() {
       return ['commissionRate', 'reviewStatus', 'reviewNote',
         'idImageUrl', 'licensePdfUrl'];
