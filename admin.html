@@ -236,6 +236,8 @@ let WALLET_REQS = [];
 let commissionConfig = {rule:'monthly', threshold:500};
 let platformConfig = {commissionRate:10, supportPhone:'', supportEmail:'', cities:'', minOrderGallons:1};
 let userFilters = {q:'', city:'all', status:'all'};
+// قسم المستخدمين: 'customers' العملاء، 'owners' أصحاب المحطات (حتى من لم يسجّل محطته بعد).
+let userTab = 'customers';
 let finFilters = {q:'', status:'all'};
 // حدود العرض لكل جدول (تحميل تدريجي لتخفيف السجلات الكبيرة).
 let LIMITS = {orders:50, reviews:50, support:50, users:50};
@@ -1107,19 +1109,28 @@ function userLastActivity(uid){
   return `منذ ${Math.floor(days/30)} أشهر`;
 }
 
-function userCities(){ return [...new Set(USERS_LIST.map(u=>u.city).filter(Boolean))]; }
+const inUserTab = u => userTab==='owners' ? !isCustomer(u) : isCustomer(u);
+function userCities(){ return [...new Set(USERS_LIST.filter(inUserTab).map(u=>u.city).filter(Boolean))]; }
+// الأحدث تسجيلاً أولاً، فالحساب الجديد يظهر في رأس القائمة لحظة إنشائه.
+const userTime = u => { const v=u.createdAt||u.joinedAt||u.updatedAt;
+  const d = v&&v.toDate ? v.toDate() : (typeof v==='string' ? new Date(v) : null);
+  return d&&!isNaN(d) ? d.getTime() : 0; };
+// محطة صاحب الحساب: معرّفها uid صاحبها، أو المرتبطة بـ stationId / ownerId.
+const ownerStation = (uid,u) => STATIONS.find(x=>x.id===((u&&u.stationId)||uid)) || STATIONS.find(x=>x.ownerId===uid);
 
 function filteredUsers(){
   const f=userFilters;
-  return USERS_LIST.filter(isCustomer).filter(u=>{
+  return USERS_LIST.filter(inUserTab).filter(u=>{
     if(f.city!=='all' && u.city!==f.city) return false;
     if(f.status!=='all' && userStatus(u)!==f.status) return false;
     if(f.q){ const q=f.q.trim();
-      const hit=(u.fullName||'').includes(q)||(u.phone||'').includes(q);
+      const hit=(u.fullName||'').includes(q)||(u.phone||'').includes(q)
+        ||(u.email||'').toLowerCase().includes(q.toLowerCase());
       if(!hit) return false; }
     return true;
-  });
+  }).sort((a,b)=>userTime(b)-userTime(a));
 }
+window.setUserTab = (t) => { userTab=t; userFilters={q:'',city:'all',status:'all'}; renderUsers(); };
 
 window.applyUserFilters = () => {
   userFilters = {
@@ -1131,34 +1142,45 @@ window.applyUserFilters = () => {
 };
 window.resetUserFilters = () => { userFilters={q:'',city:'all',status:'all'}; renderUsers(); };
 
+function ownerCells(u){
+  const st = ownerStation(u.id,u);
+  if(!st) return `<td colspan=2><span class="badge b-amber">لم يسجّل محطته بعد</span></td>`;
+  return `<td><b style="color:var(--primary);cursor:pointer" onclick="openStation(${jsq(st.id)})">${esc(st.name||'محطة')}</b></td>
+    <td><span class="badge ${st.blocked?'b-red':(st.isVerified?'b-green':'b-amber')}">${st.blocked?'موقوفة':(st.isVerified?'موثّقة':'بانتظار التوثيق')}</span></td>`;
+}
+
 function renderUsers(){
   const list = filteredUsers();
+  const owners = userTab==='owners';
   const cityOpts = ['<option value="all">الكل</option>']
     .concat(userCities().map(c=>`<option value="${c}" ${userFilters.city===c?'selected':''}>${c}</option>`)).join('');
   const rows = list.slice(0,LIMITS.users).map(u=>{
     const stt=USER_ST[userStatus(u)];
     return `<tr>
       <td><b style="color:var(--primary);cursor:pointer" onclick="openUser(${jsq(u.id)})">${esc(u.fullName||'—')}</b>
-        <div style="color:var(--muted);font-size:12px">${esc(u.city||'')}${u.region?'، '+esc(u.region):''}</div></td>
-      <td dir="ltr">${esc(u.phone||'—')}</td>
-      <td>${userOrders(u.id).length} طلب</td>
-      <td><b>${money(userSpend(u.id))}</b></td>
+        <div style="color:var(--muted);font-size:12px">${esc([u.city,u.district,u.region].filter(Boolean).join('، '))}</div></td>
+      <td><div dir="ltr">${esc(u.phone||'—')}</div>${u.email?`<div dir="ltr" style="color:var(--muted);font-size:12px">${esc(u.email)}</div>`:''}</td>
+      ${owners?ownerCells(u):`<td>${userOrders(u.id).length} طلب</td>
+      <td><b>${money(userSpend(u.id))}</b></td>`}
       <td style="color:var(--muted);font-size:13px">${userLastActivity(u.id)}</td>
       <td>${(u.complaints||0)>0?`<span class="badge b-red">${+u.complaints||0}</span>`:'0'}</td>
       <td><span class="badge ${stt.c}">${stt.t}</span></td>
       <td><button class="act" onclick="openUser(${jsq(u.id)})">⋯</button></td>
     </tr>`;
-  }).join('') || '<tr><td colspan=8 class=loading>لا يوجد عملاء مطابقون</td></tr>';
+  }).join('') || `<tr><td colspan=8 class=loading>${owners?'لا يوجد أصحاب محطات مطابقون':'لا يوجد عملاء مطابقون'}</td></tr>`;
 
   const totalCustomers = USERS_LIST.filter(isCustomer).length;
+  const totalOwners = USERS_LIST.length - totalCustomers;
+  const tabBtn = (t,l,n) => `<button class="act" style="padding:9px 16px;${userTab===t?'background:var(--primary);color:#fff;border-color:var(--primary)':''}" onclick="setUserTab('${t}')">${l} (${n.toLocaleString('ar')})</button>`;
   $('sec-users').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-      <div><h2 style="margin:0">إدارة العملاء</h2>
-        <span style="color:var(--muted);font-size:13px">إجمالي العملاء المسجّلين: <b>${totalCustomers.toLocaleString('ar')}</b></span></div>
-      <button class="btn" style="width:auto;padding:10px 18px" onclick="alert('يُضاف العميل عبر التسجيل في التطبيق.')">＋ إضافة عميل جديد</button>
+      <div><h2 style="margin:0">${owners?'إدارة أصحاب المحطات':'إدارة العملاء'}</h2>
+        <span style="color:var(--muted);font-size:13px">${owners?'إجمالي أصحاب المحطات المسجّلين':'إجمالي العملاء المسجّلين'}: <b>${(owners?totalOwners:totalCustomers).toLocaleString('ar')}</b> · يتحدّث لحظياً مع كل تسجيل جديد</span></div>
+      <button class="btn" style="width:auto;padding:10px 18px" onclick="alert('يُضاف الحساب عبر التسجيل في التطبيق.')">＋ إضافة حساب جديد</button>
     </div>
+    <div style="display:flex;gap:8px;margin-top:10px">${tabBtn('customers','العملاء',totalCustomers)}${tabBtn('owners','أصحاب المحطات',totalOwners)}</div>
     <div class="panel" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:14px">
-      <div style="flex:2;min-width:180px"><label style="font-size:12px;color:var(--muted)">البحث بالاسم أو الجوال</label>
+      <div style="flex:2;min-width:180px"><label style="font-size:12px;color:var(--muted)">البحث بالاسم أو الجوال أو البريد</label>
         <input class="edit-inp" id="uf-q" placeholder="مثال: أحمد محمد…" value="${userFilters.q}"></div>
       <div style="flex:1;min-width:120px"><label style="font-size:12px;color:var(--muted)">المدينة</label>
         <select class="edit-inp" id="uf-city">${cityOpts}</select></div>
@@ -1174,9 +1196,9 @@ function renderUsers(){
     </div>
     <div class="panel">
       <table><thead><tr>
-        <th>الاسم</th><th>رقم الجوال</th><th>الطلبات</th><th>إجمالي الإنفاق</th><th>آخر نشاط</th><th>الشكاوى</th><th>الحالة</th><th>إجراءات</th>
+        <th>الاسم</th><th>الجوال / البريد</th>${owners?'<th>المحطة</th><th>حالة المحطة</th>':'<th>الطلبات</th><th>إجمالي الإنفاق</th>'}<th>آخر نشاط</th><th>الشكاوى</th><th>الحالة</th><th>إجراءات</th>
       </tr></thead><tbody>${rows}</tbody></table>
-      <div style="color:var(--muted);font-size:13px;margin-top:10px">عرض ${Math.min(list.length,LIMITS.users)} من أصل ${list.length} عميل</div>
+      <div style="color:var(--muted);font-size:13px;margin-top:10px">عرض ${Math.min(list.length,LIMITS.users)} من أصل ${list.length} ${owners?'صاحب محطة':'عميل'}</div>
       ${moreBtn('users', list.length)}
     </div>`;
 }
@@ -1216,12 +1238,12 @@ function renderUserDetail(){
   $('drawer').innerHTML = `
     <div class="d-head">
       <button class="x" onclick="closeUser()">✕</button>
-      <div class="info"><b>تفاصيل العميل</b></div>
+      <div class="info"><b>${isCustomer(u)?'تفاصيل العميل':'تفاصيل صاحب المحطة'}</b></div>
     </div>
     <div style="text-align:center;padding:18px">
       <div style="width:84px;height:84px;border-radius:50%;background:var(--bg);margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:34px">👤</div>
       <div style="font-size:18px;font-weight:800;margin-top:10px">${esc(u.fullName||'—')}</div>
-      <div style="color:var(--muted);font-size:13px">📍 ${esc([u.city,u.region].filter(Boolean).join('، ')||'—')}</div>
+      <div style="color:var(--muted);font-size:13px">📍 ${esc([u.city,u.district,u.region].filter(Boolean).join('، ')||'—')}</div>
       <div style="margin-top:6px"><span class="badge ${stt.c}">${stt.t}</span></div>
     </div>
     <div style="display:flex;gap:10px;padding:0 20px 16px">
@@ -1229,17 +1251,21 @@ function renderUserDetail(){
       <div class="kpi" style="flex:1;text-align:center"><div class="v">${money(userSpend(openUserId))}</div><div class="l">إجمالي المشتريات</div></div>
     </div>
     <div class="d-sec"><div class="t">📇 الملف الشخصي</div>
-      ${row('رقم الجوال', u.phone?`<a dir="ltr" href="tel:${esc(u.phone)}">${esc(u.phone)}</a>`:'—')}
-      ${row('البريد الإلكتروني', u.email?`<span dir="ltr">${esc(u.email)}</span>`:'—')}
+      ${row(u.email?'رقم التواصل':'رقم الجوال (الدخول)', u.phone?`<a dir="ltr" href="tel:${esc(u.phone)}">${esc(u.phone)}</a>`:'—')}
+      ${row(u.email?'البريد الإلكتروني (الدخول)':'البريد الإلكتروني', u.email?`<span dir="ltr">${esc(u.email)}</span>`:'—')}
+      ${row('المحافظة / اللواء / المنطقة', esc([u.city,u.district,u.region].filter(Boolean).join('، ')||'—'))}
+      ${row('الموقع', u.location&&u.location.lat&&u.location.lng?`<a href="${mapLink(u.location.lat,u.location.lng)}" target="_blank">📍 فتح على الخريطة</a>`:'—')}
       ${row('تاريخ الانضمام', fmtDate(u.createdAt||u.joinedAt))}
+      ${row('آخر تحديث للبيانات', fmtDate(u.updatedAt))}
       ${row('نوع الحساب', isCustomer(u)?'عميل فردي':'صاحب محطة')}
+      ${isCustomer(u)?'':(()=>{const st=ownerStation(openUserId,u); return row('المحطة', st?`<a href="#" onclick="closeUser();openStation(${jsq(st.id)});return false">${esc(st.name||'محطة')}</a>`:'لم يسجّل محطته بعد');})()}
     </div>
     <div class="d-sec"><div class="t">🏠 العناوين المحفوظة</div>${addrs}</div>
     <div class="d-sec"><div class="t">🧾 آخر الطلبات</div>${recentOrders}</div>
     <div class="d-foot" style="flex-wrap:wrap">
       <button onclick="toggleUserDisabled(${jsq(openUserId)},${!u.disabled})">${u.disabled?'تفعيل الحساب':'تعطيل الحساب'}</button>
-      <button class="block" onclick="toggleUserBlocked(${jsq(openUserId)},${!u.blocked})">${u.blocked?'رفع الحظر':'حظر العميل'}</button>
-      <button class="on" style="flex-basis:100%;background:var(--navy);color:#fff;border-color:var(--navy)" onclick="editUser(${jsq(openUserId)})">تعديل بيانات العميل</button>
+      <button class="block" onclick="toggleUserBlocked(${jsq(openUserId)},${!u.blocked})">${u.blocked?'رفع الحظر':(isCustomer(u)?'حظر العميل':'حظر صاحب المحطة')}</button>
+      <button class="on" style="flex-basis:100%;background:var(--navy);color:#fff;border-color:var(--navy)" onclick="editUser(${jsq(openUserId)})">${isCustomer(u)?'تعديل بيانات العميل':'تعديل بيانات صاحب المحطة'}</button>
     </div>`;
 }
 window.toggleUserDisabled = (id,v) => db.collection('users').doc(id).set({disabled:v},{merge:true});
@@ -1436,7 +1462,7 @@ const KYC_PRIVATE = {};
 window.selectKyc = async (id) => {
   kycSelectedId = id;
   const s = STATIONS.find(x=>x.id===id);
-  if(s && s.ownerId && !OWNERS[s.ownerId]){
+  if(s && s.ownerId && !USERS[s.ownerId] && !OWNERS[s.ownerId]){
     try{const d=await db.collection('users').doc(s.ownerId).get();OWNERS[s.ownerId]=d.exists?d.data():{};}catch(e){OWNERS[s.ownerId]={};}
   }
   if(!KYC_PRODUCTS[id]){
@@ -1476,7 +1502,7 @@ function renderKyc(){
 }
 
 function renderKycReview(s){
-  const o = (s.ownerId && OWNERS[s.ownerId]) || {};
+  const o = (s.ownerId && (USERS[s.ownerId] || OWNERS[s.ownerId])) || {};
   const loc = s.location || {};
   const num = s.id.slice(0,4).toUpperCase();
   const prods = KYC_PRODUCTS[s.id]||[];
@@ -1595,7 +1621,7 @@ window.openStation = async (id) => {
   $('overlay').classList.remove('hidden');
   const s = STATIONS.find(x=>x.id===id);
   // جلب بيانات المالك عند الحاجة
-  if(s && s.ownerId && !OWNERS[s.ownerId]){
+  if(s && s.ownerId && !USERS[s.ownerId] && !OWNERS[s.ownerId]){
     try{ const d = await db.collection('users').doc(s.ownerId).get();
       OWNERS[s.ownerId] = d.exists ? d.data() : {}; }catch(e){ OWNERS[s.ownerId]={}; }
   }
@@ -1625,7 +1651,7 @@ function renderDetail(){
   const s = STATIONS.find(x=>x.id===openStationId);
   if(!s){ closeStation(); return; }
   if(editing){ renderEditForm(s); return; }
-  const owner = (s.ownerId && OWNERS[s.ownerId]) || {};
+  const owner = (s.ownerId && (USERS[s.ownerId] || OWNERS[s.ownerId])) || {};
   const os = ordersOf(s.id);
   const st = stationState(s);
 
