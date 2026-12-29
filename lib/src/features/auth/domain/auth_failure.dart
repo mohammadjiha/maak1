@@ -10,9 +10,6 @@ class AuthFailure implements Exception {
   /// البريد مستخدم في حساب قائم؛ الإجراء المنطقي هو تسجيل الدخول.
   bool get isEmailAlreadyInUse => code == 'email-already-in-use';
 
-  /// الرقم مسجّل بحساب آخر: لا يُربط بحسابين.
-  bool get isLinkedToAnotherAccount => code == 'credential-already-in-use';
-
   /// Firebase يطلب دخولاً حديثاً قبل العمليات الحساسة (حذف الحساب).
   bool get requiresRecentLogin => code == 'requires-recent-login';
 
@@ -66,7 +63,6 @@ class AuthFailure implements Exception {
       'credential-already-in-use' ||
       'account-exists-with-different-credential' =>
         'هذا الرقم أو البريد مرتبط بحساب آخر.',
-      'provider-already-linked' => 'حسابك مربوط بهذه الطريقة من قبل.',
       'requires-recent-login' =>
         'لأمان حسابك، سجّل الخروج ثم ادخل من جديد وأعد المحاولة.',
       'user-token-expired' || 'invalid-user-token' || 'user-mismatch' =>

@@ -27,39 +27,64 @@ Future<Widget> _wrap(Widget child) async {
 }
 
 void main() {
-  testWidgets('«إنشاء حساب بالرقم» زر منفصل يفتح التسجيل بالرقم', (tester) async {
-    await tester.pumpWidget(await _wrap(const AccountTypeScreen()));
+  for (final (card, title, emailTitle, signUpTitle) in [
+    ('عميل', 'دخول العميل', 'دخول العميل بالبريد', 'حساب عميل جديد بالبريد'),
+    (
+      'صاحب محطة',
+      'دخول صاحب المحطة',
+      'دخول صاحب المحطة بالبريد',
+      'حساب محطة جديد بالبريد'
+    ),
+  ]) {
+    testWidgets('$card: ضغطة تفتح صفحة الرقم، والنوع ظاهر في كل صفحة',
+        (tester) async {
+      tester.view.physicalSize = const Size(400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(await _wrap(const AccountTypeScreen()));
+      // الشاشة الأولى تسأل عن النوع فقط.
+      expect(find.byType(ElevatedButton), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
 
-    await tester.tap(find.text('إنشاء حساب بالرقم'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text(card));
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+      expect(find.text('حساب $card'), findsOneWidget);
+      expect(find.text('إرسال رمز التحقق'), findsOneWidget);
+      // الرقم المسجّل يدخل حسابه ولا يُرفض ولا يتكرر.
+      expect(tester.widget<LoginScreen>(find.byType(LoginScreen)).mode,
+          AuthMode.auto);
 
-    expect(find.text('إنشاء حساب بالرقم'), findsOneWidget);
-    expect(find.text('إرسال رمز التحقق'), findsOneWidget);
-    // الرقم المسجّل يدخل حسابه ولا يُرفض ولا يتكرر.
-    expect(tester.widget<LoginScreen>(find.byType(LoginScreen)).mode,
-        AuthMode.auto);
+      await tester.tap(find.text('الدخول بالبريد الإلكتروني'));
+      await tester.pumpAndSettle();
+      expect(find.text(emailTitle), findsOneWidget);
+      expect(find.text('حساب $card'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('إنشاء حساب بالبريد الإلكتروني'));
-    await tester.tap(find.text('إنشاء حساب بالبريد الإلكتروني'));
-    await tester.pumpAndSettle();
-    expect(find.text('تأكيد كلمة المرور'), findsOneWidget);
-  });
+      await tester.tap(find.text('إنشاء حساب'));
+      await tester.pumpAndSettle();
+      expect(find.text(signUpTitle), findsOneWidget);
+      expect(find.text('تأكيد كلمة المرور'), findsOneWidget);
+    });
+  }
 
-  testWidgets('«تسجيل الدخول» تفتح شاشة إدخال رقم الهاتف', (tester) async {
-    await tester.pumpWidget(await _wrap(const AccountTypeScreen()));
-
-    await tester.tap(find.text('تسجيل الدخول'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('أدخل رقم هاتفك'), findsOneWidget);
-    expect(find.text('إرسال رمز التحقق'), findsOneWidget);
-  });
-
-  // أُزيل زر «لدي حساب بالفعل»: استُبدل بزر «تسجيل الدخول».
-  testWidgets('لا يوجد زر "لدي حساب بالفعل" في اختيار نوع الحساب',
+  testWidgets('«إنشاء حساب بهذا الرقم» داخل صفحة الرقم ويرسل الرمز له',
       (tester) async {
-    await tester.pumpWidget(await _wrap(const AccountTypeScreen()));
-    expect(find.text('لدي حساب بالفعل'), findsNothing);
+    tester.view.physicalSize = const Size(400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(await _wrap(const LoginScreen()));
+    await tester.tap(find.text('إنشاء حساب بهذا الرقم'));
+    await tester.pump();
+    expect(find.text('أدخل رقم هاتفك.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '791234567');
+    await tester.tap(find.text('إنشاء حساب بهذا الرقم'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('تحقق من رقمك'), findsOneWidget);
+    expect(find.textContaining('+962791234567', findRichText: true),
+        findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('اختيار نوع الحساب يُحفظ قبل فتح شاشة المصادقة', (tester) async {
@@ -89,8 +114,6 @@ void main() {
     await tester.ensureVisible(find.text('صاحب محطة'));
     await tester.pump();
     await tester.tap(find.text('صاحب محطة'));
-    await tester.pump();
-    await tester.tap(find.text('تسجيل الدخول'));
     await tester.pumpAndSettle();
 
     expect(container.read(accountTypeProvider), AccountType.stationOwner);
@@ -108,8 +131,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // المسار الموحّد: الرقم الجديد ينشئ حساباً والمسجّل يدخل حسابه.
-    expect(find.text('أدخل رقم هاتفك'), findsOneWidget);
-    expect(find.text('ليس لديك حساب؟'), findsNothing);
+    expect(find.text('إنشاء حساب بهذا الرقم'), findsOneWidget);
   });
 
   testWidgets('شاشة البريد بوضع التسجيل تطلب تأكيد كلمة المرور', (tester) async {

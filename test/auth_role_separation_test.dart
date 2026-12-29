@@ -145,7 +145,7 @@ void main() {
 
       expect(
         find.text(
-            'هذا الحساب مسجل بصفة صاحب محطة. يمكنك المتابعة إلى حساب محطتك.'),
+            'اخترت «عميل»، لكن هذا الحساب مسجل بصفة صاحب محطة. يمكنك المتابعة إلى حساب محطتك.'),
         findsOneWidget,
       );
       expect(find.text('المتابعة إلى حساب محطتي'), findsOneWidget);
@@ -171,14 +171,14 @@ void main() {
       await signIn(tester, auth);
 
       expect(
-        find.text('هذا الحساب مسجل بصفة عميل. يمكنك المتابعة إلى حسابك.'),
+        find.text('اخترت «صاحب محطة»، لكن هذا الحساب مسجل بصفة عميل. يمكنك المتابعة إلى حسابك.'),
         findsOneWidget,
       );
       await tester.tap(find.text('المتابعة إلى حسابي'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.text('هذا الحساب مسجل بصفة عميل. يمكنك المتابعة إلى حسابك.'),
+      expect(find.text('اخترت «صاحب محطة»، لكن هذا الحساب مسجل بصفة عميل. يمكنك المتابعة إلى حسابك.'),
           findsNothing);
       // لا بوابة محطة ولا شاشة «سجّل محطتك» لعميل.
       expect(find.text('سجّل محطتك'), findsNothing);

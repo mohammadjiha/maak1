@@ -23,7 +23,6 @@ import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/domain/auth_failure.dart';
 import '../../auth/presentation/change_password_screen.dart';
-import '../../auth/presentation/login_methods_screen.dart';
 import '../../legal/legal_screen.dart';
 import '../../payments/presentation/payment_methods_screen.dart';
 import '../../payments/presentation/payment_history_screen.dart';
@@ -179,18 +178,21 @@ class ProfileScreen extends ConsumerWidget {
                     icon: Icons.person_outline_rounded,
                     onTap: () => push(EditProfileScreen(profile: profile)),
                   ),
-                  _SettingsTile(
-                    title: 'طرق الدخول',
-                    subtitle: 'الرقم والبريد لنفس الحساب',
-                    icon: Icons.login_rounded,
-                    onTap: () => push(const LoginMethodsScreen()),
-                  ),
                   // حساب الجوال يدخل برمز SMS فقط، فما إله كلمة مرور يغيّرها.
                   if (ref.watch(authRepositoryProvider).hasPassword)
                     _SettingsTile(
                       title: 'تغيير كلمة المرور',
                       icon: Icons.password_rounded,
                       onTap: () => push(const ChangePasswordScreen()),
+                    ),
+                  // اختياري: يحمي استعادة كلمة المرور من بريد مكتوب خطأ.
+                  if (ref.watch(authRepositoryProvider).hasPassword &&
+                      !ref.watch(authRepositoryProvider).isEmailVerified)
+                    _SettingsTile(
+                      title: 'تأكيد البريد (اختياري)',
+                      subtitle: 'يحمي استعادة كلمة المرور',
+                      icon: Icons.mark_email_read_outlined,
+                      onTap: () => _confirmEmail(context, ref),
                     ),
                   _SettingsTile(
                     title: 'العناوين المحفوظة',
@@ -347,6 +349,25 @@ class ProfileScreen extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _confirmEmail(BuildContext context, WidgetRef ref) async {
+    final auth = ref.read(authRepositoryProvider);
+    try {
+      // قد يكون فتح الرابط قبل قليل: نقرأ الحالة من الخادم أولاً.
+      final confirmed = await auth.reloadEmailVerified();
+      if (!confirmed) await auth.sendEmailVerification();
+      if (!context.mounted) return;
+      showAppSnack(
+        context,
+        confirmed ? 'بريدك مؤكَّد.' : 'أرسلنا رابط التأكيد إلى بريدك.',
+        type: SnackType.success,
+      );
+    } on AuthFailure catch (e) {
+      if (context.mounted) {
+        showAppSnack(context, e.message, type: SnackType.error);
+      }
+    }
   }
 
   Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {

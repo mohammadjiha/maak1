@@ -28,8 +28,8 @@ class RoleMismatchScreen extends ConsumerWidget {
         ),
         title: isOwner ? 'هذا حساب صاحب محطة' : 'هذا حساب عميل',
         subtitle: isOwner
-            ? 'هذا الحساب مسجل بصفة صاحب محطة. يمكنك المتابعة إلى حساب محطتك.'
-            : 'هذا الحساب مسجل بصفة عميل. يمكنك المتابعة إلى حسابك.',
+            ? 'اخترت «عميل»، لكن هذا الحساب مسجل بصفة صاحب محطة. يمكنك المتابعة إلى حساب محطتك.'
+            : 'اخترت «صاحب محطة»، لكن هذا الحساب مسجل بصفة عميل. يمكنك المتابعة إلى حسابك.',
         bottom: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

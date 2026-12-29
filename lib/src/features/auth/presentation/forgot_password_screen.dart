@@ -7,6 +7,7 @@ import '../application/email_auth_controller.dart';
 import '../application/phone_auth_controller.dart';
 import '../domain/auth_mode.dart';
 import 'login_screen.dart';
+import 'widgets/account_type_badge.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/auth_text_field.dart';
 
@@ -82,6 +83,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   Widget _methodChoice() {
     return AuthScaffold(
       onBack: _back,
+      trailing: const AccountTypeBadge(),
       hero: const AuthBadge(icon: Icons.lock_reset_rounded),
       title: 'نسيت كلمة المرور؟',
       subtitle: 'كيف أنشأت حسابك؟ سنستخدم نفس الطريقة لاستعادة الدخول.',
@@ -106,6 +108,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   Widget _phoneContent() {
     return AuthScaffold(
       onBack: _back,
+      trailing: const AccountTypeBadge(),
       centerHeader: true,
       hero: const AuthBadge(icon: Icons.smartphone_rounded),
       title: 'حسابك لا يحتاج كلمة مرور',
@@ -133,6 +136,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   Widget _formContent(AsyncValue<void> state) {
     return AuthScaffold(
       onBack: _back,
+      trailing: const AccountTypeBadge(),
       hero: const AuthBadge(icon: Icons.lock_reset_rounded),
       title: 'نسيت كلمة المرور؟',
       subtitle:
@@ -161,6 +165,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   Widget _success() {
     return AuthScaffold(
       onBack: _back,
+      trailing: const AccountTypeBadge(),
       centerHeader: true,
       hero: const AuthBadge(icon: Icons.mark_email_read_outlined),
       title: 'تحقّق من بريدك',

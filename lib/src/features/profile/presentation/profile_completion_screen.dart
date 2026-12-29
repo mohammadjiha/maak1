@@ -10,13 +10,11 @@ import '../../../core/ui/ds.dart';
 import '../../account_type/application/account_type_providers.dart';
 import '../../account_type/domain/account_type.dart';
 import '../../auth/application/auth_providers.dart';
-import '../../auth/application/phone_auth_controller.dart';
-import '../../auth/presentation/link_phone_screen.dart';
 import '../../auth/presentation/widgets/auth_scaffold.dart';
 import '../../auth/presentation/widgets/auth_text_field.dart';
+import '../../auth/presentation/widgets/phone_field.dart';
 import '../../legal/legal_screen.dart';
 import '../application/profile_form_controller.dart';
-import '../application/profile_providers.dart';
 import '../domain/jordan_places.dart';
 import 'location_card.dart';
 
@@ -33,6 +31,8 @@ class ProfileCompletionScreen extends ConsumerStatefulWidget {
 class _ProfileCompletionScreenState
     extends ConsumerState<ProfileCompletionScreen> {
   final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  Country _country = supportedCountries.first;
 
   bool _agreedToTerms = false;
   bool _locationLoading = false;
@@ -50,6 +50,7 @@ class _ProfileCompletionScreenState
   @override
   void dispose() {
     _nameController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -90,49 +91,19 @@ class _ProfileCompletionScreenState
       _errors['city'] = _city == null ? 'اختر المحافظة.' : null;
       _errors['district'] = _district == null ? 'اختر اللواء.' : null;
       _errors['region'] = _region == null ? 'اختر المنطقة.' : null;
-      // رقم واحد = حساب واحد: حساب البريد يؤكّد رقمه قبل إنشائه.
-      _errors['phone'] = _verifiedPhone.isEmpty ? 'أكّد رقم هاتفك أولاً.' : null;
+      // رقم التواصل اختياري، لكن إن كُتب فليكن صحيحاً.
+      _errors['phone'] = _phoneController.text.trim().isEmpty
+          ? null
+          : validatePhone(_country, _phoneController.text);
       _showTermsError = !_agreedToTerms;
     });
 
     return _errors.values.every((error) => error == null) && _agreedToTerms;
   }
 
-  String get _verifiedPhone =>
+  /// رقم الدخول المؤكَّد؛ فارغ لحساب البريد (رقمه للتواصل فقط).
+  String get _accountPhone =>
       ref.read(authRepositoryProvider).currentUserPhone ?? '';
-
-  Future<void> _linkPhone() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const LinkPhoneScreen()),
-    );
-    if (mounted) setState(() => _errors['phone'] = null);
-  }
-
-  /// دخل برقم جديد وعنده حساب سابق بالبريد: نحذف هوية الرقم الفارغة (بلا
-  /// ملف) ليبقى الرقم متاحاً للربط بحسابه من «طرق الدخول».
-  Future<void> _useEmailAccount() async {
-    final confirmed = await confirmAction(
-      context,
-      title: 'عندك حساب بالبريد؟',
-      message: 'ادخل بالبريد وكلمة المرور، ثم اربط هذا الرقم من '
-          'حسابي ← طرق الدخول، فيصير دخولك بالطريقتين لنفس الحساب.',
-      confirmLabel: 'الدخول بالبريد',
-      cancelLabel: 'متابعة الإدخال',
-      icon: Icons.alternate_email_rounded,
-    );
-    if (!confirmed || !mounted) return;
-    final auth = ref.read(authRepositoryProvider);
-    final uid = auth.currentUserId;
-    try {
-      if (uid != null &&
-          await ref.read(profileRepositoryProvider).fetch(uid) == null) {
-        await auth.deleteCurrentUser();
-      }
-    } catch (_) {
-      // تعذّر الحذف: نخرج على الأقل.
-    }
-    if (auth.currentUserId != null) await auth.signOut();
-  }
 
   Future<void> _submit() async {
     if (!_validate()) return;
@@ -147,7 +118,11 @@ class _ProfileCompletionScreenState
           district: _district!,
           region: _region!,
           email: auth.currentUserEmail ?? '',
-          phone: auth.currentUserPhone ?? '',
+          phone: _accountPhone.isNotEmpty
+              ? _accountPhone
+              : _phoneController.text.trim().isEmpty
+                  ? ''
+                  : toE164(_country, _phoneController.text),
           latitude: _latitude,
           longitude: _longitude,
         );
@@ -217,10 +192,6 @@ class _ProfileCompletionScreenState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(profileFormControllerProvider);
-    // ربط الرقم لا يغيّر حالة الدخول، فنعيد البناء من متحكّم الهاتف.
-    ref.watch(phoneAuthControllerProvider);
-    final auth = ref.watch(authRepositoryProvider);
-    final phone = auth.currentUserPhone ?? '';
     final accountType = ref.watch(accountTypeProvider) ?? AccountType.customer;
     final districts = _city == null
         ? const <String>[]
@@ -259,20 +230,29 @@ class _ProfileCompletionScreenState
             textInputAction: TextInputAction.done,
             errorText: _errors['name'],
           ),
-          const SizedBox(height: 16),
-          _PhoneTile(
-            phone: phone,
-            errorText: phone.isEmpty ? _errors['phone'] : null,
-            onVerify: _linkPhone,
-          ),
-          if (phone.isNotEmpty && !auth.hasPassword)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                onPressed: _useEmailAccount,
-                child: const Text('عندي حساب سابق بالبريد'),
+          if (_accountPhone.isEmpty) ...[
+            const SizedBox(height: 16),
+            const Text(
+              'رقم للتواصل (اختياري)',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
               ),
             ),
+            const SizedBox(height: 8),
+            PhoneField(
+              controller: _phoneController,
+              country: _country,
+              onCountryChanged: (value) => setState(() => _country = value),
+              errorText: _errors['phone'],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'للتواصل بخصوص الطلبات فقط، والدخول يبقى ببريدك.',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            ),
+          ],
           const SizedBox(height: 22),
           const Text(
             'وين ساكن؟',
@@ -359,77 +339,6 @@ class _ProfileCompletionScreenState
           ),
         ],
       ),
-    );
-  }
-}
-
-/// رقم الحساب: مؤكَّد برمز، أو زر لتأكيده (من سجّل بالبريد).
-class _PhoneTile extends StatelessWidget {
-  const _PhoneTile({
-    required this.phone,
-    required this.errorText,
-    required this.onVerify,
-  });
-
-  final String phone;
-  final String? errorText;
-  final VoidCallback onVerify;
-
-  @override
-  Widget build(BuildContext context) {
-    final verified = phone.isNotEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AppCard(
-          onTap: verified ? null : onVerify,
-          borderColor: errorText == null ? null : AppColors.danger,
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              const Icon(Icons.phone_outlined, color: AppColors.primary),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'رقم الهاتف',
-                      style: TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      verified
-                          ? '\u2066$phone\u2069'
-                          : 'نرسل لك رمزاً، ويصير دخولك بالرقم أو البريد لنفس الحساب.',
-                      style: const TextStyle(
-                          fontSize: 12.5, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              verified
-                  ? const Icon(Icons.verified_rounded, color: AppColors.primary)
-                  : const Text(
-                      'تأكيد',
-                      style: TextStyle(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-            ],
-          ),
-        ),
-        if (errorText != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              errorText!,
-              style: const TextStyle(fontSize: 12.5, color: AppColors.danger),
-            ),
-          ),
-      ],
     );
   }
 }
