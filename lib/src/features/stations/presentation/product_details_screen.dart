@@ -8,6 +8,7 @@ import '../../../core/ui/app_snack.dart';
 import '../application/cart_providers.dart';
 import '../application/station_providers.dart';
 import '../domain/product.dart';
+import '../../../core/persistence/screen_journal.dart';
 
 class ProductDetailsScreen extends ConsumerStatefulWidget {
   const ProductDetailsScreen({
@@ -31,6 +32,15 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // شاشة قابلة للاستعادة عند فتح التطبيق من جديد (معرّفات فقط).
+    return TrackedScreen(
+      role: JournalRole.customer,
+      screen: ScreenRef(ScreenKind.product, {'station': widget.stationId, 'product': widget.product.id}),
+      child: _buildScreen(context),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context) {
     // نتابع المنتج نفسه في المحطة: تعديل صاحبها للسعر أو الوصف أو الصورة
     // يظهر هنا فوراً، وحذفه أو إخفاؤه يوقف الإضافة للسلة.
     final products =

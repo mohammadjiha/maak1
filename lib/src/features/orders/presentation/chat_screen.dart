@@ -14,6 +14,8 @@ import '../../chat/domain/chat_message.dart';
 import '../../moderation/report_service.dart';
 import '../domain/order.dart';
 import 'order_tracking_screen.dart';
+import '../../../core/persistence/draft_autosaver.dart';
+import '../../../core/persistence/local_store.dart';
 
 /// محادثة مربوطة بـ Firestore. تخدم نوعين:
 /// - محادثة طلب: يُمرَّر [trackingOrder] فيظهر زر «تتبّع الطلب».
@@ -39,18 +41,28 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
+  late final TextDraftBinding _draft;
   final _controller = TextEditingController();
   final _scroll = ScrollController();
 
   @override
   void initState() {
     super.initState();
+    // رسالة لم تُرسل تبقى بعد الخروج من الشاشة أو إغلاق التطبيق.
+    _draft = TextDraftBinding.attach(
+      controller: _controller,
+      store: ref.read(localStoreProvider),
+      uid: ref.read(authRepositoryProvider).currentUserId,
+      namespace: StoreNamespace.chatDraft,
+      id: widget.threadPath,
+    );
     // رسائل هذه المحادثة تظهر أمامه: لا إشعار فوقها وهي مفتوحة.
     openChatThread = widget.threadPath;
   }
 
   @override
   void dispose() {
+    _draft.dispose();
     if (openChatThread == widget.threadPath) openChatThread = null;
     _controller.dispose();
     _scroll.dispose();

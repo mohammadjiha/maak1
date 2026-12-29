@@ -11,6 +11,7 @@ import '../domain/order.dart';
 import 'edit_order_screen.dart';
 import 'order_tracking_screen.dart';
 import 'widgets/order_ui.dart';
+import '../../../core/persistence/screen_journal.dart';
 
 /// تفاصيل طلب واحد كإيصال: الحالة والتقدّم، المنتجات، التوصيل، الدفع، الملخّص.
 class OrderDetailsScreen extends ConsumerWidget {
@@ -20,6 +21,15 @@ class OrderDetailsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // شاشة قابلة للاستعادة عند فتح التطبيق من جديد (معرّفات فقط).
+    return TrackedScreen(
+      role: JournalRole.customer,
+      screen: ScreenRef(ScreenKind.orderDetails, {'order': order.id}),
+      child: _buildScreen(context, ref),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context, WidgetRef ref) {
     // نسخة حيّة: إن قبلت المحطة الطلب أثناء فتح الشاشة يختفي زر «تعديل».
     final order =
         ref.watch(orderStreamProvider(this.order.id)).value ?? this.order;

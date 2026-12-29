@@ -12,6 +12,7 @@ import '../application/cart_providers.dart';
 import '../application/station_providers.dart';
 import 'cart_screen.dart';
 import 'station_detail_screen.dart';
+import '../../../core/persistence/screen_journal.dart';
 
 /// «N منتجات» بعدّ القطع، كما في شريط سلة المحطة وشارة «سلتي».
 String cartPiecesLabel(int n) => switch (n) {
@@ -30,6 +31,15 @@ class MyCartsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // شاشة قابلة للاستعادة عند فتح التطبيق من جديد (معرّفات فقط).
+    return TrackedScreen(
+      role: JournalRole.customer,
+      screen: const ScreenRef(ScreenKind.myCarts),
+      child: _buildScreen(context, ref),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context, WidgetRef ref) {
     final overview = ref.watch(cartsOverviewProvider);
 
     return Scaffold(

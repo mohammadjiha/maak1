@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:async';
 
 import 'core/notifications/push_service.dart';
+import 'core/persistence/local_store.dart';
+import 'core/persistence/screen_journal.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/account_type/application/account_type_providers.dart';
@@ -18,6 +20,7 @@ import 'features/admin/presentation/admin_web_gate.dart';
 import 'features/alerts/application/alerts_providers.dart';
 import 'features/alerts/presentation/notification_router.dart';
 import 'features/auth/application/auth_providers.dart';
+import 'features/auth/application/remember_me.dart';
 import 'features/auth/presentation/confirm_email_screen.dart';
 import 'features/home/presentation/customer_shell.dart';
 import 'features/legal/legal_documents.dart';
@@ -97,6 +100,10 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
         if (p != null) _openPayload(p);
       });
     }
+    // تنظيف ما انتهت صلاحيته من المسودات والشاشات المحفوظة (لكل الحسابات)،
+    // بعد أول إطار كي لا يؤخّر الإقلاع.
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => ref.read(localStoreProvider).purgeExpired());
   }
 
   @override
@@ -107,8 +114,12 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
     super.dispose();
   }
 
-  Future<void> _openPayload(String payload) =>
-      openNotificationPayload(ref, payload, () => appNavigatorKey.currentState);
+  Future<void> _openPayload(String payload) {
+    // إشعار ضغطه المستخدم يتقدّم على استعادة آخر شاشة.
+    StartupIntent.deepLinkOpened = true;
+    return openNotificationPayload(
+        ref, payload, () => appNavigatorKey.currentState);
+  }
 
   /// يربط توكن هذا الجهاز بالحساب الحالي — إلا إن أوقف المستخدم الإشعارات.
   ///
@@ -216,6 +227,12 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
 
     // غير المسجّل يبدأ دائماً من اختيار نوع الحساب، ومنها إلى إنشاء حساب
     // أو تسجيل دخول. لا حاجة لفحص نوع الحساب هنا لأنه جزء من تلك الشاشة.
+    // «تذكرني» معطّل في الجلسة السابقة: تُنهى قبل أن يظهر شيء من الحساب.
+    if (!ref.watch(coldStartSessionPolicyProvider).hasValue &&
+        !ref.watch(coldStartSessionPolicyProvider).hasError) {
+      return const SplashScreen();
+    }
+
     return ref.watch(authStateProvider).when(
           loading: () => const SplashScreen(),
           error: (error, stack) => const AccountTypeScreen(),

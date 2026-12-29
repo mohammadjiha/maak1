@@ -24,6 +24,11 @@ import '../application/station_providers.dart';
 import '../domain/station.dart';
 import 'station_detail_screen.dart';
 import 'widgets/station_offline_banner.dart';
+import '../../../core/persistence/draft_autosaver.dart';
+import '../../../core/persistence/local_store.dart';
+import '../../auth/application/auth_providers.dart';
+import '../application/checkout_draft.dart';
+import '../../../core/persistence/screen_journal.dart';
 
 /// السلة: المنتجات، التوصيل، الملاحظات، الدفع، الملخّص، ثم زر تأكيد
 /// يحمل المبلغ النهائي كي لا يتفاجأ العميل.
@@ -54,8 +59,75 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   final _floorController = TextEditingController();
   final _notesController = TextEditingController();
 
+  /// مسودة إتمام الطلب لهذه المحطة وهذا الحساب: تُحفظ مع كل تعديل وتعود
+  /// عند فتح السلة من جديد (حتى بعد إغلاق التطبيق). لا تُرسل شيئاً بنفسها.
+  late final DraftAutosaver _draft;
+
+  /// أُعيدت مسودة محفوظة عند الفتح: نذكّر العميل بمراجعة الطلب.
+  bool _restored = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = DraftAutosaver(
+      store: ref.read(localStoreProvider),
+      uid: ref.read(authRepositoryProvider).currentUserId,
+      namespace: StoreNamespace.checkoutDraft,
+      id: widget.station.id,
+      collect: _collectDraft,
+    );
+    _restoreDraft();
+    _floorController.addListener(_draft.schedule);
+    _notesController.addListener(_draft.schedule);
+  }
+
+  Map<String, Object?>? _collectDraft() {
+    final data = CheckoutDraft(
+      floorDelivery: _isFloorDelivery,
+      floorNumber: _floorController.text,
+      note: _notesController.text,
+      payment: _selectedPayment,
+      addressId: ref.read(selectedAddressProvider)?.id ?? '',
+      acceptedDeliveryFee: _acceptedDeliveryFee,
+    );
+    return data.isEmpty ? null : data.toJson();
+  }
+
+  void _restoreDraft() {
+    final saved = _draft.load();
+    if (saved == null) return;
+    final draft = CheckoutDraft.fromJson(saved.data);
+    _isFloorDelivery = draft.floorDelivery;
+    _floorController.text = draft.floorNumber;
+    _notesController.text = draft.note;
+    _selectedPayment = draft.payment;
+    // رسوم التوصيل التي وافق عليها: إن تغيّرت منذ ذلك تظهر للمراجعة.
+    _acceptedDeliveryFee = draft.acceptedDeliveryFee;
+    _restored = !draft.isEmpty;
+  }
+
+  void _discardDraft() {
+    _draft.discard();
+    setState(() {
+      _restored = false;
+      _isFloorDelivery = false;
+      _floorController.clear();
+      _notesController.clear();
+      _selectedPayment = PaymentMethod.cash;
+      _acceptedDeliveryFee = null;
+    });
+    _draft.resume();
+  }
+
+  /// كل تعديل في الخيارات (لا النصوص: لها مستمعها).
+  void _changed(VoidCallback fn) {
+    setState(fn);
+    _draft.schedule();
+  }
+
   @override
   void dispose() {
+    _draft.dispose();
     _floorController.dispose();
     _notesController.dispose();
     super.dispose();
@@ -63,6 +135,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // شاشة قابلة للاستعادة عند فتح التطبيق من جديد (معرّفات فقط).
+    return TrackedScreen(
+      role: JournalRole.customer,
+      screen: ScreenRef(ScreenKind.stationCart, {'station': widget.station.id}),
+      child: _buildScreen(context),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context) {
     final live =
         ref.watch(stationProvider(widget.station.id)).value ?? widget.station;
     // كل صنف بسعره الحالي في المحطة، مع ما تغيّر منذ إضافته.
@@ -142,6 +223,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               ),
               children: [
                 if (offline) const _OfflineNotice(),
+                if (_restored)
+                  _RestoredDraftNotice(
+                    onDismiss: () => setState(() => _restored = false),
+                    onStartOver: _discardDraft,
+                  ),
                 if (needsReview)
                   _ChangesNotice(
                     cart: cart,
@@ -154,7 +240,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                           .acceptLatest(cart.lines
                               .where((l) => l.orderable)
                               .map((l) => l.current));
-                      setState(() => _acceptedDeliveryFee = live.deliveryFee);
+                      _changed(() => _acceptedDeliveryFee = live.deliveryFee);
                     },
                   ),
                 SectionHeader(
@@ -182,7 +268,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   fee: floor?.fee,
                   onChanged: floor == null
                       ? null
-                      : (v) => setState(() => _isFloorDelivery = v),
+                      : (v) => _changed(() => _isFloorDelivery = v),
                   onFloorChanged: () => setState(() {}),
                   controller: _floorController,
                 ),
@@ -200,7 +286,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 const SectionHeader(title: 'طريقة الدفع'),
                 _PaymentPicker(
                   selected: _selectedPayment,
-                  onChanged: (m) => setState(() => _selectedPayment = m),
+                  onChanged: (m) => _changed(() => _selectedPayment = m),
                 ),
                 const SectionHeader(title: 'ملخّص الطلب'),
                 _Totals(
@@ -295,6 +381,68 @@ extension on _CartScreenState {
 }
 
 /// تنبيه أن المعروض من كاش الجهاز لانقطاع الاتصال، فلا نوحي بأنه محدّث.
+/// «لديك طلب غير مكتمل»: أعدنا ما اخترته آخر مرة. لا شيء يُرسل قبل أن
+/// يراجعه العميل ويضغط «تأكيد الطلب» بنفسه.
+class _RestoredDraftNotice extends StatelessWidget {
+  const _RestoredDraftNotice({
+    required this.onDismiss,
+    required this.onStartOver,
+  });
+
+  final VoidCallback onDismiss;
+  final VoidCallback onStartOver;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('restored-checkout-draft'),
+      margin: const EdgeInsets.only(top: 8, bottom: 4),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 6),
+      decoration: BoxDecoration(
+        color: AppColors.water50,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.restore_rounded, color: AppColors.primary, size: 20),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'لديك طلب غير مكتمل',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'تم حفظ تقدمك وأرجعنا اختياراتك السابقة. يرجى مراجعة الطلب قبل '
+            'تأكيده؛ الأسعار والرسوم المعروضة هي الحالية في المحطة.',
+            style: TextStyle(
+                fontSize: 12.5, height: 1.6, color: AppColors.textSecondary),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: onStartOver,
+                child: const Text('البدء من جديد'),
+              ),
+              TextButton(
+                onPressed: onDismiss,
+                child: const Text('متابعة الطلب'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _OfflineNotice extends StatelessWidget {
   const _OfflineNotice();
 

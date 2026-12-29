@@ -15,6 +15,8 @@ import '../application/ticket_providers.dart';
 import '../domain/ticket.dart';
 import 'support_chat_screen.dart';
 import 'widgets/support_chat.dart';
+import '../../../core/persistence/draft_autosaver.dart';
+import '../../../core/persistence/local_store.dart';
 
 Color priorityColor(TicketPriority p) => switch (p) {
       TicketPriority.high => Colors.red,
@@ -287,12 +289,28 @@ class TicketDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
+  late final TextDraftBinding _draft;
+
+  @override
+  void initState() {
+    super.initState();
+    // ما كُتب ولم يُرسل يبقى بعد الخروج من الشاشة أو إغلاق التطبيق.
+    _draft = TextDraftBinding.attach(
+      controller: _reply,
+      store: ref.read(localStoreProvider),
+      uid: ref.read(authRepositoryProvider).currentUserId,
+      namespace: StoreNamespace.chatDraft,
+      id: 'ticket:${widget.ticketId}',
+    );
+  }
+
   final _reply = TextEditingController();
   bool _sending = false;
   bool _markedRead = false;
 
   @override
   void dispose() {
+    _draft.dispose();
     _reply.dispose();
     super.dispose();
   }
@@ -429,6 +447,29 @@ class NewTicketScreen extends ConsumerStatefulWidget {
 }
 
 class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
+  late final TextDraftBinding _subjectDraft;
+  late final TextDraftBinding _bodyDraft;
+
+  @override
+  void initState() {
+    super.initState();
+    // ما كُتب ولم يُرسل يبقى بعد الخروج من الشاشة أو إغلاق التطبيق.
+    _subjectDraft = TextDraftBinding.attach(
+      controller: _subject,
+      store: ref.read(localStoreProvider),
+      uid: ref.read(authRepositoryProvider).currentUserId,
+      namespace: StoreNamespace.ticketDraft,
+      id: 'new:subject',
+    );
+    _bodyDraft = TextDraftBinding.attach(
+      controller: _body,
+      store: ref.read(localStoreProvider),
+      uid: ref.read(authRepositoryProvider).currentUserId,
+      namespace: StoreNamespace.ticketDraft,
+      id: 'new:body',
+    );
+  }
+
   final _subject = TextEditingController();
   final _body = TextEditingController();
   String _department = kTicketDepartments.first;
@@ -437,6 +478,8 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
 
   @override
   void dispose() {
+    _subjectDraft.dispose();
+    _bodyDraft.dispose();
     _subject.dispose();
     _body.dispose();
     super.dispose();
@@ -542,6 +585,11 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
           stationName: station?.name ?? '',
           ownerId: station?.ownerId ?? '',
         );
+    if (ok) {
+      // أُرسلت: لا مسودة تعود عند فتح «راسل الدعم» لاحقاً.
+      await _subjectDraft.clear();
+      await _bodyDraft.clear();
+    }
     if (!mounted) return;
     if (ok) {
       Navigator.of(context).pop();

@@ -22,6 +22,7 @@ import 'driver_delivery_screen.dart';
 import 'widgets/cancel_reason_sheet.dart';
 import 'widgets/live_driver_map.dart';
 import 'widgets/order_ui.dart';
+import '../../../core/persistence/screen_journal.dart';
 
 String _money(double v) => '${v.toStringAsFixed(2)} د.أ';
 
@@ -34,6 +35,15 @@ class OwnerOrderDetailsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // شاشة قابلة للاستعادة عند فتح التطبيق من جديد (معرّفات فقط).
+    return TrackedScreen(
+      role: JournalRole.owner,
+      screen: ScreenRef(ScreenKind.orderDetails, {'order': order.id}),
+      child: _buildScreen(context, ref),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context, WidgetRef ref) {
     // نتابع الطلب لحظياً من طلبات المحطة حتى ينعكس أي تغيّر فوراً.
     final live = ref.watch(stationOrdersProvider).maybeWhen(
           data: (orders) => orders.firstWhere(

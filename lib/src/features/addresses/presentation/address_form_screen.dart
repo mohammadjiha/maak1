@@ -16,6 +16,8 @@ import '../../profile/domain/jordan_places.dart';
 import '../application/address_providers.dart';
 import '../data/geocoding_service.dart';
 import '../domain/address.dart';
+import '../../../core/persistence/form_draft.dart';
+import '../../../core/persistence/local_store.dart';
 
 /// إضافة عنوان أو تعديله. يُمرَّر [existing] عند التعديل.
 class AddressFormScreen extends ConsumerStatefulWidget {
@@ -27,7 +29,8 @@ class AddressFormScreen extends ConsumerStatefulWidget {
   ConsumerState<AddressFormScreen> createState() => _AddressFormScreenState();
 }
 
-class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
+class _AddressFormScreenState extends ConsumerState<AddressFormScreen>
+    with FormDraftMixin<AddressFormScreen> {
   late final _label = TextEditingController(text: widget.existing?.label ?? '');
   late final _street =
       TextEditingController(text: widget.existing?.street ?? '');
@@ -139,6 +142,62 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
     _city = place.city;
     _district = place.district;
     _region = place.region;
+    // عنوان لم يُحفظ يبقى لو خرج العميل أو أُغلق التطبيق (لهذا الحساب فقط).
+    initFormDraft(
+      namespace: StoreNamespace.addressDraft,
+      id: widget.existing?.id ?? 'new',
+      base: widget.existing?.toMap() ?? const {},
+      controllers: [
+        _label,
+        _street,
+        _building,
+        _floor,
+        _apartment,
+        _landmark,
+        _phone,
+      ],
+    );
+  }
+
+  @override
+  Map<String, Object?> draftValues() => {
+        'label': _label.text,
+        'street': _street.text,
+        'building': _building.text,
+        'floor': _floor.text,
+        'apartment': _apartment.text,
+        'landmark': _landmark.text,
+        'phone': _phone.text,
+        'city': _city,
+        'district': _district,
+        'region': _region,
+        'lat': _latitude,
+        'lng': _longitude,
+      };
+
+  @override
+  void applyDraft(Map<String, Object?> v) {
+    String str(String k, String fallback) =>
+        v[k] is String ? v[k] as String : fallback;
+    _label.text = str('label', _label.text);
+    _street.text = str('street', _street.text);
+    _building.text = str('building', _building.text);
+    _floor.text = str('floor', _floor.text);
+    _apartment.text = str('apartment', _apartment.text);
+    _landmark.text = str('landmark', _landmark.text);
+    _phone.text = str('phone', _phone.text);
+    _city = v['city'] is String ? v['city'] as String : _city;
+    _district = v['district'] is String ? v['district'] as String : null;
+    _region = v['region'] is String ? v['region'] as String : null;
+    _latitude = v['lat'] is num ? (v['lat'] as num).toDouble() : _latitude;
+    _longitude = v['lng'] is num ? (v['lng'] as num).toDouble() : _longitude;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      try {
+        _mapController.move(_initialCenter, _mapController.camera.zoom);
+      } catch (_) {
+        // الخريطة لم تُرسم بعد.
+      }
+    });
   }
 
   /// مركز الخريطة الأولي: موقع العنوان، وإلا مركز محافظته، وإلا عمّان.
@@ -153,6 +212,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
 
   @override
   void dispose() {
+    disposeFormDraft();
     for (final controller in [
       _label,
       _street,
@@ -245,6 +305,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
     );
 
     final ok = await ref.read(addressActionProvider.notifier).save(address);
+    if (ok) await clearFormDraft();
     if (!mounted) return;
     if (!ok) {
       // الخطأ يظهر أيضاً أسفل النموذج، لكن الزر قد يكون بعيداً عن النظر.
@@ -278,6 +339,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
           24,
         ),
         children: [
+          draftBanner(),
           _LocationCard(
             isLoading: _locationLoading,
             hasLocation: _latitude != null && _longitude != null,
