@@ -23,6 +23,7 @@ import '../../alerts/application/alerts_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../auth/domain/auth_failure.dart';
 import '../../auth/presentation/change_password_screen.dart';
+import '../../auth/presentation/login_methods_screen.dart';
 import '../../legal/legal_screen.dart';
 import '../../payments/presentation/payment_methods_screen.dart';
 import '../../payments/presentation/payment_history_screen.dart';
@@ -177,6 +178,12 @@ class ProfileScreen extends ConsumerWidget {
                     title: 'بياناتي',
                     icon: Icons.person_outline_rounded,
                     onTap: () => push(EditProfileScreen(profile: profile)),
+                  ),
+                  _SettingsTile(
+                    title: 'طرق الدخول',
+                    subtitle: 'الرقم والبريد لنفس الحساب',
+                    icon: Icons.login_rounded,
+                    onTap: () => push(const LoginMethodsScreen()),
                   ),
                   // حساب الجوال يدخل برمز SMS فقط، فما إله كلمة مرور يغيّرها.
                   if (ref.watch(authRepositoryProvider).hasPassword)

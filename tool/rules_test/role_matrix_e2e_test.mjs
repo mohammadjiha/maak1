@@ -3,12 +3,13 @@
 // ونوع الحساب المخزّن، وعدد الملفات، والصلاحيات الفعلية على الخادم.
 // يحاكي خطوات التطبيق نفسها (createIfAbsent، الاستعادة، التراجع عن حساب جديد).
 // التشغيل ضمن: npm run test:auth
+import {createHash} from 'node:crypto';
 import {initializeApp} from 'firebase/app';
 import {
   getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signOut,
   signInWithEmailAndPassword, sendEmailVerification, applyActionCode,
   sendPasswordResetEmail, confirmPasswordReset, signInWithCustomToken,
-  deleteUser,
+  deleteUser, linkWithCredential, EmailAuthProvider,
 } from 'firebase/auth';
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc,
@@ -189,6 +190,60 @@ await deleteUser(rec.auth.currentUser);
 const left = await fetch(`${FS}/users/${recUid}`, {headers: {authorization: 'Bearer owner'}});
 ok('phone recovery | unregistered number leaves no identity and no profile',
   isNew && rec.auth.currentUser === null && left.status === 404);
+
+// رقم وبريد = حساب واحد: الربط يبقي uid والملف والدور، ولا يُربط رقم أو بريد
+// بحسابين.
+async function linkPhone(d, phone) {
+  const post = (path, body) => fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:${path}?key=${KEY}`,
+    {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const {sessionInfo} = await (await post('sendVerificationCode', {phoneNumber: phone, recaptchaToken: 'x'})).json();
+  const {verificationCodes} = await (await fetch(`${AUTH}/emulator/v1/projects/${PROJECT}/verificationCodes`)).json();
+  const {code} = verificationCodes.find(c => c.sessionInfo === sessionInfo);
+  const r = await post('signInWithPhoneNumber',
+    {sessionInfo, code, idToken: await d.auth.currentUser.getIdToken(true)});
+  return r.json();
+}
+for (const type of TYPES) {
+  const mail = newId('email'), phone = newId('phone');
+  const d = await makers.email.create(mail);
+  const uid = d.auth.currentUser.uid;
+  const linked = await linkPhone(d, phone);
+  ok(`link | ${type} | phone added to the email account keeps the uid`, linked.localId === uid, JSON.stringify(linked));
+  await d.auth.currentUser.getIdToken(true);
+  await createIfAbsent(d, type);
+  const fp = createHash('sha256').update(phone).digest('hex');
+  ok(`link | ${type} | linked number can be indexed`,
+    await allowed(setDoc(doc(d.db, 'phone_index', fp), {uid})));
+  const p = device();
+  const isNew = await phoneSignIn(p, phone);
+  ok(`link | ${type} | phone login opens the same account and role`,
+    !isNew && p.auth.currentUser.uid === uid && (await stored(p)).accountType === type);
+  const e = await makers.email.login(mail);
+  ok(`link | ${type} | email login still opens the same account`, e.auth.currentUser.uid === uid);
+
+  // رقم مربوط لا يُربط بحساب بريد ثانٍ
+  const second = await makers.email.create(newId('email'));
+  const secondUid = second.auth.currentUser.uid;
+  const clash = await linkPhone(second, phone);
+  await second.auth.currentUser.reload();
+  ok(`link | ${type} | number of another account is not linked twice`,
+    clash.localId !== secondUid && !second.auth.currentUser.phoneNumber, JSON.stringify(clash));
+
+  // حساب جوال يضيف بريداً وكلمة مرور
+  const phone2 = newId('phone'), mail2 = newId('email');
+  const m = device();
+  await phoneSignIn(m, phone2);
+  const uid2 = m.auth.currentUser.uid;
+  await createIfAbsent(m, type);
+  ok(`link | ${type} | taken email is rejected`,
+    !await allowed(linkWithCredential(m.auth.currentUser, EmailAuthProvider.credential(mail, 'other-pass'))));
+  await linkWithCredential(m.auth.currentUser, EmailAuthProvider.credential(mail2, 'first-pass'));
+  const viaMail = await makers.email.login(mail2);
+  ok(`link | ${type} | email added to the phone account opens the same account and role`,
+    viaMail.auth.currentUser.uid === uid2 && (await stored(viaMail)).accountType === type);
+  ok(`link | ${type} | phone login still opens it`,
+    !await phoneSignIn(m, phone2) && m.auth.currentUser.uid === uid2);
+}
 
 console.log(`\nمصفوفة الأدوار: ${rows.filter(r => r[3]).length}/${rows.length} | ${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

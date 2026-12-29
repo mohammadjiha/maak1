@@ -16,6 +16,9 @@ abstract class ProfileRepository {
   /// ينشئ ملف حساب جديد فقط: إن وُجد ملف على الخادم لا يُكتب فوقه (لا نوع
   /// حسابه ولا بياناته) ويعيد false. يُستخدم في «أكمل بياناتك».
   Future<bool> createIfAbsent(UserProfile profile);
+
+  /// يكتب الرقم المؤكَّد كرقم تواصل إن كان الملف موجوداً ورقمه فارغاً.
+  Future<void> fillMissingPhone(String uid, String phone);
 }
 
 /// أول قراءة للملف بلا رد من الخادم خلال هذه المدة تُعدّ تعذّر تحميل
@@ -88,6 +91,17 @@ class FirestoreProfileRepository implements ProfileRepository {
       );
     }
   }
+
+  @override
+  Future<void> fillMissingPhone(String uid, String phone) =>
+      _firestore.runTransaction((tx) async {
+        final current = await tx.get(_doc(uid));
+        if (!current.exists) return;
+        if ((current.data()!['phone'] as String? ?? '').trim().isNotEmpty) {
+          return;
+        }
+        tx.update(_doc(uid), {'phone': phone});
+      }).timeout(const Duration(seconds: 15));
 }
 
 /// يمرّر [source] كما هو، لكن إن لم يصل أول حدث خلال [timeout] يُصدر خطأ
@@ -150,5 +164,12 @@ class DevProfileRepository implements ProfileRepository {
     if (_profiles.containsKey(profile.uid)) return false;
     await save(profile);
     return true;
+  }
+
+  @override
+  Future<void> fillMissingPhone(String uid, String phone) async {
+    final p = _profiles[uid];
+    if (p == null || p.phone.trim().isNotEmpty) return;
+    await save(UserProfile.fromMap(uid, {...p.toMap(), 'phone': phone}));
   }
 }

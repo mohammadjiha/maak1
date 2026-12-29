@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../profile/application/profile_providers.dart';
 import '../application/phone_auth_controller.dart';
+import '../domain/auth_failure.dart';
+import '../domain/auth_mode.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/otp_input.dart';
 
@@ -75,6 +78,22 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     }
   }
 
+  /// رقم التسجيل الجديد له حساب: ندخله إليه بدل إنشاء حساب ثانٍ.
+  Future<void> _openLinkedAccount() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final opened = await ref
+        .read(phoneAuthControllerProvider.notifier)
+        .openLinkedAccount();
+    if (opened == null) return;
+    showAppSnackOn(
+      messenger,
+      opened
+          ? 'دخلت إلى حسابك. لإضافة بريدك إليه: حسابي ← طرق الدخول.'
+          : 'ادخل برقم هاتفك لتفتح حسابك.',
+      type: SnackType.success,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // نُغلق الشاشة عند اكتمال تحقق مطابق لنيّة المستخدم فقط — لا بمجرّد
@@ -82,6 +101,9 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     // يغطّي هذا أيضاً التحقق التلقائي على أندرويد.
     ref.listen(phoneAuthControllerProvider, (previous, next) {
       if ((next.value?.verified ?? false) && mounted) {
+        if (next.value?.mode == AuthMode.link) {
+          showAppSnack(context, 'تم ربط الرقم بحسابك.', type: SnackType.success);
+        }
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     });
@@ -89,6 +111,14 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     final state = ref.watch(phoneAuthControllerProvider);
     final phone = state.value?.phoneE164 ?? '';
     final errorMessage = state.hasError ? '${state.error}' : null;
+    final linking = state.value?.mode == AuthMode.link;
+    final error = state.error;
+    final taken = linking &&
+        error is AuthFailure &&
+        error.isLinkedToAnotherAccount;
+    // حساب جديد بلا ملف فقط ينتقل لحساب الرقم؛ الحساب القائم لا يُمسّ.
+    final profile = ref.watch(currentProfileProvider);
+    final canOpenOther = taken && profile.hasValue && profile.value == null;
     final canResend = _secondsLeft <= 0 && !state.isLoading;
 
     return AuthScaffold(
@@ -139,7 +169,15 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
         ),
         if (errorMessage != null) ...[
           const SizedBox(height: 14),
-          AuthErrorBanner(message: errorMessage),
+          AuthErrorBanner(
+            message: canOpenOther
+                ? 'هذا الرقم له حساب في غيث. ادخل إليه بدل إنشاء حساب ثانٍ.'
+                : taken
+                    ? 'هذا الرقم مسجّل بحساب آخر. إذا كان الحسابان لك، تواصل مع الدعم.'
+                    : errorMessage,
+            actionLabel: canOpenOther ? 'الدخول إلى حسابي' : null,
+            onAction: canOpenOther ? _openLinkedAccount : null,
+          ),
         ],
         const SizedBox(height: 22),
         Center(

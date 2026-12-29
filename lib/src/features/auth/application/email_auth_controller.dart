@@ -49,6 +49,14 @@ class EmailAuthController extends AsyncNotifier<void> {
     );
   }
 
+  Future<bool> linkEmail({required String email, required String password}) {
+    return _run(
+      () => ref
+          .read(authRepositoryProvider)
+          .linkEmail(email: email, password: password),
+    );
+  }
+
   void clearError() {
     if (state.hasError) state = const AsyncValue.data(null);
   }
