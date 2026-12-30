@@ -210,6 +210,29 @@ await t('رسوم توصيل سالبة تُرفض', assertFails(saveStation({de
 await t('رسوم توصيل نصّية تُرفض', assertFails(saveStation({deliveryFee: '1'})));
 await t('حد أدنى كسري يُرفض', assertFails(saveStation({minOrderGallons: 2.5})));
 await t('isOpen غير منطقي يُرفض', assertFails(saveStation({isOpen: 'yes'})));
+// GHA-01: وثيقة محطة واحدة بنوع خاطئ كانت تكسر قائمة المحطات عند كل العملاء.
+await t('GHA-01 خط عرض نصّي في موقع المحطة يُرفض', assertFails(saveStation({location: {lat: 'abc', lng: 35.9}})));
+await t('GHA-01 موقع المحطة نص بدل خريطة يُرفض', assertFails(saveStation({location: 'عمّان'})));
+await t('GHA-01 خط عرض خارج النطاق يُرفض', assertFails(saveStation({location: {lat: 120, lng: 35.9}})));
+await t('GHA-01 مفتاح إضافي داخل الموقع يُرفض', assertFails(saveStation({location: {lat: 31.9, lng: 35.9, x: 1}})));
+await t('GHA-01 المحافظة رقم بدل نص يُرفض', assertFails(saveStation({city: 5})));
+await t('GHA-01 المنطقة خريطة بدل نص تُرفض', assertFails(saveStation({region: {a: 1}})));
+await t('GHA-01 اللواء قائمة بدل نص يُرفض', assertFails(saveStation({district: ['x']})));
+await t('GHA-01 العنوان التفصيلي رقم يُرفض', assertFails(saveStation({address: 7})));
+await t('GHA-01 عنوان أطول من 300 حرف يُرفض', assertFails(saveStation({address: 'ع'.repeat(301)})));
+await t('GHA-01 حقل غير معروف في المحطة يُرفض', assertFails(updateDoc(doc(owner, 'stations/st1'), {featured: true})));
+await t('GHA-01 صاحب المحطة لا يكتب علامة الحذف بنفسه', assertFails(updateDoc(doc(owner, 'stations/st1'), {deleted: true})));
+await t('GHA-01 موقع صحيح كما يكتبه التطبيق ينجح', assertSucceeds(saveStation({location: {lat: 31.97, lng: 35.9}})));
+await t('GHA-01 إنشاء محطة بحقل غير معروف يُرفض', (async () => {
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'users/own3'), profile('station_owner')));
+  await assertFails(setDoc(doc(as('own3'), 'stations/own3'), {ownerId: 'own3', name: 'ج', isVerified: false,
+    blocked: false, rating: 0, ratingCount: 0, isOpen: true, sortBoost: 99}));
+})());
+await t('GHA-01 إنشاء محطة كما ينشئها التطبيق ينجح', assertSucceeds(setDoc(doc(as('own3'), 'stations/own3'), {
+  name: 'محطة ج', ownerId: 'own3', city: 'العاصمة', district: 'قصبة عمان', region: 'زهران', address: '',
+  location: {lat: 0, lng: 0}, rating: 0, ratingCount: 0, deliveryFee: 0, minOrderGallons: 1,
+  etaMinFrom: 30, etaMinTo: 45, isOpen: true, isVerified: false, phone: '0790000000',
+  createdAt: new Date().toISOString()})));
 await t('منتج صحيح كما يكتبه التطبيق ينجح', assertSucceeds(saveProduct('g18', {price: 2})));
 await t('منتجات المحطة الافتراضية عند إنشائها (الحقول الأساسية) تنجح',
   assertSucceeds(setDoc(doc(owner, 'stations/st1/products/def1'), {name: 'جالون مياه 18 لتر', description: 'مياه معدنية معبّأة', price: 1.5, category: 'gallon', isAvailable: true})));

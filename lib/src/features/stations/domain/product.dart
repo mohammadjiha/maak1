@@ -132,23 +132,32 @@ class Product {
     if (maxQuantity > 0) 'maxQuantity': maxQuantity,
   };
 
+  /// يقرأ وثيقة المنتج بلا أن يرمي: قيمة بنوع غير متوقع تُعامل كغائبة، فلا
+  /// تكسر وثيقة واحدة قائمة منتجات المحطة كلها.
   factory Product.fromMap(String id, Map<String, dynamic> map) {
+    String str(Object? v, [String fallback = '']) => v is String ? v : fallback;
+    bool flag(Object? v, bool fallback) => v is bool ? v : fallback;
+    double dbl(Object? v) =>
+        v is num && v.isFinite ? v.toDouble() : 0;
+    int whole(Object? v, int fallback) =>
+        v is num && v.isFinite ? v.toInt() : fallback;
+    final category = map['category'];
     return Product(
       id: id,
-      name: map['name'] as String? ?? '',
-      description: map['description'] as String? ?? '',
-      price: (map['price'] as num?)?.toDouble() ?? 0,
-      category: ProductCategory.fromId(map['category'] as String?),
-      isAvailable: map['isAvailable'] as bool? ?? true,
-      imageUrl: map['imageUrl'] as String? ?? '',
-      packageSize: (map['packageSize'] as num?)?.toDouble() ?? 0,
-      sizeUnit: map['sizeUnit'] as String? ?? 'لتر',
-      freeShipping: map['freeShipping'] as bool? ?? false,
-      floorDeliveryAvailable: map['floorDeliveryAvailable'] as bool? ?? false,
-      floorDeliveryFee: (map['floorDeliveryFee'] as num?)?.toDouble() ?? 0,
-      published: map['published'] as bool? ?? true,
-      minQuantity: ((map['minQuantity'] as num?)?.toInt() ?? 1).clamp(1, 500),
-      maxQuantity: ((map['maxQuantity'] as num?)?.toInt() ?? 0).clamp(0, 500),
+      name: str(map['name']),
+      description: str(map['description']),
+      price: dbl(map['price']),
+      category: ProductCategory.fromId(category is String ? category : null),
+      isAvailable: flag(map['isAvailable'], true),
+      imageUrl: str(map['imageUrl']),
+      packageSize: dbl(map['packageSize']),
+      sizeUnit: str(map['sizeUnit'], 'لتر'),
+      freeShipping: flag(map['freeShipping'], false),
+      floorDeliveryAvailable: flag(map['floorDeliveryAvailable'], false),
+      floorDeliveryFee: dbl(map['floorDeliveryFee']),
+      published: flag(map['published'], true),
+      minQuantity: whole(map['minQuantity'], 1).clamp(1, 500),
+      maxQuantity: whole(map['maxQuantity'], 0).clamp(0, 500),
     );
   }
 }
