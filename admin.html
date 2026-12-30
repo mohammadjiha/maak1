@@ -190,7 +190,9 @@ firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
 
-const COMMISSION = 0.10;
+// العمولة: لقطة كل طلب وقت تسليمه (يكتبها الخادم: commissionAmount)، وإلا
+// إجماليه × النسبة الحالية للمحطة. نفس قاعدة التطبيق (resolveCommissionRate).
+const DEFAULT_COMMISSION = 0.10;
 const $ = id => document.getElementById(id);
 
 // ---------- العناوين: نفس القوائم الرسمية المستخدمة في التطبيق ----------
@@ -231,7 +233,7 @@ window.placeChanged = (prefix, level) => {
 };
 const money = n => (Number(n)||0).toLocaleString('ar-JO',{maximumFractionDigits:1}) + ' د.أ';
 
-let STATIONS = [], ORDERS = [], USERS = {}, stationFilter = 'all';
+let STATIONS = [], ORDERS = [], DELIVERED = [], USERS = {}, stationFilter = 'all';
 let PLANS = [], SUBS = [], USERS_LIST = [], TICKETS = [], SETTLEMENTS = [], WALLETS = [], REVIEWS = [], ANNOUNCEMENTS = [];
 let WALLET_REQS = [];
 let commissionConfig = {rule:'monthly', threshold:500};
@@ -308,6 +310,11 @@ function startListeners(){
       ORDERS = s2.docs.map(d => ({id:d.id, ...d.data()})); render();
     });
   });
+  // كل الطلبات الموصَّلة بلا حد: أساس العمولات والديون (لا عيّنة آخر 300).
+  db.collection('orders').where('status','==','delivered').onSnapshot(s => {
+    DELIVERED = s.docs.map(d => ({id:d.id, ...d.data()}));
+    render();
+  }, ()=>{});
   db.collection('users').onSnapshot(s => {
     USERS = {}; USERS_LIST = [];
     s.docs.forEach(d => { USERS[d.id] = d.data(); USERS_LIST.push({id:d.id, ...d.data()}); });
@@ -362,7 +369,17 @@ document.querySelectorAll('.nav a').forEach(a => a.onclick = () => {
 // ---------- حسابات مساعدة ----------
 const ordersOf = id => ORDERS.filter(o => o.stationId === id);
 const isDelivered = o => o.status === 'delivered';
-const commissionOf = orders => orders.filter(isDelivered).reduce((s,o)=>s+(Number(o.total)||0),0)*COMMISSION;
+const resolveRate = (stationRate, platformPct) =>
+  (typeof stationRate==='number' && isFinite(stationRate) && stationRate>0 && stationRate<=1) ? stationRate
+  : (typeof platformPct==='number' && isFinite(platformPct) && platformPct>0 && platformPct<=100) ? platformPct/100
+  : DEFAULT_COMMISSION;
+const stationById = id => STATIONS.find(s => s.id === id);
+const stationRate = s => resolveRate(s && s.commissionRate, Number(platformConfig.commissionRate));
+const orderCommission = (o, rate) =>
+  (typeof o.commissionAmount==='number' && isFinite(o.commissionAmount)) ? o.commissionAmount : (Number(o.total)||0)*rate;
+const deliveredOf = id => DELIVERED.filter(o => o.stationId === id && !o.isTest);
+const stationCommission = id => { const r = stationRate(stationById(id));
+  return deliveredOf(id).reduce((s,o)=>s+orderCommission(o,r),0); };
 function stationState(s){
   if(s.deleted) return {t:'حساب محذوف', c:'b-gray'};
   if(s.blocked) return {t:'محظورة', c:'b-red'};
@@ -385,11 +402,13 @@ function renderDash(){
   const pending = STATIONS.filter(s=>!s.isVerified).length;
   const blocked = STATIONS.filter(s=>s.blocked).length;
   const today = new Date(); today.setHours(0,0,0,0);
-  let ordersToday=0, volume=0, comm=0, done=0, prog=0, canc=0;
+  let ordersToday=0, volume=0, done=0, prog=0, canc=0;
+  const comm = STATIONS.reduce((s,st)=>s+stationCommission(st.id),0);
   ORDERS.forEach(o=>{
     const t = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate() : null;
     if(t && t>=today) ordersToday++;
-    if(o.status==='delivered'){done++;volume+=Number(o.total)||0;comm+=(Number(o.total)||0)*COMMISSION;}
+    if(o.isTest) return;
+    if(o.status==='delivered'){done++;volume+=Number(o.total)||0;}
     else if(o.status==='cancelled'){canc++;}
     else {prog++;volume+=Number(o.total)||0;}
   });
@@ -426,7 +445,7 @@ function bar(label,val,color){
 function renderStations(){
   const verified = STATIONS.filter(s=>s.isVerified).length;
   const pending = STATIONS.filter(s=>!s.isVerified).length;
-  const totalComm = STATIONS.reduce((s,st)=>s+commissionOf(ordersOf(st.id)),0);
+  const totalComm = STATIONS.reduce((s,st)=>s+stationCommission(st.id),0);
   const kpi=(v,l)=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
 
   let list = STATIONS.slice();
@@ -442,7 +461,7 @@ function renderStations(){
       <td><span class="badge ${st.c}">${st.t}</span></td>
       <td>${os.length}</td>
       <td>⭐ ${(s.rating||0).toFixed(1)}</td>
-      <td>${money(commissionOf(os))}</td>
+      <td>${money(stationCommission(s.id))}</td>
       <td style="white-space:nowrap">
         <button class="act ${s.isVerified?'on':''}" onclick="setVerified(${jsq(s.id)},${!s.isVerified})">${s.isVerified?'موثّقة':'توثيق'}</button>
         <button class="act ${s.isOpen?'on':''}" onclick="setActive(${jsq(s.id)},${!s.isOpen})">${s.isOpen?'مفعّل':'تفعيل'}</button>
@@ -842,13 +861,12 @@ function renderSettings(){
 
 // ---------- العمولات والديون ----------
 const RULE_LABEL = {monthly:'شهري', cycle10:'كل 10 أيام', byVolume:'حسب المبيعات', custom:'مخصص'};
-const stationRate = s => (s.commissionRate!=null ? Number(s.commissionRate) : 0.10);
-const stationSales = id => ordersOf(id).filter(isDelivered).reduce((x,o)=>x+(Number(o.total)||0),0);
+const stationSales = id => deliveredOf(id).reduce((x,o)=>x+(Number(o.total)||0),0);
 const stationCollected = id => SETTLEMENTS.filter(x=>x.stationId===id).reduce((x,s)=>x+(Number(s.amount)||0),0);
 function stationFin(s){
   const sales = stationSales(s.id);
   const rate = stationRate(s);
-  const commission = sales*rate;
+  const commission = stationCommission(s.id);
   const collected = stationCollected(s.id);
   const debt = Math.max(0, commission-collected);
   let status = 'active';
@@ -1335,19 +1353,26 @@ const GhaithPurge = (() => {
   async function unpaidCommission(db, ownerId, stationId) {
     const station = await db.collection('stations').doc(stationId).get();
     const orders = await db.collection('orders').where('stationId', '==', stationId).get();
-    const sales = orders.docs.filter((d) => d.get('status') === 'delivered')
-      .reduce((s, d) => s + (Number(d.get('total')) || 0), 0);
+    // النسبة: نسبة المحطة (> 0) وإلا نسبة المنصّة وإلا 10% — نفس التطبيق.
     let rate = 0.10;
     const own = station.get('commissionRate');
-    if (typeof own === 'number' && own > 0) {
+    if (typeof own === 'number' && own > 0 && own <= 1) {
       rate = own;
     } else {
       const pct = (await db.collection('config').doc('platform').get()).get('commissionRate');
-      if (typeof pct === 'number' && pct > 0) rate = pct / 100;
+      if (typeof pct === 'number' && pct > 0 && pct <= 100) rate = pct / 100;
     }
+    // عمولة كل طلب موصَّل من لقطته وقت التسليم (commissionAmount)، وإلا
+    // إجماليه × النسبة الحالية. الطلبات التجريبية لا تُحسب.
+    const commission = orders.docs
+      .filter((d) => d.get('status') === 'delivered' && !d.get('isTest'))
+      .reduce((s, d) => {
+        const snap = d.get('commissionAmount');
+        return s + (typeof snap === 'number' && isFinite(snap) ? snap : (Number(d.get('total')) || 0) * rate);
+      }, 0);
     const settlements = await db.collection('settlements').where('ownerId', '==', ownerId).get();
     const collected = settlements.docs.reduce((s, d) => s + (Number(d.get('amount')) || 0), 0);
-    return Math.max(0, sales * rate - collected);
+    return Math.max(0, commission - collected);
   }
 
   /** شاهد الحذف: أول خطوة، وبعدها لا رجعة ولا دخول. */

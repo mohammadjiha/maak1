@@ -257,9 +257,17 @@ class Order {
     this.assignedDriverId = '',
     this.assignedDriverName = '',
     this.deliveryIssue = '',
+    this.commissionRate,
+    this.commissionAmount,
   });
 
   final String id;
+
+  /// لقطة العمولة وقت التسليم، يكتبها الخادم وحده (دالة snapshotCommission)
+  /// ولا يكتبها أي تطبيق: النسبة المطبّقة يومها ومبلغها. null = طلب سُلّم
+  /// قبل هذه اللقطة، فتُحسب عمولته بالنسبة الحالية (انظر orderCommission).
+  final double? commissionRate;
+  final double? commissionAmount;
 
   /// رقم طلب ثابت وواضح (مثل GH-261009-K7QX) يُولّد وقت الإنشاء.
   final String orderNumber;
@@ -470,6 +478,8 @@ class Order {
       assignedDriverId: assignedDriverId ?? this.assignedDriverId,
       assignedDriverName: assignedDriverName ?? this.assignedDriverName,
       deliveryIssue: deliveryIssue ?? this.deliveryIssue,
+      commissionRate: commissionRate,
+      commissionAmount: commissionAmount,
     );
   }
 
@@ -593,9 +603,14 @@ class Order {
       assignedDriverId: map['assignedDriverId'] as String? ?? '',
       assignedDriverName: map['assignedDriverName'] as String? ?? '',
       deliveryIssue: map['deliveryIssue'] as String? ?? '',
+      commissionRate: _readFiniteNumber(map['commissionRate']),
+      commissionAmount: _readFiniteNumber(map['commissionAmount']),
     );
   }
 }
+
+double? _readFiniteNumber(Object? value) =>
+    value is num && value.isFinite ? value.toDouble() : null;
 
 /// يقرأ وقتاً مخزّناً كنص ISO أو كـ Timestamp من Firestore (بدون استيراد
 /// حزمة Firestore في طبقة النطاق).

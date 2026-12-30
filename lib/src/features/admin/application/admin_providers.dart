@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../orders/domain/order.dart';
 import '../../stations/domain/station.dart';
+import '../../subscriptions/domain/commission.dart';
 import '../../support/domain/ticket.dart';
 import '../data/admin_repository.dart';
 import '../domain/admin_doc.dart';
@@ -49,6 +50,35 @@ final adminRecentOrdersProvider =
     StreamProvider.autoDispose<List<Order>>((ref) {
   final repo = ref.watch(adminRepositoryProvider);
   return repo == null ? _empty(const []) : repo.watchRecentOrders();
+});
+
+/// كل الطلبات الموصَّلة (للعمولات والديون وإجمالي المبيعات المكتملة).
+final adminDeliveredOrdersProvider =
+    StreamProvider.autoDispose<List<Order>>((ref) {
+  final repo = ref.watch(adminRepositoryProvider);
+  return repo == null ? _empty(const []) : repo.watchDeliveredOrders();
+});
+
+/// عمولة كل محطة من كل طلباتها الموصَّلة (لقطة كل طلب وقت تسليمه)، بنفس
+/// حساب تطبيق صاحب المحطة. المفتاح معرّف المحطة.
+final adminStationCommissionsProvider = Provider.autoDispose<
+    Map<String, ({double sales, double commission, int orders})>>((ref) {
+  final delivered =
+      ref.watch(adminDeliveredOrdersProvider).value ?? const <Order>[];
+  final docs = ref.watch(adminStationDocsProvider).value ?? const {};
+  final platformPct =
+      ref.watch(adminPlatformConfigProvider).data['commissionRate'];
+  final byStation = <String, List<Order>>{};
+  for (final o in delivered) {
+    (byStation[o.stationId] ??= []).add(o);
+  }
+  return {
+    for (final e in byStation.entries)
+      e.key: deliveredCommission(
+        e.value,
+        resolveCommissionRate(docs[e.key]?.data['commissionRate'], platformPct),
+      ),
+  };
 });
 
 final adminOrderProvider =
@@ -182,7 +212,11 @@ class AdminStats {
 final adminStatsProvider = Provider.autoDispose<AdminStats>((ref) {
   final stations = ref.watch(adminStationsProvider).value ?? const <Station>[];
   final orders = ref.watch(adminRecentOrdersProvider).value ?? const <Order>[];
-  final rate = ref.watch(adminCommissionRateProvider);
+  // العمولات من كل الطلبات الموصَّلة بنسبة كل محطة (لا من عيّنة الأحدث).
+  final commissions = ref
+      .watch(adminStationCommissionsProvider)
+      .values
+      .fold<double>(0, (s, c) => s + c.commission);
 
   final now = DateTime.now();
   final startOfDay = DateTime(now.year, now.month, now.day);
@@ -190,10 +224,11 @@ final adminStatsProvider = Provider.autoDispose<AdminStats>((ref) {
   var ordersToday = 0;
   var revenueToday = 0.0;
   var volume = 0.0;
-  var delivered = 0.0;
   var completed = 0, inProgress = 0, cancelled = 0;
 
   for (final o in orders) {
+    // الطلبات التجريبية لا تدخل إحصاءات المنصّة.
+    if (o.isTest) continue;
     final t = o.createdAt;
     final today = t != null && !t.isBefore(startOfDay);
     if (today) ordersToday++;
@@ -201,7 +236,6 @@ final adminStatsProvider = Provider.autoDispose<AdminStats>((ref) {
       case OrderStatus.delivered:
         completed++;
         volume += o.total;
-        delivered += o.total;
         if (today) revenueToday += o.total;
       case OrderStatus.cancelled:
         cancelled++;
@@ -219,7 +253,7 @@ final adminStatsProvider = Provider.autoDispose<AdminStats>((ref) {
     ordersToday: ordersToday,
     revenueToday: revenueToday,
     tradingVolume: volume,
-    commissions: delivered * rate,
+    commissions: commissions,
     completed: completed,
     inProgress: inProgress,
     cancelled: cancelled,

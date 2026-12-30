@@ -1,5 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:firebase_storage/firebase_storage.dart';
+
+import '../../orders/domain/order.dart';
+import '../../subscriptions/domain/commission.dart';
 
 /// حالات الطلب التي انتهت (لا ينتظرها أحد).
 const _closedStatuses = {'delivered', 'cancelled'};
@@ -96,34 +99,30 @@ class AccountPurge {
     }
   }
 
-  /// عمولة المنصّة غير المسدّدة على المحطة: نفس حساب لوحة المشرف
-  /// (المبيعات الموصّلة × النسبة − التسويات المحصّلة).
+  /// عمولة المنصّة غير المسدّدة على المحطة: نفس حساب لوحة المشرف وتطبيق
+  /// صاحب المحطة (عمولة كل طلب موصَّل من لقطته وقت التسليم − التسويات).
   Future<double> unpaidCommission(String ownerId, String stationId) async {
     final station = await _db.collection('stations').doc(stationId).get();
     final orders = await _db
         .collection('orders')
         .where('stationId', isEqualTo: stationId)
         .get();
-    final sales = orders.docs
-        .where((d) => d.data()['status'] == 'delivered')
-        .fold<double>(0, (s, d) => s + ((d.data()['total'] as num?) ?? 0));
-    final own = station.data()?['commissionRate'];
-    var rate = 0.10;
-    if (own is num && own > 0) {
-      rate = own.toDouble();
-    } else {
-      final platform = await _db.collection('config').doc('platform').get();
-      final pct = platform.data()?['commissionRate'];
-      if (pct is num && pct > 0) rate = pct.toDouble() / 100;
-    }
+    final platform = await _db.collection('config').doc('platform').get();
+    final rate = resolveCommissionRate(
+      station.data()?['commissionRate'],
+      platform.data()?['commissionRate'],
+    );
+    final commission = deliveredCommission(
+      [for (final d in orders.docs) Order.fromMap(d.id, d.data())],
+      rate,
+    ).commission;
     final settlements = await _db
         .collection('settlements')
         .where('ownerId', isEqualTo: ownerId)
         .get();
     final collected = settlements.docs
         .fold<double>(0, (s, d) => s + ((d.data()['amount'] as num?) ?? 0));
-    final debt = sales * rate - collected;
-    return debt > 0 ? debt : 0;
+    return commissionDebt(commission, collected);
   }
 
   Future<void> ensureNoUnpaidCommission(String ownerId, String stationId) async {

@@ -45,6 +45,15 @@ class AdminRepository {
       .snapshots()
       .map((s) => s.docs.map((d) => Order.fromMap(d.id, d.data())).toList());
 
+  /// كل الطلبات الموصَّلة على المنصّة، بلا حد: أساس العمولات والديون. عيّنة
+  /// «آخر N طلب» كانت تُنقص الديون بصمت كلما زادت الطلبات (GHA-02).
+  /// فلتر مساواة واحد فلا يحتاج فهرساً مركّباً.
+  Stream<List<Order>> watchDeliveredOrders() => _db
+      .collection('orders')
+      .where('status', isEqualTo: 'delivered')
+      .snapshots()
+      .map((s) => s.docs.map((d) => Order.fromMap(d.id, d.data())).toList());
+
   /// طلبات عميل معيّن (فلتر مساواة واحد فلا يحتاج فهرساً مركّباً).
   Stream<List<Order>> watchCustomerOrders(String uid) => _db
       .collection('orders')

@@ -152,7 +152,9 @@ service cloud.firestore {
         && request.resource.data.get('blocked', false) == false
         && request.resource.data.get('rating', 0) == 0
         && request.resource.data.get('ratingCount', 0) == 0
-        && !request.resource.data.keys().hasAny(stationAdminKeys())
+        && request.resource.data.keys().hasOnly(stationOwnerKeys()
+          .concat(['ownerId', 'isVerified', 'blocked', 'rating', 'ratingCount',
+            'createdAt']))
         && ownerEmailFlagOk(request.resource.data, {})
         && validStationPublicData(request.resource.data)
         && isActiveAccount()
@@ -165,9 +167,10 @@ service cloud.firestore {
         && (
           (
             resource.data.ownerId == request.auth.uid
-            && !request.resource.data.diff(resource.data).affectedKeys()
-                .hasAny(['ownerId', 'isVerified', 'blocked', 'rating', 'ratingCount']
-                  .concat(stationAdminKeys()))
+            // يعدّل حقوله فقط: لا يوثّق ولا يرفع حظراً ولا ينقل ملكية ولا يمسّ
+            // التقييم أو العمولة أو قرار المراجعة أو علامة الحذف.
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(stationOwnerKeys())
             && ownerEmailFlagOk(request.resource.data, resource.data)
             && validStationPublicData(request.resource.data)
             && isActiveAccount()
@@ -1139,7 +1142,30 @@ service cloud.firestore {
         && d.get('etaMinTo', 0) is int && d.get('etaMinTo', 0) >= 0
         && d.get('isOpen', false) is bool
         && d.get('opensAt', '') is string && d.get('closesAt', '') is string
-        && d.get('imageUrl', '') is string && d.get('logoUrl', '') is string;
+        && d.get('imageUrl', '') is string && d.get('logoUrl', '') is string
+        // نصوص العنوان والموقع: التطبيق يقرأ كل المحطات في قائمة واحدة، فنوع
+        // خاطئ في وثيقة محطة واحدة كان يكسر القائمة عند كل العملاء (GHA-01).
+        && d.get('city', '') is string && d.get('city', '').size() <= 100
+        && d.get('region', '') is string && d.get('region', '').size() <= 100
+        && d.get('district', '') is string && d.get('district', '').size() <= 100
+        && d.get('address', '') is string && d.get('address', '').size() <= 300
+        // الموقع خريطة بإحداثيات رقمية في نطاقها، أو محذوف (null) عند حذف الحساب.
+        && (d.get('location', null) == null
+          || (d.location is map
+            && d.location.keys().hasOnly(['lat', 'lng'])
+            && d.location.lat is number && d.location.lng is number
+            && math.abs(d.location.lat) <= 90
+            && math.abs(d.location.lng) <= 180));
+    }
+
+    // الحقول التي يكتبها صاحب المحطة بنفسه. أي حقل غيرها (deleted، أو حقل
+    // مختلَق) يُرفض، فلا يضيف صاحب المحطة بيانات لا يتحقق منها شيء.
+    function stationOwnerKeys() {
+      return ['name', 'city', 'region', 'district', 'address', 'location',
+        'deliveryFee', 'minOrderGallons', 'maxOrderUnits', 'minOrderSubtotal',
+        'maxOrderSubtotal', 'etaMinFrom', 'etaMinTo', 'isOpen', 'imageUrl',
+        'logoUrl', 'description', 'opensAt', 'closesAt', 'phone',
+        'ownerEmailVerified'];
     }
 
     // «بريد المالك مؤكد» يكتبها صاحب المحطة لنفسه، وتُقبل فقط إن كان بريده

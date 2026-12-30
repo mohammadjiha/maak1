@@ -160,44 +160,61 @@ class Station {
 
   bool get isFreeDelivery => deliveryFee == 0;
 
+  /// يقرأ وثيقة المحطة بلا أن يرمي أبداً: كل المحطات تُقرأ في قائمة واحدة
+  /// (الرئيسية والخريطة ولوحة المشرف)، فحقل بنوع خاطئ في وثيقة واحدة لا يجوز
+  /// أن يكسر القائمة عند كل العملاء. القيمة بنوع غير متوقع تُعامل كغائبة.
   factory Station.fromMap(String id, Map<String, dynamic> map) {
-    final location = map['location'] as Map<String, dynamic>?;
+    final rawLocation = map['location'];
+    final location = rawLocation is Map ? rawLocation : const {};
     return Station(
       id: id,
-      name: map['name'] as String? ?? '',
-      city: map['city'] as String? ?? '',
-      region: map['region'] as String? ?? '',
-      district: map['district'] as String? ?? '',
-      address: map['address'] as String? ?? '',
-      latitude: (location?['lat'] as num?)?.toDouble() ?? 0,
-      longitude: (location?['lng'] as num?)?.toDouble() ?? 0,
-      rating: (map['rating'] as num?)?.toDouble() ?? 0,
-      ratingCount: (map['ratingCount'] as num?)?.toInt() ?? 0,
-      deliveryFee: (map['deliveryFee'] as num?)?.toDouble() ?? 0,
-      minOrderGallons: (map['minOrderGallons'] as num?)?.toInt() ?? 0,
-      maxOrderUnits: (map['maxOrderUnits'] as num?)?.toInt() ?? 0,
-      minOrderSubtotal: (map['minOrderSubtotal'] as num?)?.toDouble() ?? 0,
-      maxOrderSubtotal: (map['maxOrderSubtotal'] as num?)?.toDouble() ?? 0,
-      etaMinFrom: (map['etaMinFrom'] as num?)?.toInt() ?? 0,
-      etaMinTo: (map['etaMinTo'] as num?)?.toInt() ?? 0,
-      isOpen: map['isOpen'] as bool? ?? false,
-      isVerified: map['isVerified'] as bool? ?? false,
-      imageUrl: map['imageUrl'] as String? ?? '',
-      logoUrl: map['logoUrl'] as String? ?? '',
-      description: map['description'] as String? ?? '',
-      opensAt: map['opensAt'] as String? ?? '',
-      closesAt: map['closesAt'] as String? ?? '',
-      phone: map['phone'] as String? ?? '',
-      ownerId: map['ownerId'] as String? ?? '',
+      name: _str(map['name']),
+      city: _str(map['city']),
+      region: _str(map['region']),
+      district: _str(map['district']),
+      address: _str(map['address']),
+      latitude: _double(location['lat']),
+      longitude: _double(location['lng']),
+      rating: _double(map['rating']),
+      ratingCount: _int(map['ratingCount']),
+      deliveryFee: _double(map['deliveryFee']),
+      minOrderGallons: _int(map['minOrderGallons']),
+      maxOrderUnits: _int(map['maxOrderUnits']),
+      minOrderSubtotal: _double(map['minOrderSubtotal']),
+      maxOrderSubtotal: _double(map['maxOrderSubtotal']),
+      etaMinFrom: _int(map['etaMinFrom']),
+      etaMinTo: _int(map['etaMinTo']),
+      isOpen: _bool(map['isOpen']),
+      isVerified: _bool(map['isVerified']),
+      imageUrl: _str(map['imageUrl']),
+      logoUrl: _str(map['logoUrl']),
+      description: _str(map['description']),
+      opensAt: _str(map['opensAt']),
+      closesAt: _str(map['closesAt']),
+      phone: _str(map['phone']),
+      ownerId: _str(map['ownerId']),
       // محطة صاحب حساب محذوف تبقى سجلاً مالياً فقط: تُعامل كمغلقة، فتختفي
       // من القوائم والخريطة والمفضلة ولا يُطلب منها.
-      blocked:
-          (map['blocked'] as bool? ?? false) ||
-          (map['deleted'] as bool? ?? false),
-      reviewStatus: map['reviewStatus'] as String? ?? '',
-      reviewNote: map['reviewNote'] as String? ?? '',
-      ownerEmailVerified: map['ownerEmailVerified'] as bool? ?? false,
+      blocked: _bool(map['blocked']) || _bool(map['deleted']),
+      reviewStatus: _str(map['reviewStatus']),
+      reviewNote: _str(map['reviewNote']),
+      ownerEmailVerified: _bool(map['ownerEmailVerified']),
     );
+  }
+
+  static String _str(Object? v) => v is String ? v : '';
+
+  static bool _bool(Object? v) => v is bool && v;
+
+  static double _double(Object? v) {
+    if (v is! num) return 0;
+    final d = v.toDouble();
+    return d.isFinite ? d : 0;
+  }
+
+  static int _int(Object? v) {
+    if (v is! num || !v.isFinite) return 0;
+    return v.toInt();
   }
 
   /// خريطة للحفظ في Firestore (تُستخدم مع merge لتحديث بيانات المحطة).

@@ -6,7 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/ui/ds.dart';
 import '../../../../core/ui/paged_list.dart';
-import '../../../orders/domain/order.dart';
+import '../../../subscriptions/domain/commission.dart';
 import '../../../stations/domain/station.dart';
 import '../../application/admin_providers.dart';
 import '../../data/admin_repository.dart';
@@ -24,14 +24,17 @@ const _rules = [
 enum _FinStatus { all, overdue, active, collected }
 
 class _StationFin {
-  _StationFin(this.station, this.sales, this.rate, this.collected, this.limit);
+  _StationFin(this.station, this.sales, this.rate, this.commission,
+      this.collected, this.limit);
   final Station station;
   final double sales;
+
+  /// النسبة الحالية (للعرض). العمولة نفسها مجموع لقطات الطلبات وقت تسليمها.
   final double rate;
+  final double commission;
   final double collected;
   final double limit;
-  double get commission => sales * rate;
-  double get debt => (commission - collected).clamp(0, double.infinity);
+  double get debt => commissionDebt(commission, collected);
   _FinStatus get status => debt <= 0.01 && commission > 0
       ? _FinStatus.collected
       : debt >= limit
@@ -64,11 +67,13 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen> {
   Widget build(BuildContext context) {
     final stations = ref.watch(adminStationsProvider).value ?? const <Station>[];
     final docs = ref.watch(adminStationDocsProvider).value ?? const {};
-    final orders = ref.watch(adminRecentOrdersProvider).value ?? const <Order>[];
+    final commissions = ref.watch(adminStationCommissionsProvider);
+    final deliveredAsync = ref.watch(adminDeliveredOrdersProvider);
     final settlements =
         ref.watch(adminCollectionProvider('settlements')).value ?? const [];
     final config = ref.watch(adminDocProvider('config/commission')).value;
-    final defaultRate = ref.watch(adminCommissionRateProvider);
+    final platformPct =
+        ref.watch(adminPlatformConfigProvider).data['commissionRate'];
     final rule = _rule ?? (config?.str('rule').isNotEmpty == true
         ? config!.str('rule')
         : 'monthly');
@@ -80,16 +85,16 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen> {
 
     final fins = <_StationFin>[];
     for (final s in stations) {
-      final sales = orders
-          .where((o) => o.stationId == s.id && o.status == OrderStatus.delivered)
-          .fold<double>(0, (x, o) => x + o.total);
+      final c = commissions[s.id];
+      final sales = c?.sales ?? 0;
       final collected = settlements
           .where((x) => x.str('stationId') == s.id)
           .fold<double>(0, (x, d) => x + d.number('amount'));
       if (sales <= 0 && collected <= 0) continue;
-      final raw = docs[s.id]?.data['commissionRate'];
-      fins.add(_StationFin(s, sales, raw is num ? raw.toDouble() : defaultRate,
-          collected, limit));
+      final rate =
+          resolveCommissionRate(docs[s.id]?.data['commissionRate'], platformPct);
+      fins.add(_StationFin(
+          s, sales, rate, c?.commission ?? 0, collected, limit));
     }
 
     final totalComm = fins.fold<double>(0, (x, f) => x + f.commission);
@@ -105,7 +110,9 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen> {
 
     return AdminPage(
       title: 'العمولات والديون',
-      subtitle: 'محسوبة من آخر ${orders.length} طلب',
+      subtitle: deliveredAsync.hasValue
+          ? 'من كل الطلبات الموصّلة (${deliveredAsync.value!.length} طلب)'
+          : 'جارٍ تحميل كل الطلبات الموصّلة…',
       body: PagedList<_StationFin>(
         items: list,
         idOf: (f) => f.station.id,

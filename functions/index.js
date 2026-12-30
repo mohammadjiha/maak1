@@ -15,6 +15,7 @@ const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore"
 const {getMessaging} = require("firebase-admin/messaging");
 const {getAuth} = require("firebase-admin/auth");
 const {createHash} = require("crypto");
+const commission = require("./commission");
 
 initializeApp();
 
@@ -256,6 +257,37 @@ exports.onReviewCreated = onDocumentCreated(
 exports.onReviewDeleted = onDocumentDeleted(
     "stations/{stationId}/reviews/{reviewId}",
     (event) => recomputeRating(event.params.stationId),
+);
+
+// الطلب صار «تم التوصيل» ← لقطة العمولة عليه (النسبة يومها ومبلغها). داخل
+// معاملة: لا تُكتب مرتين، ولا فوق لقطة سابقة. التطبيقات لا تكتب هذه الحقول
+// (القواعد تقصر كل كتابة على حقول بعينها ليست منها).
+exports.snapshotCommission = onDocumentUpdated(
+    "orders/{orderId}",
+    async (event) => {
+      const before = event.data && event.data.before.data();
+      const after = event.data && event.data.after.data();
+      if (!commission.needsSnapshot(before, after)) return;
+      const ref = event.data.after.ref;
+      await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(ref);
+        const o = fresh.data();
+        if (!o || o.status !== "delivered" || o.isTest ||
+            typeof o.commissionAmount === "number") {
+          return;
+        }
+        const station = await tx.get(
+            db.collection("stations").doc(String(o.stationId || "_")));
+        const platform = await tx.get(db.collection("config").doc("platform"));
+        const rate = commission.resolveRate(
+            station.exists ? station.get("commissionRate") : undefined,
+            platform.exists ? platform.get("commissionRate") : undefined);
+        tx.update(ref, {
+          ...commission.snapshotFields(o.total, rate),
+          deliveredAt: FieldValue.serverTimestamp(),
+        });
+      });
+    },
 );
 
 // تغيّر الطلب ← إشعار للطرف المعني: كل تغيّر حالة، وتعديل العميل لطلبه.
