@@ -164,5 +164,13 @@ await t('customer cannot write in owner product folder', assertFails(uploadStrin
 await t('owner uploads product image', assertSucceeds(uploadString(ref(so,'products/owner/a.jpg'),'y',undefined,{contentType:'image/jpeg'})));
 await t('owner uploads cover', assertSucceeds(uploadString(ref(so,'stations/owner/c.jpg'),'y',undefined,{contentType:'image/jpeg'})));
 await t('user uploads own avatar', assertSucceeds(uploadString(ref(sc,'users/cust/avatar/a.jpg'),'y',undefined,{contentType:'image/jpeg'})));
+// GHA-17: الرفع لصور المحطة والمنتجات والتوثيق لصاحب محطة فقط، والمجلّد القديم مقفل.
+await t('GHA-17 customer cannot upload new files to legacy products/', assertFails(uploadString(ref(sc,'products/new.jpg'),'y',undefined,{contentType:'image/jpeg'})));
+await t('GHA-17 owner cannot upload to legacy products/ either', assertFails(uploadString(ref(so,'products/new2.jpg'),'y',undefined,{contentType:'image/jpeg'})));
+await t('GHA-17 customer cannot upload to stations/{own uid}/', assertFails(uploadString(ref(sc,'stations/cust/c.jpg'),'y',undefined,{contentType:'image/jpeg'})));
+await t('GHA-17 customer cannot upload to products/{own uid}/', assertFails(uploadString(ref(sc,'products/cust/p.jpg'),'y',undefined,{contentType:'image/jpeg'})));
+await t('GHA-17 customer cannot upload KYC under own uid', assertFails(uploadString(ref(sc,'stations/cust/kyc/id.jpg'),'y',undefined,{contentType:'image/jpeg'})));
+await t('owner uploads own KYC', assertSucceeds(uploadString(ref(so,'stations/owner/kyc/id2.jpg'),'y',undefined,{contentType:'image/jpeg'})));
+await t('legacy product image stays readable', assertSucceeds(getBytes(ref(sc,'products/old.jpg'))));
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup(); process.exit(fail?1:0);
