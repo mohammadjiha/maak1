@@ -20,7 +20,8 @@ final plansProvider = StreamProvider<List<Plan>>((ref) {
   });
 });
 
-/// اشتراك صاحب المحطة الحالي (الأحدث).
+/// اشتراك صاحب المحطة الحالي: الأحدث النشط، وإلا الأحدث (قد يكون طلباً
+/// بانتظار تفعيل الإدارة)، فلا يُخفي طلب جديد باقةً نشطة.
 final mySubscriptionProvider = StreamProvider<Subscription?>((ref) {
   if (!ref.watch(firebaseReadyProvider)) return Stream.value(null);
   final uid = ref.watch(authStateProvider).value;
@@ -34,7 +35,11 @@ final mySubscriptionProvider = StreamProvider<Subscription?>((ref) {
         s.docs.map((d) => Subscription.fromMap(d.id, d.data())).toList();
     list.sort((a, b) =>
         (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
-    return list.isEmpty ? null : list.first;
+    if (list.isEmpty) return null;
+    for (final sub in list) {
+      if (sub.isActive) return sub;
+    }
+    return list.first;
   });
 });
 
@@ -64,7 +69,8 @@ class SubscribeController extends AsyncNotifier<void> {
         'price': plan.price,
         'durationMonths': plan.durationMonths,
         'autoRenew': plan.autoRenew,
-        'status': 'active',
+        // الباقة المدفوعة طلب بانتظار تفعيل الإدارة بعد الدفع؛ المجانية مباشرة.
+        'status': plan.price > 0 ? 'pending' : 'active',
         'createdAt': FieldValue.serverTimestamp(),
         'expiresAt': Timestamp.fromDate(expires),
       });

@@ -1503,6 +1503,7 @@ window.editUser = (id) => {
 
 // ---------- الباقات والاشتراكات ----------
 const SUB_STATES = {
+  pending:{t:'بانتظار التفعيل',c:'b-amber'},
   active:{t:'نشط',c:'b-green'}, expiring:{t:'تنتهي قريباً',c:'b-amber'},
   grace:{t:'فترة سماح',c:'b-amber'}, suspended:{t:'موقوف',c:'b-red'}, overdue:{t:'متأخر',c:'b-red'}
 };
@@ -1563,6 +1564,15 @@ function renderSubs(){
         <button class="act" onclick="notifySub(${jsq(s.id)})">إرسال تنبيه</button></div>
     </div>`).join('') || '<span style="color:var(--muted)">لا اشتراكات متأخرة 🎉</span>';
 
+  // طلبات اشتراك مدفوعة: لا دفع داخل التطبيق، فيفعّلها المشرف بعد استلام الدفع.
+  const pendingSubs = SUBS.filter(s=>s.status==='pending');
+  const pendingList = pendingSubs.map(s=>`
+    <div class="d-order"><div><b>${esc(s.stationName||stationName(s))}</b>
+      <div style="color:var(--muted);font-size:12px">${esc(s.planName||'')} · ${esc(String(s.durationMonths||1))} شهر</div></div>
+      <div style="text-align:left"><div class="amt">${money(s.price)}</div>
+        <button class="act on" onclick="activateSub(${jsq(s.id)})">تفعيل بعد الدفع</button></div>
+    </div>`).join('');
+
   $('sec-subs').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
       <h2 style="margin:0">الباقات والاشتراكات</h2>
@@ -1577,6 +1587,7 @@ function renderSubs(){
       ${kpi(grace,'في فترة السماح','🚩','#f4a621')}
       ${kpi(suspended,'اشتراكات موقوفة','⛔','#e53935')}
     </div>
+    ${pendingSubs.length ? `<div class="panel"><h3>⏳ طلبات اشتراك بانتظار الدفع <span class="badge b-amber">${pendingSubs.length}</span></h3>${pendingList}</div>` : ''}
     <div class="panel">
       <h3>📦 باقات الخدمات</h3>
       <table><thead><tr>
@@ -1666,6 +1677,18 @@ window.seedPlans = async () => {
 };
 window.togglePlan = (id,v) => db.collection('plans').doc(id).set({active:v},{merge:true});
 window.deletePlan = (id) => { if(confirm('حذف هذه الباقة؟')) db.collection('plans').doc(id).delete(); };
+window.activateSub = async (id) => {
+  const s = SUBS.find(x=>x.id===id); if(!s) return;
+  if(!confirm(`تفعيل ${s.planName||'الباقة'} لـ ${s.stationName||stationName(s)}؟ فعّله بعد استلام ${money(s.price)} فقط.`)) return;
+  const months = Math.min(36, Math.max(1, Math.round(Number(s.durationMonths)||1)));
+  const now = new Date();
+  const expires = new Date(now.getFullYear(), now.getMonth()+months, now.getDate());
+  try{
+    await db.collection('subscriptions').doc(id).set({status:'active',
+      activatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      expiresAt: firebase.firestore.Timestamp.fromDate(expires)}, {merge:true});
+  }catch(e){ alert('تعذّر التفعيل: '+e.message); }
+};
 window.notifySub = async (id) => {
   await db.collection('subscriptions').doc(id).set(
     {lastReminderAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});

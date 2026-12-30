@@ -94,7 +94,10 @@ service cloud.firestore {
         return after == before
           || after == ''
           || (resource.data.accountType == 'customer'
-            && before == ''
+            // ربط جديد: بلا محطة سابقة، أو محطة سابقة حذفته من مندوبيها (فلا
+            // يعلق حتى يضغط «ترك العمل»، GHA-14).
+            && (before == ''
+              || !exists(/databases/$(database)/documents/stations/$(before)/drivers/$(request.auth.uid)))
             && getAfter(/databases/$(database)/documents/stations/$(after)/drivers/$(request.auth.uid))
               .data.get('active', false) == true);
       }
@@ -229,6 +232,12 @@ service cloud.firestore {
           && request.resource.data.name.size() <= 80
           && request.resource.data.get('phone', '') is string
           && validDriverInvite(request.resource.data.inviteCode, stationId)
+          // حساب عميل فقط (لا صاحب محطة)، وملفه يُربط بهذه المحطة في نفس
+          // الكتابة: عضوية واحدة لكل مندوب، فلا يصبح مندوباً لمحطتين (GHA-14).
+          && get(/databases/$(database)/documents/users/$(driverId))
+            .data.get('accountType', '') == 'customer'
+          && getAfter(/databases/$(database)/documents/users/$(driverId))
+            .data.get('driverStationId', '') == stationId
           && isActiveAccount();
         // صاحب المحطة يفعّل/يوقف فقط.
         allow update: if request.auth != null
@@ -293,6 +302,9 @@ service cloud.firestore {
           && request.resource.data.orderId is string
           && reviewId == request.resource.data.orderId
           && hasDeliveredOrder(request.resource.data.orderId, stationId)
+          // صاحب المحطة لا يقيّم محطته، حتى بطلب قديم باسمه (GHA-03).
+          && get(/databases/$(database)/documents/stations/$(stationId))
+            .data.get('ownerId', '') != request.auth.uid
           && isActiveAccount();
         // حذف حساب الكاتب: يبقى رقم التقييم (متوسط المحطة) بلا اسمه وصورته
         // ونصّه.
@@ -317,7 +329,15 @@ service cloud.firestore {
         allow read: if request.auth != null
           && (request.auth.uid == customerId || isStationOwner(stationId)
             || isAdmin());
-        allow create, update: if request.auth != null
+        // العميل وحده يفتح المحادثة؛ صاحب المحطة يردّ في محادثة موجودة فقط،
+        // فلا يراسل أي عميل لم يتواصل معه (GHA-16). مراسلة صاحب الطلب تتم في
+        // محادثة الطلب نفسه.
+        allow create: if request.auth != null
+          && request.auth.uid == customerId
+          && request.resource.data.lastText is string
+          && request.resource.data.lastText.size() <= 2000
+          && isActiveAccount();
+        allow update: if request.auth != null
           && (request.auth.uid == customerId || isStationOwner(stationId))
           && request.resource.data.lastText is string
           && request.resource.data.lastText.size() <= 2000
@@ -335,7 +355,9 @@ service cloud.firestore {
           && (request.auth.uid == customerId || isStationOwner(stationId)
             || isAdmin());
         allow create: if request.auth != null
-          && (request.auth.uid == customerId || isStationOwner(stationId))
+          && (request.auth.uid == customerId
+            || (isStationOwner(stationId)
+              && exists(/databases/$(database)/documents/stations/$(stationId)/customerChats/$(customerId))))
           && request.resource.data.senderId == request.auth.uid
           && validChatText(request.resource.data)
           && isActiveAccount();
@@ -1094,7 +1116,7 @@ service cloud.firestore {
           'floorDeliveryAvailable', 'floorDeliveryFee', 'published',
           'minQuantity', 'maxQuantity'])
         && d.name is string && d.name.size() >= 1 && d.name.size() <= 200
-        && d.price is number && d.price >= 0 && d.price <= 1000
+        && d.price is number && d.price > 0 && d.price <= 1000
         && d.get('description', '') is string
         && d.get('description', '').size() <= 2000
         && d.get('category', 'gallon') in ['gallon', 'bottle', 'pack']
@@ -1187,10 +1209,16 @@ service cloud.firestore {
     function isValidSelfSubscription(data) {
       let planPath = /databases/$(database)/documents/plans/$(data.planId);
       let plan = get(planPath).data;
-      return data.planId is string
+      return data.keys().hasOnly(['ownerId', 'stationId', 'stationName', 'planId',
+          'planName', 'price', 'durationMonths', 'autoRenew', 'status',
+          'createdAt', 'expiresAt', 'isTrial'])
+        && data.planId is string
         && exists(planPath)
         && plan.get('active', true) == true
-        && data.status == 'active'
+        // باقة مدفوعة تبدأ «بانتظار التفعيل»: يفعّلها المشرف بعد استلام الدفع
+        // (لا دفع داخل التطبيق بعد). الباقة المجانية وحدها تُفعَّل مباشرة (GHA-04).
+        && (data.status == 'pending'
+          || (data.status == 'active' && plan.get('price', 0) == 0))
         && data.price == plan.get('price', 0)
         && data.durationMonths == plan.get('durationMonths', 1)
         && data.expiresAt is timestamp

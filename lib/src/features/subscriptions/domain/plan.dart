@@ -71,6 +71,9 @@ class Subscription {
   final DateTime? expiresAt;
   final DateTime? createdAt;
 
+  /// طلب اشتراك في باقة مدفوعة ينتظر أن تفعّله الإدارة بعد الدفع.
+  bool get isPending => status == 'pending';
+
   bool get isActive =>
       status == 'active' &&
       (expiresAt == null || expiresAt!.isAfter(DateTime.now()));

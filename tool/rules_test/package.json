@@ -11,7 +11,7 @@
     "test:deletion": "firebase emulators:exec --only firestore,storage --project demo-maak \"node account_deletion_test.mjs\"",
     "test:deletion-e2e": "firebase emulators:exec --only auth,firestore,functions --project demo-maak \"node account_deletion_e2e_test.mjs\"",
     "test:sync": "firebase emulators:exec --only firestore --project demo-maak \"node station_sync_test.mjs\"",
-    "test:commission": "firebase emulators:exec --only firestore,functions --project demo-maak \"node commission_e2e_test.mjs\""
+    "test:server": "firebase emulators:exec --only firestore,functions --project demo-maak \"node server_functions_e2e_test.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

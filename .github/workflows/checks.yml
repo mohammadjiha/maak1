@@ -66,8 +66,9 @@ jobs:
       # إيميل تنبيه الدخول مع خادم SMTP وهمي، وصفحة «مش أنا».
       - run: npm run test:login-alert
         working-directory: tool/rules_test
-      # لقطة العمولة عند تسليم الطلب (دالة snapshotCommission) ودين المحطة.
-      - run: npm run test:commission
+      # دوال الطلب والمندوب: لقطة العمولة، وإلغاء طلب صاحب المحطة من محطته،
+      # وإعادة طلبات المندوب الموقوف أو المحذوف للمحطة.
+      - run: npm run test:server
         working-directory: tool/rules_test
 
   flutter-tests:
