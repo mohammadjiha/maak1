@@ -288,6 +288,7 @@ service cloud.firestore {
         allow create: if request.auth != null
           && (request.auth.uid == customerId || isStationOwner(stationId))
           && request.resource.data.senderId == request.auth.uid
+          && validChatText(request.resource.data)
           && isActiveAccount();
         allow update: if false;
         allow delete: if isAdmin()
@@ -353,12 +354,14 @@ service cloud.firestore {
               (resource.data.status == 'pending'
                 && request.resource.data.status == 'cancelled'
                 && request.resource.data.get('cancelledBy', '') == 'customer'
-                && statusChangeOnly(['cancelledBy', 'cancelReason']))
+                && statusChangeOnly(['cancelledBy', 'cancelReason', 'driverLocation'])
+                && clearsDriverLocationOnly())
               // تأكيد الاستلام بعد الوصول — ويُسجَّل العميل كمن أكّد.
               || (resource.data.status == 'arrived'
                 && request.resource.data.status == 'delivered'
                 && request.resource.data.get('deliveredBy', '') == 'customer'
-                && statusChangeOnly(['deliveredBy']))
+                && statusChangeOnly(['deliveredBy', 'driverLocation'])
+                && clearsDriverLocationOnly())
               // تعديل الطلب قبل قبوله (العنوان/الأصناف/الدفع) مع بقائه معلّقاً.
               // الأصناف بأسعار اليوم، ورسوم التوصيل كما كانت وقت الطلب، ولا
               // يمسّ حالة الطلب ولا أطرافه ولا بيانات التوصيل.
@@ -380,11 +383,17 @@ service cloud.firestore {
             && request.resource.data.get('statusHistory', [])
               .hasAll(resource.data.get('statusHistory', []))
             && (
-              // تحديث موقع/حجز التوصيل بلا تغيير حالة.
-              request.resource.data.status == resource.data.status
+              // تحديث موقع/حجز التوصيل بلا تغيير حالة: حقول التوصيل فقط، فلا
+              // يُعاد بعد انتهاء الطلب كتابة من ألغاه أو من أكّد تسليمه.
+              (request.resource.data.status == resource.data.status
+                && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['driverLocation', 'driverLocationAt',
+                    'driverDeviceId', 'driverDeviceAt', 'tripStopsBefore'])
+                && driverLocationWriteOk())
               // أو انتقال صحيح في دورة الحياة. الطلب المنتهي (موصَّل/ملغى) لا
               // يتحرّك: يمنع جهازاً بقائمة قديمة من «قبول» طلب ألغاه العميل.
-              || ownerTransition(resource.data.status, request.resource.data)
+              || (ownerTransition(resource.data.status, request.resource.data)
+                && clearsDriverLocationOnly())
             )
           )
           // حذف حساب العميل: الطلب المنتهي يبقى سجلاً مالياً (المبلغ والأصناف
@@ -435,6 +444,7 @@ service cloud.firestore {
         allow create: if request.auth != null
           && isOrderParticipant(orderId)
           && request.resource.data.senderId == request.auth.uid
+          && validChatText(request.resource.data)
           && isActiveAccount();
         allow update: if false;
         // محادثات الطلب تُمسح مع حساب أي من طرفيه.
@@ -558,22 +568,46 @@ service cloud.firestore {
         );
 
       // تبدأ التذكرة برسالة صاحبها؛ لا يستطيع أن ينسب أول رسالة للدعم.
+      // الشكوى لا تصل محطة إلا إن اختار العميل مشاركتها، ولصاحب المحطة
+      // المختارة نفسها فقط (لا لحساب آخر).
       allow create: if request.auth != null
         && request.resource.data.customerId == request.auth.uid
         && request.resource.data.get('lastSenderRole', 'customer') == 'customer'
+        && (request.resource.data.get('ownerId', '') == ''
+          || (request.resource.data.get('stationId', '') != ''
+            && isStationOwnerUid(request.resource.data.stationId,
+              request.resource.data.ownerId)))
         && isActiveAccount();
 
       // العميل وصاحب المحطة يحدّثان الملخّص (آخر رسالة، المقروء، الحالة)،
       // دون نقل التذكرة لغيرهما أو انتحال رد «الدعم الفني». المشرف يعدّل كل شيء.
       allow update: if request.auth != null
         && (
+          // صاحب التذكرة: ملخّص الرسائل والمقروء والحالة (يعيد فتحها أو يغلقها).
           (
-            (resource.data.customerId == request.auth.uid
-              || resource.data.get('ownerId', '') == request.auth.uid)
-            && request.resource.data.customerId == resource.data.customerId
-            && request.resource.data.get('ownerId', '') == resource.data.get('ownerId', '')
-            && (request.resource.data.get('lastSenderRole', '') != 'support'
-              || resource.data.get('lastSenderRole', '') == 'support')
+            resource.data.customerId == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['lastMessage', 'lastSenderRole', 'lastMessageAt',
+                'updatedAt', 'supportUnread', 'customerUnread', 'status'])
+            && (!request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['lastSenderRole'])
+              || request.resource.data.lastSenderRole == 'customer')
+            && isActiveAccount()
+          )
+          // صاحب المحطة المعنيّة: يرد ويغيّر الحالة إلى «قيد المعالجة» أو
+          // «بانتظار الرد»، لكن لا يغلق شكوى على محطته ولا يعدّل نصها.
+          || (
+            resource.data.get('ownerId', '') == request.auth.uid
+            && resource.data.customerId != request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['lastMessage', 'lastSenderRole', 'lastMessageAt',
+                'updatedAt', 'customerUnread', 'status'])
+            && (!request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['lastSenderRole'])
+              || request.resource.data.lastSenderRole == 'owner')
+            && (!request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['status'])
+              || request.resource.data.status in ['inProgress', 'waiting'])
             && isActiveAccount()
           )
           || isAdmin()
@@ -675,6 +709,8 @@ service cloud.firestore {
       let st = get(/databases/$(database)/documents/stations/$(d.stationId)).data;
       return orderableStationData(st)
         && d.deliveryFee == st.get('deliveryFee', 0)
+        // موقع المحطة في الطلب لا يُطابَق هنا: المقارنة تتجاوز حد الألف تعبير
+        // لطلب بستة أصناف. التطبيق ينسخه من وثيقة المحطة (فجوة معروفة، مختبرة).
         && minimumMet(d.items, st.get('minOrderGallons', 0));
     }
 
@@ -714,7 +750,7 @@ service cloud.firestore {
         'floorFeeProductId', 'discount', 'note', 'paymentMethod', 'createdAt',
         'serverCreatedAt', 'driverName',
         'driverPhone', 'driverCarType', 'driverRating', 'driverImageUrl',
-        'driverLocation', 'stationLocation'];
+        'stationLocation'];
     }
 
     // ما يعدّله العميل في طلبه المعلّق.
@@ -729,6 +765,26 @@ service cloud.firestore {
       return ['status', 'statusUpdatedAt', 'statusHistory', 'cancelledBy',
         'cancelReason', 'deliveredBy', 'driverLocation', 'driverLocationAt',
         'driverDeviceId', 'driverDeviceAt', 'tripStopsBefore'];
+    }
+
+    // موقع المندوب الحيّ: يُكتب فقط والطلب «في الطريق» وهو التوصيلة التالية
+    // في الجولة (لا توصيلات قبله)، فلا يرى عميل المندوب وهو عند بيوت عملاء
+    // آخرين، ولا يبقى تتبّع قبل الانطلاق أو بعد التسليم. المسح مسموح دائماً.
+    function driverLocationWriteOk() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['driverLocation'])
+        || request.resource.data.get('driverLocation', null) == null
+        || (resource.data.status == 'onTheWay'
+          && request.resource.data.get('tripStopsBefore', 0) == 0
+          && request.resource.data.driverLocation.lat is number
+          && request.resource.data.driverLocation.lng is number);
+    }
+
+    // مع تغيّر الحالة لا يُكتب موقع مندوب جديد؛ يُمسح فقط (نهاية التتبّع).
+    function clearsDriverLocationOnly() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['driverLocation'])
+        || request.resource.data.get('driverLocation', null) == null;
     }
 
     // تغيير حالة من العميل: الحالة وسجلها و[extra] فقط، وسجل الحالات يُضاف
@@ -957,10 +1013,21 @@ service cloud.firestore {
           + duration.value(plan.get('durationMonths', 1) * 31 + 1, 'd');
     }
 
+    // نص رسالة المحادثة: نص غير فارغ بحد أقصى (مثل ملخّص المحادثة).
+    function validChatText(m) {
+      return m.text is string && m.text.size() > 0 && m.text.size() <= 2000;
+    }
+
     // هل الطالب مشرف عام؟ (وجود وثيقة admins/{uid}).
     function isAdmin() {
       return request.auth != null
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // هل [uid] صاحب المحطة [stationId]؟
+    function isStationOwnerUid(stationId, uid) {
+      return get(/databases/$(database)/documents/stations/$(stationId))
+          .data.get('ownerId', '') == uid;
     }
 
     // هل الطالب هو صاحب المحطة؟

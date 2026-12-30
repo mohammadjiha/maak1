@@ -301,15 +301,16 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         discount: discount,
         note: note,
         paymentMethod: paymentMethod,
-        stationLat: station.latitude,
-        stationLng: station.longitude,
+        // نسخة من موقع المحطة المسجّل (القواعد تطابقها مع وثيقة المحطة).
+        stationLat: station.hasLocation ? station.latitude : null,
+        stationLng: station.hasLocation ? station.longitude : null,
         // مندوب التوصيل هو المحطة نفسها في هذا النموذج (لا سائق وهمي).
         driverName: 'مندوب ${station.name}',
         driverPhone: station.phone,
         driverCarType: 'مركبة توصيل',
-        // لا driverRating: تقييم المحطة ليس تقييماً للمندوب.
-        driverLat: station.latitude, // يبدأ من المحطة
-        driverLng: station.longitude,
+        // لا driverRating: تقييم المحطة ليس تقييماً للمندوب. ولا موقع مندوب
+        // عند الإنشاء: موقعه الحقيقي يُكتب فقط حين يبدأ التوصيل فعلاً، فلا
+        // تظهر «مركبة» عند المحطة لم يبثّ أحد موقعها.
       );
 
       final String id;

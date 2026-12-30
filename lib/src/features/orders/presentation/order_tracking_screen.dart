@@ -81,6 +81,9 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
 
   bool get _onPath => _path != null && _toPos == null;
 
+  /// آخر موقع وصل قديم (انقطاع إشارة): لا نحرّك الكاميرا ولا نقدّر.
+  bool _lastFixStale = false;
+
   double get _shownAlong =>
       _fromAlong + (_toAlong - _fromAlong) * _anim.value;
 
@@ -97,7 +100,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
   void _onAnimTick() {
     if (!mounted) return;
     final p = _shownDriver;
-    if (_follow && _mapReady && p != null) {
+    if (_follow && _mapReady && p != null && !_lastFixStale) {
       _map.move(p, _map.camera.zoom);
     }
     setState(() {});
@@ -165,14 +168,14 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     }
   }
 
-  /// يجلب مسار الطرق من [from] إلى العميل (بحدّ طلب كل 3 ثوانٍ لاحترام
+  /// يجلب مسار الطرق من [from] إلى العميل (بحدّ طلب كل 15 ثانية لاحترام
   /// خادم OSRM) ثم يضع المركبة على المسار الجديد.
   Future<void> _maybeReroute(LatLng from, LatLng customer) async {
     if (_routing) return;
     if (const Distance().as(LengthUnit.Meter, from, customer) < 30) return;
     final last = _lastRouteAt;
     if (last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 3)) {
+        DateTime.now().difference(last) < const Duration(seconds: 15)) {
       return;
     }
     _routing = true;
@@ -207,8 +210,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
         const Duration(seconds: 30), (_) => mounted ? setState(() {}) : null);
   }
 
-  LatLng get _customer =>
-      LatLng(widget.order.latitude ?? 31.9539, widget.order.longitude ?? 35.9106);
+  /// عنوان التوصيل المحفوظ في الطلب (لا موقع جهاز العميل الحالي). لا
+  /// إحداثيات افتراضية: طلب بلا موقع لا يُرسم له دبوس وهمي.
+  LatLng? _customerOf(Order o) => o.latitude != null && o.longitude != null
+      ? LatLng(o.latitude!, o.longitude!)
+      : null;
 
   @override
   void dispose() {
@@ -258,24 +264,32 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     final live =
         ref.watch(orderStreamProvider(widget.order.id)).value ?? widget.order;
 
-    final customer = _customer;
-    final station = LatLng(
-        live.stationLat ?? 31.96, live.stationLng ?? 35.92);
+    // ثلاثة مواقع منفصلة لا يحلّ أحدها محل الآخر:
+    // - المحطة: نسخة موقعها المسجّل وقت الطلب (ثابتة، لا تتحرّك مع أي جهاز).
+    // - عنوان التوصيل: الوجهة المحفوظة في الطلب.
+    // - المندوب: آخر موقع حيّ كتبه جهاز التوصيل، وحده يتحرّك.
+    final customer = _customerOf(live) ?? _customerOf(widget.order);
+    final station = live.stationLat != null && live.stationLng != null
+        ? LatLng(live.stationLat!, live.stationLng!)
+        : null;
     final hasDriver = live.driverLat != null && live.driverLng != null;
     final driver =
-        hasDriver ? LatLng(live.driverLat!, live.driverLng!) : station;
+        hasDriver ? LatLng(live.driverLat!, live.driverLng!) : null;
 
     final arrived = live.status == OrderStatus.arrived;
     final delivered = live.status == OrderStatus.delivered;
     final currentStep = live.status.stepIndex;
-    final driverVisible = live.status == OrderStatus.onTheWay || arrived;
     // في جولة مجمّعة: كم توصيلة قبل هذا العميل.
     final stopsBefore =
         live.status == OrderStatus.onTheWay ? live.tripStopsBefore : 0;
+    // المركبة تظهر فقط بموقع حقيقي، والطلب «في الطريق» وهو التوصيلة التالية
+    // (أو وصل المندوب). قبل ذلك لا نعرضها، فلا يرى العميل المندوب عند بيوت
+    // عملاء آخرين في الجولة، ولا مركبة وهمية عند المحطة.
+    final driverVisible = driver != null &&
+        ((live.status == OrderStatus.onTheWay && stopsBefore == 0) || arrived);
 
-    // كل موقع جديد يصل من Firestore يُثبَّت على الطريق ويتحرّك عليه
-    // (قبل الانطلاق يُحسب المسار من المحطة).
-    if (live.status.isOpen && driver != _lastFix) {
+    // كل موقع جديد يصل من Firestore يُثبَّت على الطريق ويتحرّك عليه.
+    if (driverVisible && customer != null && driver != _lastFix) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _onDriverFix(driver, customer,
@@ -283,11 +297,21 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
         }
       });
     }
-    final shownDriver = _shownDriver ?? driver;
+    // إشارة منقطعة: نثبّت المركبة على آخر موقع حقيقي بلا أي تقدير للأمام.
+    final stale = _signalStale(live);
+    _lastFixStale = stale;
+    final shownDriver = driver == null
+        ? null
+        : stale
+            ? driver
+            : (_shownDriver ?? driver);
 
     const distance = Distance();
-    final distKm = distance.as(LengthUnit.Kilometer, driver, customer);
-    final etaMin = (distKm / 30 * 60).ceil().clamp(1, 999);
+    final distKm = driverVisible && customer != null
+        ? distance.as(LengthUnit.Kilometer, driver, customer)
+        : null;
+    final etaMin =
+        distKm == null ? null : (distKm / 30 * 60).ceil().clamp(1, 999);
 
     // المتبقّي على الطريق فعلاً (لا بالخط المستقيم) والوقت بنسبته من زمن OSRM.
     final path = _path;
@@ -301,8 +325,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
             (_routeDurationMin! * leftM / path.length).ceil().clamp(1, 999);
       }
     }
-    final showDistKm = routeLeftKm ?? distKm;
-    final showEtaMin = routeEtaMin ?? etaMin;
+    // لا وقت وصول بلا موقع حقيقي للمندوب، ولا وقت «مباشر» يتجاهل توصيلات
+    // قبل هذا العميل في الجولة.
+    final showDistKm = driverVisible ? (routeLeftKm ?? distKm) : null;
+    final showEtaMin = driverVisible ? (routeEtaMin ?? etaMin) : null;
+    final etaIsRough = routeEtaMin == null;
     // نرسم ما تبقّى من الطريق أمام المركبة فقط، ولا خط مستقيم أبداً.
     final routePoints = path == null
         ? const <LatLng>[]
@@ -310,13 +337,15 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
             ? path.remainingFrom(_shownAlong)
             : path.points;
     // اتجاه الشاحنة مع اتجاه الطريق (الأيقونة تتّجه شرقاً).
-    final headingWest = _onPath && path!.bearingAt(_shownAlong) > 180;
+    final headingWest =
+        !stale && _onPath && path!.bearingAt(_shownAlong) > 180;
+    final fitPoints = <LatLng>[?customer, ?station, ?driver];
 
     // ملاءمة الكاميرا مرة واحدة، ثم يترك التحكم للمستخدم.
     if (!_fittedOnce) {
       _fittedOnce = true;
       WidgetsBinding.instance
-          .addPostFrameCallback((_) => _fit([customer, station, driver]));
+          .addPostFrameCallback((_) => _fit(fitPoints));
     }
 
     // تأكيد الاستلام الإلزامي عند الوصول الفعلي.
@@ -350,7 +379,10 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
           FlutterMap(
             mapController: _map,
             options: MapOptions(
-              initialCenter: driver,
+              initialCenter: driver ??
+                  customer ??
+                  station ??
+                  const LatLng(31.9539, 35.9106),
               initialZoom: 13,
               onMapReady: () => _mapReady = true,
               // سحب الخريطة يدوياً يوقف اللحاق بالمركبة (زر لإعادته).
@@ -361,7 +393,9 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
             children: [
               const AppTileLayer(),
               // لا مسار بعد انتهاء الطلب (تسليم/إلغاء).
-              if (live.status.isOpen && routePoints.length >= 2)
+              if (live.status.isOpen &&
+                  driverVisible &&
+                  routePoints.length >= 2)
                 PolylineLayer(polylines: [
                   Polyline(
                       points: routePoints,
@@ -369,31 +403,47 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
                       strokeWidth: 5),
                 ]),
               MarkerLayer(markers: [
-                Marker(
-                    point: station,
-                    width: 36,
-                    height: 36,
-                    child: const _MapIcon(
-                        icon: Icons.water_drop, color: AppColors.primaryDark)),
-                Marker(
-                    point: customer,
-                    width: 36,
-                    height: 36,
-                    child: const _MapIcon(
-                        icon: Icons.home, color: AppColors.navy)),
+                if (station != null)
+                  Marker(
+                      point: station,
+                      width: 36,
+                      height: 36,
+                      child: const Tooltip(
+                        message: 'المحطة',
+                        child: _MapIcon(
+                            icon: Icons.water_drop,
+                            color: AppColors.primaryDark),
+                      )),
+                if (customer != null)
+                  Marker(
+                      point: customer,
+                      width: 36,
+                      height: 36,
+                      child: const Tooltip(
+                        message: 'عنوان التوصيل',
+                        child: _MapIcon(
+                            icon: Icons.home, color: AppColors.navy),
+                      )),
                 // مركبة التوصيل تظهر فقط أثناء «في الطريق» أو عند الوصول —
                 // لا قبل الانطلاق ولا بعد التسليم.
-                if (driverVisible)
+                if (driverVisible && shownDriver != null)
                   Marker(
                       point: shownDriver,
                       width: 48,
                       height: 48,
-                      child: Transform.flip(
-                        flipX: headingWest,
-                        child: const _MapIcon(
-                            icon: Icons.local_shipping,
-                            color: AppColors.primary,
-                            isLarge: true),
+                      child: Opacity(
+                        // آخر موقع قديم يُعرض باهتاً لا كأنه الموقع الحالي.
+                        opacity: stale ? 0.55 : 1,
+                        child: Tooltip(
+                          message: 'مندوب التوصيل',
+                          child: Transform.flip(
+                            flipX: headingWest,
+                            child: const _MapIcon(
+                                icon: Icons.local_shipping,
+                                color: AppColors.primary,
+                                isLarge: true),
+                          ),
+                        ),
                       )),
               ]),
               AppMapAttribution(
@@ -493,6 +543,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
                       order: live,
                       etaMin: showEtaMin,
                       distKm: showDistKm,
+                      rough: etaIsRough,
+                      stopsBefore: stopsBefore,
                     ),
                     const SizedBox(height: 18),
                     if (live.status != OrderStatus.cancelled) ...[
@@ -613,7 +665,9 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
                     color: _follow ? Colors.white : AppColors.textPrimary,
                     onTap: () {
                       setState(() => _follow = true);
-                      if (_mapReady) _map.move(shownDriver, 15);
+                      if (_mapReady && shownDriver != null) {
+                        _map.move(shownDriver, 15);
+                      }
                     },
                   ),
                   const SizedBox(height: 10),
@@ -624,7 +678,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
                   size: 46,
                   onTap: () {
                     setState(() => _follow = false);
-                    _fit([customer, station, shownDriver]);
+                    _fit(<LatLng>[?customer, ?station, ?shownDriver]);
                   },
                 ),
               ],
@@ -882,20 +936,38 @@ class _EtaBlock extends StatelessWidget {
     required this.order,
     required this.etaMin,
     required this.distKm,
+    this.rough = false,
+    this.stopsBefore = 0,
   });
 
   final Order order;
-  final int etaMin;
-  final double distKm;
+
+  /// null = لا تقدير صادق متاح (لا موقع حيّ بعد، أو توصيلات قبل العميل).
+  final int? etaMin;
+  final double? distKm;
+
+  /// التقدير بالخط المستقيم لا بمسار الطرق.
+  final bool rough;
+  final int stopsBefore;
 
   @override
   Widget build(BuildContext context) {
     final status = order.status;
     final (String eyebrow, String big, String? small) = switch (status) {
+      OrderStatus.onTheWay when stopsBefore > 0 => (
+          'المندوب في جولة توصيل',
+          'قبلك $stopsBefore ${stopsBefore == 1 ? 'توصيلة' : 'توصيلات'}',
+          null,
+        ),
+      OrderStatus.onTheWay when etaMin == null => (
+          'الطلب في الطريق',
+          'بانتظار موقع المندوب',
+          null,
+        ),
       OrderStatus.onTheWay => (
-          'يصلك خلال',
+          rough ? 'يصلك خلال (تقدير تقريبي)' : 'يصلك خلال',
           '~$etaMin دقيقة',
-          'يبعد ${distKm.toStringAsFixed(1)} كم',
+          distKm == null ? null : 'يبعد ${distKm!.toStringAsFixed(1)} كم',
         ),
       OrderStatus.arrived => ('وصل المندوب', 'عند بابك الآن', null),
       OrderStatus.delivered => ('اكتمل الطلب', 'تم التوصيل', null),

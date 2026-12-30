@@ -422,7 +422,12 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              for (final s in TicketStatus.values)
+              // المحطة لا تغلق شكوى مرفوعة عليها ولا تعيد فتحها: الإغلاق
+              // للعميل أو للدعم الفني (القواعد تفرض ذلك أيضاً).
+              for (final s in const [
+                TicketStatus.inProgress,
+                TicketStatus.waiting,
+              ])
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 6),
                   child: ChoiceChip(
@@ -476,6 +481,10 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
   TicketPriority _priority = TicketPriority.medium;
   String? _stationId;
 
+  /// مشاركة الشكوى مع المحطة المختارة لترد عليها. افتراضياً لا: الشكوى
+  /// تذهب لفريق الدعم وحده، فلا تنكشف للمحطة دون قصد.
+  bool _shareWithStation = false;
+
   @override
   void dispose() {
     _subjectDraft.dispose();
@@ -528,6 +537,24 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
               ],
               onChanged: (v) => setState(() => _stationId = v),
             ),
+            if (_stationId != null) ...[
+              const SizedBox(height: 6),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _shareWithStation,
+                onChanged: (v) =>
+                    setState(() => _shareWithStation = v ?? false),
+                title: const Text('اسمح للمحطة بقراءة الشكوى والرد عليها',
+                    style: TextStyle(fontSize: 13.5)),
+                subtitle: Text(
+                  _shareWithStation
+                      ? 'ستظهر الشكوى وردودها للمحطة ولفريق الدعم.'
+                      : 'الشكوى تصل لفريق الدعم وحده، ولا تراها المحطة.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
           ],
           const SizedBox(height: 14),
           _label('الأولوية'),
@@ -583,7 +610,8 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
           priority: _priority,
           stationId: station?.id ?? '',
           stationName: station?.name ?? '',
-          ownerId: station?.ownerId ?? '',
+          // لا تصل المحطة إلا بموافقة العميل الصريحة.
+          ownerId: _shareWithStation ? (station?.ownerId ?? '') : '',
         );
     if (ok) {
       // أُرسلت: لا مسودة تعود عند فتح «راسل الدعم» لاحقاً.
