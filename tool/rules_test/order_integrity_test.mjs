@@ -345,7 +345,7 @@ await t('station owner cannot read customer profile', assertFails(getDoc(doc(own
 
 // GHA-03: صاحب المحطة لا يطلب من محطته ولا يقيّمها.
 // إنشاء طلب صاحب المحطة من محطته تلغيه دالة onNewOrder فوراً (حد الألف
-// تعبير يمنع فحصه هنا): commission_e2e_test.mjs. والتقييم مرفوض هنا.
+// تعبير يمنع فحصه هنا): server_functions_e2e_test.mjs. والتقييم مرفوض هنا.
 await seed('selfOld', {...order({customerId: 'ownA'}), status: 'delivered'});
 await t('GHA-03 owner cannot review own station with an old self order',
   assertFails(setDoc(doc(ownA, 'stations/stA/reviews/selfOld'),

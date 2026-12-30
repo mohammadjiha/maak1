@@ -587,6 +587,56 @@ test("دعوة منتهية لا تُستعمل", async () => {
   await assertFails(joinBatch(customer("c2"), "c2", "OLDOLD01"));
 });
 
+// GHA-14: عضوية واحدة لكل مندوب، وحساب عميل فقط، ولا يعلق المحذوف.
+function joinStation(db, uid, station, code) {
+  const b = writeBatch(db);
+  b.update(doc(db, "driverInvites", code), {usedBy: uid});
+  b.set(doc(db, "stations", station, "drivers", uid), {name: uid, phone: "07",
+    active: true, inviteCode: code, joinedAt: serverTimestamp()});
+  b.update(doc(db, "users", uid), {driverStationId: station});
+  return b.commit();
+}
+async function seedInviteFor(station, code, owner) {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(
+      doc(ctx.firestore(), "driverInvites", code),
+      {stationId: station, createdBy: owner, usedBy: "", expiresAt: future()}));
+}
+
+test("GHA-14 حساب صاحب محطة لا ينضم مندوباً لمحطة أخرى", async () => {
+  await seedInviteFor("s1", "OWNERJ01", "o1");
+  await assertFails(joinStation(customer("o2"), "o2", "s1", "OWNERJ01"));
+  // ولا بوثيقة المندوب وحدها بلا ربط الملف.
+  const db = customer("o2");
+  const b = writeBatch(db);
+  b.update(doc(db, "driverInvites", "OWNERJ01"), {usedBy: "o2"});
+  b.set(doc(db, "stations", "s1", "drivers", "o2"), {name: "o2",
+    phone: "", active: true, inviteCode: "OWNERJ01", joinedAt: serverTimestamp()});
+  await assertFails(b.commit());
+});
+
+test("GHA-14 مندوب محطة لا ينضم لمحطة ثانية (عضوية مزدوجة)", async () => {
+  await seedDrivers();
+  await seedInviteFor("s2", "DOUBLE01", "o2");
+  // بلا تحديث ملفه.
+  const db = driver("d1");
+  const b = writeBatch(db);
+  b.update(doc(db, "driverInvites", "DOUBLE01"), {usedBy: "d1"});
+  b.set(doc(db, "stations", "s2", "drivers", "d1"), {name: "d1",
+    phone: "", active: true, inviteCode: "DOUBLE01", joinedAt: serverTimestamp()});
+  await assertFails(b.commit());
+  // ولا مع تحديثه وهو ما يزال مندوباً في المحطة الأولى.
+  await assertFails(joinStation(driver("d1"), "d1", "s2", "DOUBLE01"));
+});
+
+test("GHA-14 مندوب حذفته محطته ينضم لمحطة جديدة بلا «ترك العمل»", async () => {
+  await seedDrivers();
+  await env.withSecurityRulesDisabled((ctx) =>
+    require("firebase/firestore").deleteDoc(
+        doc(ctx.firestore(), "stations/s1/drivers/d1")));
+  await seedInviteFor("s2", "MOVEON01", "o2");
+  await assertSucceeds(joinStation(driver("d1"), "d1", "s2", "MOVEON01"));
+});
+
 test("المندوب يترك العمل بنفسه", async () => {
   await seedDrivers();
   await assertSucceeds(updateDoc(doc(driver("d1"), "users", "d1"),

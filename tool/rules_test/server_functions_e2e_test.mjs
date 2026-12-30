@@ -5,9 +5,9 @@
 // لاحقاً ديون الماضي (GHA-05)، ويحسب حذف الحساب ولوحة المشرف وتطبيق صاحب
 // المحطة نفس الدين من كل الطلبات الموصّلة (GHA-02). والتطبيقات لا تكتب هذه
 // الحقول بنفسها.
-// التشغيل: cd tool/rules_test && npm ci && npm run test:commission
+// التشغيل: cd tool/rules_test && npm ci && npm run test:server
 import {initializeTestEnvironment, assertFails, assertSucceeds} from '@firebase/rules-unit-testing';
-import {doc, setDoc, updateDoc, getDoc, arrayUnion} from 'firebase/firestore';
+import {doc, setDoc, updateDoc, getDoc, deleteDoc, arrayUnion} from 'firebase/firestore';
 import firebase from 'firebase/compat/app';
 import 'firebase/compat/firestore';
 import {readFileSync} from 'fs';
@@ -137,6 +137,36 @@ await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'orders/norma
   {...order('normal1', 10), status: 'pending', statusHistory: [{status: 'pending'}]}));
 await new Promise(r => setTimeout(r, 2500));
 ok('طلب عميل عادي لا يُلغى', (await read('normal1')).status === 'pending');
+
+// ـــ GHA-14: إيقاف المندوب أو حذفه يعيد طلباته المفتوحة للمحطة بلا مندوب ـــ
+await env.withSecurityRulesDisabled(async c => {
+  const db = c.firestore();
+  await setDoc(doc(db, 'users/drvX'), {...profile('customer'), driverStationId: 'stC'});
+  await setDoc(doc(db, 'stations/stC/drivers/drvX'), {name: 'X', phone: '07', active: true, inviteCode: 'seed'});
+  await setDoc(doc(db, 'orders/dOnWay'), {...order('dOnWay', 10), status: 'onTheWay',
+    assignedDriverId: 'drvX', assignedDriverName: 'X', driverName: 'X', driverPhone: '07',
+    driverLocation: {lat: 31.9, lng: 35.9}, statusHistory: [{status: 'pending'}, {status: 'onTheWay'}]});
+  await setDoc(doc(db, 'orders/dReady'), {...order('dReady', 10), status: 'ready', assignedDriverId: 'drvX'});
+  await setDoc(doc(db, 'orders/dDone'), {...order('dDone', 10), status: 'delivered', assignedDriverId: 'drvX'});
+});
+await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stC/drivers/drvX'), {active: false}));
+const onWay = await waitFor('dOnWay', d => d.assignedDriverId === '');
+ok('GHA-14 طلب «في الطريق» لمندوب أُوقف عاد «جاهز» بلا مندوب ولا موقع', onWay.status === 'ready'
+  && onWay.assignedDriverId === '' && onWay.driverName === '' && !onWay.driverLocation
+  && onWay.deliveryIssue === 'أُوقف المندوب', JSON.stringify(onWay));
+const ready = await waitFor('dReady', d => d.assignedDriverId === '');
+ok('GHA-14 طلب «جاهز» مسند لمندوب أُوقف صار بلا مندوب', ready.status === 'ready' && ready.assignedDriverId === '');
+ok('الطلب الموصَّل لا يُمسّ', (await read('dDone')).assignedDriverId === 'drvX');
+await env.withSecurityRulesDisabled(c => deleteDoc(doc(c.firestore(), 'stations/stC/drivers/drvX')));
+const end = Date.now() + 15000;
+let link = 'stC';
+while (Date.now() < end && link !== '') {
+  await env.withSecurityRulesDisabled(async c => {
+    link = (await getDoc(doc(c.firestore(), 'users/drvX'))).data().driverStationId;
+  });
+  if (link !== '') await new Promise(r => setTimeout(r, 250));
+}
+ok('GHA-14 حذف المندوب يفكّ ربط ملفه بالمحطة', link === '', link);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();

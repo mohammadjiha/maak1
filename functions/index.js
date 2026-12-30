@@ -322,6 +322,75 @@ exports.snapshotCommission = onDocumentUpdated(
     },
 );
 
+// حذف مندوب أو إيقافه (GHA-14): طلباته المفتوحة تعود للمحطة بلا مندوب، فلا
+// يبقى طلب «في الطريق» باسم مندوب لم يعد يصل إليه. والحذف يفكّ ربط ملفه
+// بالمحطة كي ينضم لمحطة أخرى بلا «ترك العمل».
+exports.onDriverMembershipChange = onDocumentWritten(
+    "stations/{stationId}/drivers/{driverId}",
+    async (event) => {
+      const before = event.data && event.data.before.data();
+      const after = event.data && event.data.after.data();
+      if (!before) return;
+      const removed = !after;
+      const deactivated = !!after && before.active === true &&
+        after.active !== true;
+      if (!removed && !deactivated) return;
+      const {stationId, driverId} = event.params;
+      const open = await db.collection("orders")
+          .where("assignedDriverId", "==", driverId).get();
+      const nowIso = new Date().toISOString();
+      const reason = removed ? "حُذف المندوب من المحطة" : "أُوقف المندوب";
+      let released = 0;
+      for (const doc of open.docs) {
+        await db.runTransaction(async (tx) => {
+          const cur = await tx.get(doc.ref);
+          const o = cur.data();
+          if (!o || o.stationId !== stationId ||
+              o.assignedDriverId !== driverId ||
+              !["preparing", "ready", "onTheWay", "arrived"].includes(o.status)) {
+            return;
+          }
+          const update = {
+            assignedDriverId: "",
+            assignedDriverName: "",
+            assignedAt: FieldValue.serverTimestamp(),
+            driverName: "",
+            driverPhone: "",
+            driverLocation: FieldValue.delete(),
+            driverDeviceId: "",
+            tripStopsBefore: 0,
+          };
+          if (["onTheWay", "arrived"].includes(o.status)) {
+            Object.assign(update, {
+              status: "ready",
+              deliveryIssue: reason,
+              statusUpdatedAt: nowIso,
+              statusHistory: FieldValue.arrayUnion(
+                  {status: "ready", at: nowIso}),
+            });
+          }
+          tx.update(doc.ref, update);
+          released++;
+        });
+      }
+      if (removed) {
+        const user = db.collection("users").doc(driverId);
+        await db.runTransaction(async (tx) => {
+          const u = await tx.get(user);
+          if (u.exists && u.get("driverStationId") === stationId) {
+            tx.update(user, {driverStationId: ""});
+          }
+        });
+      }
+      if (released > 0) {
+        await sendToUser(await stationOwner(stationId),
+            "طلبات بلا مندوب",
+            `${reason}: ${released} طلب عاد إليك لإسناده من جديد`,
+            {type: "orders"}, `driver_${driverId}_released_${Date.now()}`);
+      }
+    },
+);
+
 // تغيّر الطلب ← إشعار للطرف المعني: كل تغيّر حالة، وتعديل العميل لطلبه.
 exports.onOrderStatusChange = onDocumentUpdated(
     "orders/{orderId}",

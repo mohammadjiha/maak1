@@ -94,7 +94,10 @@ service cloud.firestore {
         return after == before
           || after == ''
           || (resource.data.accountType == 'customer'
-            && before == ''
+            // ربط جديد: بلا محطة سابقة، أو محطة سابقة حذفته من مندوبيها (فلا
+            // يعلق حتى يضغط «ترك العمل»، GHA-14).
+            && (before == ''
+              || !exists(/databases/$(database)/documents/stations/$(before)/drivers/$(request.auth.uid)))
             && getAfter(/databases/$(database)/documents/stations/$(after)/drivers/$(request.auth.uid))
               .data.get('active', false) == true);
       }
@@ -229,6 +232,12 @@ service cloud.firestore {
           && request.resource.data.name.size() <= 80
           && request.resource.data.get('phone', '') is string
           && validDriverInvite(request.resource.data.inviteCode, stationId)
+          // حساب عميل فقط (لا صاحب محطة)، وملفه يُربط بهذه المحطة في نفس
+          // الكتابة: عضوية واحدة لكل مندوب، فلا يصبح مندوباً لمحطتين (GHA-14).
+          && get(/databases/$(database)/documents/users/$(driverId))
+            .data.get('accountType', '') == 'customer'
+          && getAfter(/databases/$(database)/documents/users/$(driverId))
+            .data.get('driverStationId', '') == stationId
           && isActiveAccount();
         // صاحب المحطة يفعّل/يوقف فقط.
         allow update: if request.auth != null
