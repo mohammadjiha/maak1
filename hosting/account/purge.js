@@ -58,19 +58,26 @@ const GhaithPurge = (() => {
   async function unpaidCommission(db, ownerId, stationId) {
     const station = await db.collection('stations').doc(stationId).get();
     const orders = await db.collection('orders').where('stationId', '==', stationId).get();
-    const sales = orders.docs.filter((d) => d.get('status') === 'delivered')
-      .reduce((s, d) => s + (Number(d.get('total')) || 0), 0);
+    // النسبة: نسبة المحطة (> 0) وإلا نسبة المنصّة وإلا 10% — نفس التطبيق.
     let rate = 0.10;
     const own = station.get('commissionRate');
-    if (typeof own === 'number' && own > 0) {
+    if (typeof own === 'number' && own > 0 && own <= 1) {
       rate = own;
     } else {
       const pct = (await db.collection('config').doc('platform').get()).get('commissionRate');
-      if (typeof pct === 'number' && pct > 0) rate = pct / 100;
+      if (typeof pct === 'number' && pct > 0 && pct <= 100) rate = pct / 100;
     }
+    // عمولة كل طلب موصَّل من لقطته وقت التسليم (commissionAmount)، وإلا
+    // إجماليه × النسبة الحالية. الطلبات التجريبية لا تُحسب.
+    const commission = orders.docs
+      .filter((d) => d.get('status') === 'delivered' && !d.get('isTest'))
+      .reduce((s, d) => {
+        const snap = d.get('commissionAmount');
+        return s + (typeof snap === 'number' && isFinite(snap) ? snap : (Number(d.get('total')) || 0) * rate);
+      }, 0);
     const settlements = await db.collection('settlements').where('ownerId', '==', ownerId).get();
     const collected = settlements.docs.reduce((s, d) => s + (Number(d.get('amount')) || 0), 0);
-    return Math.max(0, sales * rate - collected);
+    return Math.max(0, commission - collected);
   }
 
   /** شاهد الحذف: أول خطوة، وبعدها لا رجعة ولا دخول. */

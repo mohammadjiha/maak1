@@ -7,9 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../orders/domain/order.dart';
 import '../../reports/application/reports_providers.dart';
+import '../domain/commission.dart';
 
-/// نسبة العمولة الافتراضية للمنصّة (مطابقة للوحة الأدمن).
-const kDefaultCommissionRate = 0.10;
+export '../domain/commission.dart' show kDefaultCommissionRate;
 
 /// قاعدة التسوية التي ضبطها المشرف (config/commission).
 final commissionConfigProvider = StreamProvider<Map<String, dynamic>>((ref) {
@@ -36,21 +36,19 @@ final ownerCommissionRateProvider = StreamProvider<double>((ref) {
   final db = FirebaseFirestore.instance;
   final platform = db.collection('config').doc('platform').snapshots();
   final controller = StreamController<double>();
-  double? stationRate;
-  double platformRate = kDefaultCommissionRate;
-  void emit() => controller.add(stationRate ?? platformRate);
+  Object? stationRate;
+  Object? platformPct;
+  void emit() =>
+      controller.add(resolveCommissionRate(stationRate, platformPct));
 
   final subs = <StreamSubscription<Object?>>[
     platform.listen((d) {
-      final pct = d.data()?['commissionRate'];
-      platformRate =
-          pct is num && pct > 0 ? pct.toDouble() / 100 : kDefaultCommissionRate;
+      platformPct = d.data()?['commissionRate'];
       emit();
     }, onError: (_) => emit()),
     if (stationId != null)
       db.collection('stations').doc(stationId).snapshots().listen((d) {
-        final raw = d.data()?['commissionRate'];
-        stationRate = raw is num && raw > 0 ? raw.toDouble() : null;
+        stationRate = d.data()?['commissionRate'];
         emit();
       }, onError: (_) => emit()),
   ];
@@ -155,15 +153,15 @@ final ownerFinanceProvider = Provider<OwnerFinance>((ref) {
   final settlements = settlementsAsync.value ?? const [];
   final config = ref.watch(commissionConfigProvider).value ?? const {};
 
-  final sales = orders
-      .where((o) => o.status == OrderStatus.delivered)
-      .fold<double>(0, (s, o) => s + o.total);
   final rate =
       ref.watch(ownerCommissionRateProvider).value ?? kDefaultCommissionRate;
-  final commission = sales * rate;
+  // كل طلبات المحطة (لا عيّنة)، وعمولة كل طلب من لقطته وقت التسليم.
+  final totals = deliveredCommission(orders, rate);
+  final sales = totals.sales;
+  final commission = totals.commission;
   final collected =
       settlements.fold<double>(0, (s, x) => s + x.amount);
-  final debt = (commission - collected).clamp(0, double.infinity).toDouble();
+  final debt = commissionDebt(commission, collected);
 
   return OwnerFinance(
     sales: sales,
