@@ -11,7 +11,9 @@ import 'core/persistence/screen_journal.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/drivers/application/driver_providers.dart';
+import 'features/drivers/application/driver_signup_intent.dart';
 import 'features/drivers/presentation/driver_home_screen.dart';
+import 'features/drivers/presentation/join_as_driver_screen.dart';
 import 'features/account_type/application/account_type_providers.dart';
 import 'features/account_type/presentation/account_type_screen.dart';
 import 'features/account_type/presentation/role_mismatch_screen.dart';
@@ -148,6 +150,10 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
   /// ولا طلباته)، ونحدّث الاختيار المحفوظ على الجهاز ليطابقه.
   void _alignAccountType(AccountType actual) {
     final chosen = ref.read(accountTypeProvider);
+    // اختيار «مندوب» يخصّ حسابات العملاء؛ حساب محطة يُلغيه.
+    if (actual != AccountType.customer) {
+      ref.read(driverSignupIntentProvider.notifier).set(false);
+    }
     if (chosen == actual) return;
     ref.read(accountTypeProvider.notifier).select(actual);
     if (chosen == null) return;
@@ -286,7 +292,12 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
                           : ref.watch(myDriverStationIdProvider) != null &&
                                   !ref.watch(driverCustomerModeProvider)
                               ? const DriverHomeScreen()
-                              : const CustomerShell(),
+                              // اختار «مندوب توصيل» ولم ينضم بعد: رمز المحطة
+                              // أولاً (أو المتابعة كعميل).
+                              : ref.watch(myDriverStationIdProvider) == null &&
+                                      ref.watch(driverSignupIntentProvider)
+                                  ? const JoinAsDriverScreen(onboarding: true)
+                                  : const CustomerShell(),
         );
   }
 }

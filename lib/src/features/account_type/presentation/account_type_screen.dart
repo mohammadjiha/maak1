@@ -7,6 +7,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../auth/application/email_auth_controller.dart';
 import '../../auth/presentation/email_login_screen.dart';
 import '../../auth/presentation/widgets/auth_scaffold.dart';
+import '../../drivers/application/driver_signup_intent.dart';
 import '../application/account_type_providers.dart';
 import '../domain/account_type.dart';
 
@@ -22,7 +23,8 @@ class AccountTypeScreen extends ConsumerStatefulWidget {
 class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
   bool _opening = false;
 
-  Future<void> _open(AccountType type) async {
+  /// [asDriver]: المندوب يدخل بحساب عميل، ثم يكتب رمز محطته بعد الدخول.
+  Future<void> _open(AccountType type, {bool asDriver = false}) async {
     // ضغطتان سريعتان لا تفتحان صفحتين.
     if (_opening) return;
     _opening = true;
@@ -31,6 +33,7 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
     ref.invalidate(emailAuthControllerProvider);
     try {
       await ref.read(accountTypeProvider.notifier).select(type);
+      await ref.read(driverSignupIntentProvider.notifier).set(asDriver);
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const EmailLoginScreen()),
@@ -49,18 +52,39 @@ class _AccountTypeScreenState extends ConsumerState<AccountTypeScreen> {
       subtitle: 'كيف بتستخدم التطبيق؟',
       children: [
         for (final type in AccountType.values) ...[
-          _AccountTypeCard(type: type, onTap: () => _open(type)),
+          _AccountTypeCard(
+            title: type.title,
+            description: type.description,
+            icon: type == AccountType.stationOwner
+                ? Icons.storefront_rounded
+                : Icons.person_rounded,
+            onTap: () => _open(type),
+          ),
           const SizedBox(height: 12),
         ],
+        _AccountTypeCard(
+          title: 'مندوب توصيل',
+          description: 'عندك رمز من محطتك؟ ادخل فيه ووصّل الطلبات المسندة إليك.',
+          icon: Icons.delivery_dining_rounded,
+          onTap: () => _open(AccountType.customer, asDriver: true),
+        ),
+        const SizedBox(height: 12),
       ],
     );
   }
 }
 
 class _AccountTypeCard extends StatelessWidget {
-  const _AccountTypeCard({required this.type, required this.onTap});
+  const _AccountTypeCard({
+    required this.title,
+    required this.description,
+    required this.icon,
+    required this.onTap,
+  });
 
-  final AccountType type;
+  final String title;
+  final String description;
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
@@ -90,9 +114,7 @@ class _AccountTypeCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Icon(
-                      type == AccountType.stationOwner
-                          ? Icons.storefront_rounded
-                          : Icons.person_rounded,
+                      icon,
                       size: 27,
                       color: AppColors.primary,
                     ),
@@ -103,7 +125,7 @@ class _AccountTypeCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          type.title,
+                          title,
                           style: const TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
@@ -112,7 +134,7 @@ class _AccountTypeCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          type.description,
+                          description,
                           style: const TextStyle(
                             fontSize: 13,
                             height: 1.55,

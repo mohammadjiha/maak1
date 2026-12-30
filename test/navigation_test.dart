@@ -9,6 +9,8 @@ import 'package:maak/src/features/auth/presentation/forgot_password_screen.dart'
 import 'package:maak/src/features/auth/application/email_auth_controller.dart';
 import 'package:maak/src/features/auth/domain/auth_failure.dart';
 import 'package:maak/src/features/auth/domain/auth_mode.dart';
+import 'package:maak/src/features/drivers/application/driver_signup_intent.dart';
+import 'package:maak/src/features/drivers/presentation/join_as_driver_screen.dart';
 import 'package:maak/src/features/onboarding/application/onboarding_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -56,6 +58,72 @@ void main() {
       expect(find.text('تأكيد كلمة المرور'), findsOneWidget);
     });
   }
+
+  testWidgets('مندوب توصيل: حساب عميل بنيّة الانضمام، والعميل يلغيها',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        locale: Locale('ar'),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: AccountTypeScreen(),
+        ),
+      ),
+    ));
+
+    await tester.ensureVisible(find.text('مندوب توصيل'));
+    await tester.pump();
+    await tester.tap(find.text('مندوب توصيل'));
+    await tester.pumpAndSettle();
+    expect(container.read(accountTypeProvider), AccountType.customer);
+    expect(container.read(driverSignupIntentProvider), isTrue);
+    expect(prefs.getBool('driver_signup_intent'), isTrue);
+    expect(find.text('دخول المندوب'), findsOneWidget);
+    expect(find.text('مندوب توصيل'), findsOneWidget); // شارة النوع
+
+    await tester.tap(find.text('إنشاء حساب').last);
+    await tester.pumpAndSettle();
+    expect(find.text('حساب مندوب جديد'), findsOneWidget);
+
+    // الرجوع واختيار «عميل» يلغي نيّة المندوب.
+    Navigator.of(tester.element(find.text('حساب مندوب جديد')))
+        .popUntil((r) => r.isFirst);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('عميل'));
+    await tester.pumpAndSettle();
+    expect(container.read(driverSignupIntentProvider), isFalse);
+    expect(find.text('دخول العميل'), findsOneWidget);
+  });
+
+  testWidgets('شاشة الرمز بعد الدخول: بلا رجوع، و«أكمل كعميل» يلغي النيّة',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'driver_signup_intent': true});
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: JoinAsDriverScreen(onboarding: true)),
+    ));
+    expect(find.byType(BackButton), findsNothing);
+    expect(find.text('تسجيل الخروج'), findsOneWidget);
+    await tester.tap(find.text('ما عندي رمز، أكمل كعميل'));
+    await tester.pumpAndSettle();
+    expect(container.read(driverSignupIntentProvider), isFalse);
+    expect(prefs.getBool('driver_signup_intent'), isNull);
+  });
 
   testWidgets('اختيار نوع الحساب يُحفظ قبل فتح شاشة المصادقة', (tester) async {
     SharedPreferences.setMockInitialValues({});
