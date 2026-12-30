@@ -327,4 +327,64 @@ void main() {
       expect(back.status.rejected, report.status.rejected);
     });
   });
+
+  group('نسب المبيعات لوقت التسليم', () {
+    test('طلب أُنشئ أمس وسُلّم اليوم: مبيعاته اليوم، وعدده أمس', () {
+      final created = amman(2026, 10, 21, 23);
+      final o = _order(
+        created,
+        OrderStatus.delivered,
+        price: 12,
+        history: [
+          OrderStatusEvent(status: OrderStatus.pending, at: created),
+          OrderStatusEvent(
+            status: OrderStatus.delivered,
+            at: amman(2026, 10, 22, 1),
+          ),
+        ],
+      );
+      final today = buildStationReport(
+        period: ReportPeriod.day,
+        now: now,
+        orders: [o],
+      );
+      expect(today.totalSales, 12);
+      expect(today.avgOrder, 12);
+      expect(today.topProducts.single.value, 1);
+      expect(today.orderCount, 0);
+      expect(today.status.total, 0);
+      expect(today.salesTrend.first.value, 12);
+    });
+
+    test('طلب مُسلَّم بلا سجل حالة يُنسب لوقت إنشائه', () {
+      final report = buildStationReport(
+        period: ReportPeriod.day,
+        now: now,
+        orders: [_order(amman(2026, 10, 22, 8), OrderStatus.delivered)],
+      );
+      expect(report.totalSales, 10);
+    });
+
+    test('المقارنة بالأمس تستعمل وقت التسليم أيضاً', () {
+      final report = buildStationReport(
+        period: ReportPeriod.day,
+        now: now,
+        orders: [
+          _order(
+            amman(2026, 10, 20, 22),
+            OrderStatus.delivered,
+            history: [
+              OrderStatusEvent(
+                status: OrderStatus.delivered,
+                at: amman(2026, 10, 21, 7),
+              ),
+            ],
+          ),
+          _order(amman(2026, 10, 22, 8), OrderStatus.delivered, price: 20),
+        ],
+      );
+      expect(report.totalSales, 20);
+      expect(report.salesChangePct, 100);
+    });
+  });
 }

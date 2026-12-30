@@ -87,7 +87,7 @@ class _ReportBody extends ConsumerWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '${period.description} · بتوقيت عمّان · حسب وقت إنشاء الطلب',
+            '${period.description} · بتوقيت عمّان · المبيعات بوقت التسليم، والطلبات بوقت الإنشاء',
             key: const ValueKey('report-period-definition'),
             textAlign: TextAlign.center,
             style: const TextStyle(
