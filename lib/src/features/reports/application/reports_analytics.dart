@@ -70,6 +70,13 @@ DateTime? _wallTime(Order o) {
   return t == null ? null : stationWallTime(t);
 }
 
+/// وقت تسليم الطلب بتوقيت المحطة: من سجل الحالة، وإلا وقت إنشائه (طلبات
+/// قديمة بلا سجل). يُستعمل لنسب قيمة المُسلَّم ومتوسطه والأكثر مبيعاً.
+DateTime? _deliveredWallTime(Order o) {
+  final t = o.finishedAt;
+  return t == null ? null : stationWallTime(t);
+}
+
 /// بداية الفترة الحالية بتقويم عمّان (تبدأ من منتصف الليل):
 /// اليوم = منذ منتصف الليل، ٧ أيام = اليوم والأيام الستة قبله، ٣٠ يوماً =
 /// اليوم والـ٢٩ قبله، ١٢ شهراً = منذ أول الشهر قبل ١١ شهراً. الفترات متحركة
@@ -104,7 +111,9 @@ DateTime _shiftBack(DateTime d, ReportPeriod period) {
 /// يحسب تقرير المحطة من قائمة الطلبات الخام للفترة المطلوبة.
 ///
 /// التعريفات (كما تعرضها الواجهة):
-/// - كل الطلبات تُنسب للفترة بوقت إنشائها بتوقيت عمّان.
+/// - قيمة المُسلَّم ومتوسطه والأكثر مبيعاً ومنحنى المبيعات تُنسب لوقت
+///   **التسليم** بتوقيت عمّان؛ عدد الطلبات وحالاتها وأوقات الذروة لوقت
+///   **الإنشاء**.
 /// - «قيمة الطلبات المُسلَّمة» = مجموع Order.total للطلبات المُسلَّمة (منتجات +
 ///   توصيل + طابق − خصم). ليست تحصيلاً مؤكداً ولا صافي ربح ولا بعد العمولة.
 /// - متوسط الطلب = تلك القيمة ÷ عدد الطلبات المُسلَّمة نفسها.
@@ -129,22 +138,27 @@ StationReport buildStationReport({
   final prevStart = _shiftBack(start, period);
   final prevEnd = _shiftBack(end, period);
 
+  bool inRange(DateTime? t, DateTime from, DateTime to) =>
+      t != null && !t.isBefore(from) && !t.isAfter(to);
   List<Order> within(DateTime from, DateTime to) => [
     for (final o in orders)
-      if (_wallTime(o) case final t? when !t.isBefore(from) && !t.isAfter(to))
-        o,
+      if (inRange(_wallTime(o), from, to)) o,
+  ];
+  List<Order> deliveredWithin(DateTime from, DateTime to) => [
+    for (final o in orders)
+      if (_isCompleted(o) && inRange(_deliveredWallTime(o), from, to)) o,
   ];
 
   final current = within(start, end);
   final previous = within(prevStart, prevEnd);
+  final delivered = deliveredWithin(start, end);
+  final deliveredBefore = deliveredWithin(prevStart, prevEnd);
 
   double salesOf(List<Order> list) =>
-      list.where(_isCompleted).fold<double>(0, (sum, o) => sum + o.total);
-  int deliveredCount(List<Order> list) => list.where(_isCompleted).length;
+      list.fold<double>(0, (sum, o) => sum + o.total);
   int receivedCount(List<Order> list) =>
       list.where((o) => !_isCancelled(o)).length;
 
-  final delivered = current.where(_isCompleted).toList();
   final productSales = delivered.fold<double>(0, (sum, o) => sum + o.subtotal);
   final deliveryFees = delivered.fold<double>(
     0,
@@ -152,13 +166,13 @@ StationReport buildStationReport({
   );
   final discounts = delivered.fold<double>(0, (sum, o) => sum + o.discount);
 
-  final totalSales = salesOf(current);
-  final prevSales = salesOf(previous);
+  final totalSales = salesOf(delivered);
+  final prevSales = salesOf(deliveredBefore);
   final orderCount = receivedCount(current);
   final prevCount = receivedCount(previous);
 
-  final deliveredNow = deliveredCount(current);
-  final deliveredPrev = deliveredCount(previous);
+  final deliveredNow = delivered.length;
+  final deliveredPrev = deliveredBefore.length;
   final avgOrder = deliveredNow == 0 ? 0.0 : totalSales / deliveredNow;
   final avgPrev = deliveredPrev == 0 ? 0.0 : prevSales / deliveredPrev;
 
@@ -181,9 +195,9 @@ StationReport buildStationReport({
     ratingCount: ratingCount,
     visits: visits,
     conversionRate: conversion,
-    salesTrend: _buildTrend(current, start, period),
+    salesTrend: _buildTrend(delivered, start, period),
     status: _buildStatus(current),
-    topProducts: _buildTopProducts(current),
+    topProducts: _buildTopProducts(delivered),
     peakHours: _buildPeakHours(current),
   );
 }
@@ -206,7 +220,7 @@ List<LabeledValue> _buildTopProducts(List<Order> orders) {
   final totals = <String, double>{};
   final names = <String, ({String name, DateTime at})>{};
   for (final o in orders.where(_isCompleted)) {
-    final at = o.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final at = o.finishedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
     for (final item in o.items) {
       final key = item.productId.isNotEmpty ? item.productId : item.name;
       totals[key] = (totals[key] ?? 0) + item.quantity;
@@ -271,7 +285,7 @@ List<SalesPoint> _buildTrend(
   final sums = List<double>.filled(starts.length, 0);
 
   for (final o in orders.where(_isCompleted)) {
-    final t = _wallTime(o);
+    final t = _deliveredWallTime(o);
     if (t == null) continue;
     final idx = starts.lastIndexWhere((s) => !t.isBefore(s));
     if (idx >= 0) sums[idx] += o.total;
