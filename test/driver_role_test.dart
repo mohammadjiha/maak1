@@ -8,6 +8,8 @@ import 'package:maak/src/features/drivers/presentation/driver_home_screen.dart';
 import 'package:maak/src/features/drivers/application/driver_providers.dart';
 import 'package:maak/src/features/drivers/data/driver_repository.dart';
 import 'package:maak/src/features/drivers/domain/station_driver.dart';
+import 'package:maak/src/features/chat/application/chat_providers.dart';
+import 'package:maak/src/features/chat/domain/chat_message.dart';
 import 'package:maak/src/features/orders/data/order_repository.dart';
 import 'package:maak/src/features/orders/domain/order.dart';
 
@@ -30,6 +32,18 @@ Order _order(
 );
 
 void main() {
+  group('محادثة الطلب بثلاثة أطراف', () {
+    test('دور المندوب يُحفظ ويُقرأ، واسم كل دور فوق فقاعته', () {
+      const m = ChatMessage(
+          id: '', senderId: 'd1', role: ChatRole.driver, text: 'قريب');
+      expect(m.toMap()['role'], 'driver');
+      expect(ChatMessage.fromMap('x', m.toMap()).role, ChatRole.driver);
+      expect(ChatRole.driver.label, 'المندوب');
+      expect(ChatRole.owner.label, 'المحطة');
+      expect(ChatRole.customer.label, 'العميل');
+    });
+  });
+
   group('دعوات المندوبين', () {
     test('دعوة لمرة واحدة: ينضم بها مندوب واحد فقط', () async {
       final repo = DevDriverRepository();
@@ -109,6 +123,21 @@ void main() {
       final now = (await orders.watchOne('c').first)!;
       expect(now.assignedDriverId, 'd2');
       expect(now.driverLat, isNull);
+    });
+
+    test('إلغاء الإسناد لا يُبقي اسم المندوب السابق ورقمه للعميل', () async {
+      await orders.assign('c', driverId: 'd1', driverName: 'أحمد',
+          driverPhone: '0791111111');
+      var now = (await orders.watchOne('c').first)!;
+      expect(now.driverName, 'أحمد');
+      expect(now.driverPhone, '0791111111');
+      expect(customerOrderChatTitle(now), 'محطة S1 والمندوب أحمد');
+      await orders.assign('c', driverId: '');
+      now = (await orders.watchOne('c').first)!;
+      expect(now.isAssigned, isFalse);
+      expect(now.driverName, 'مندوب S1');
+      expect(now.driverPhone, '');
+      expect(customerOrderChatTitle(now), 'محطة S1');
     });
 
     test('تعذّر التوصيل يعيد الطلب «جاهز» بالسبب، ولا يُكمل غيره', () async {

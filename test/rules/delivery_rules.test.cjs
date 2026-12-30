@@ -532,9 +532,40 @@ test("لا إسناد لمندوب محطة أخرى، ولا من محطة أخ
 test("مندوب يتواصل مع عميل طلبه فقط", async () => {
   await seedDrivers();
   await assertSucceeds(addDoc(collection(driver("d1"), "orders", "ord1",
-      "messages"), {senderId: "d1", text: "أنا قريب", role: "owner"}));
+      "messages"), {senderId: "d1", text: "أنا قريب", role: "driver"}));
   await assertFails(addDoc(collection(driver("d1"), "orders", "ord2",
-      "messages"), {senderId: "d1", text: "مرحبا", role: "owner"}));
+      "messages"), {senderId: "d1", text: "مرحبا", role: "driver"}));
+});
+
+test("الدور في رسالة الطلب هو دور كاتبها: لا انتحال", async () => {
+  await seedDrivers();
+  const msg = (uid, role) => addDoc(collection(customer(uid), "orders",
+      "ord1", "messages"), {senderId: uid, text: "مرحبا", role});
+  // المندوب لا يكتب باسم المحطة ولا العميل.
+  await assertFails(msg("d1", "owner"));
+  await assertFails(msg("d1", "customer"));
+  // العميل لا يكتب باسم المحطة أو المندوب.
+  await assertFails(msg("c1", "owner"));
+  await assertFails(msg("c1", "driver"));
+  await assertSucceeds(msg("c1", "customer"));
+  // صاحب المحطة باسمها فقط.
+  await assertFails(msg("o1", "driver"));
+  await assertSucceeds(msg("o1", "owner"));
+  // رسالة بلا دور تُرفض.
+  await assertFails(addDoc(collection(customer("c1"), "orders", "ord1",
+      "messages"), {senderId: "c1", text: "مرحبا"}));
+});
+
+test("مندوب أُعيد إسناد طلبه لا يقرأ محادثته ولا يكتب فيها", async () => {
+  await seedDrivers();
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(
+      doc(ctx.firestore(), "orders", "ord1"), {assignedDriverId: "d2"}));
+  await assertFails(getDocs(collection(driver("d1"), "orders", "ord1",
+      "messages")));
+  await assertFails(addDoc(collection(driver("d1"), "orders", "ord1",
+      "messages"), {senderId: "d1", text: "x", role: "driver"}));
+  await assertSucceeds(addDoc(collection(driver("d2"), "orders", "ord1",
+      "messages"), {senderId: "d2", text: "x", role: "driver"}));
 });
 
 // ـــــ الدعوات ـــــ

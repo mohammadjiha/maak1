@@ -85,6 +85,8 @@ class _TripFab extends ConsumerWidget {
         .where((o) =>
             (o.status == OrderStatus.ready ||
                 o.status == OrderStatus.onTheWay) &&
+            // المسند لمندوب بحسابه يوصّله هو، لا جولة المحطة.
+            !o.isAssigned &&
             !o.lockedByOther(deviceId))
         .toList();
     if (eligible.isEmpty) return const SizedBox.shrink();

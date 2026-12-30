@@ -527,9 +527,12 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if request.auth != null
           && (isOrderParticipant(orderId) || isAdmin());
+        // الدور المكتوب في الرسالة هو دور كاتبها فعلاً: محادثة الطلب بين
+        // ثلاثة، والاسم فوق كل فقاعة يُقرأ منه، فلا ينتحل أحد صفة غيره.
         allow create: if request.auth != null
           && isOrderParticipant(orderId)
           && request.resource.data.senderId == request.auth.uid
+          && orderChatRoleOk(orderId, request.resource.data.get('role', ''))
           && validChatText(request.resource.data)
           && isActiveAccount();
         allow update: if false;
@@ -1251,6 +1254,17 @@ service cloud.firestore {
 
     // طرفا الطلب: العميل صاحبه، أو صاحب المحطة الموجّه إليها.
     // تُعرّف داخل كتلة المستندات ليكون المتغيّر database في نطاقها.
+    // الدور في رسالة محادثة الطلب: العميل صاحب الطلب، أو صاحب المحطة، أو
+    // مندوبها المسند (عضويته المفعّلة يتحقق منها isOrderParticipant).
+    function orderChatRoleOk(orderId, role) {
+      let order = get(/databases/$(database)/documents/orders/$(orderId)).data;
+      return (role == 'customer' && order.customerId == request.auth.uid)
+        || (role == 'owner' && get(/databases/$(database)/documents/stations/$(order.stationId))
+            .data.get('ownerId', '') == request.auth.uid)
+        || (role == 'driver' && order.get('assignedDriverId', '') == request.auth.uid
+            && order.customerId != request.auth.uid);
+    }
+
     function isOrderParticipant(orderId) {
       let order = get(/databases/$(database)/documents/orders/$(orderId)).data;
       return order.customerId == request.auth.uid

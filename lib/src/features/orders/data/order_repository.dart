@@ -219,6 +219,11 @@ class FirestoreOrderRepository implements OrderRepository {
         if (driverId.isNotEmpty) ...{
           'driverName': driverName,
           'driverPhone': driverPhone,
+        } else ...{
+          // إلغاء الإسناد: المحطة توصّله بنفسها، فلا يبقى اسم المندوب السابق
+          // ورقمه ظاهرين للعميل (الاتصال يذهب لرقم المحطة).
+          'driverName': 'مندوب ${snap.data()?['stationName'] ?? ''}'.trim(),
+          'driverPhone': '',
         },
         'driverLocation': FieldValue.delete(),
         'driverDeviceId': '',
@@ -462,6 +467,9 @@ class DevOrderRepository implements OrderRepository {
     if (driverId.isNotEmpty) {
       map['driverName'] = driverName;
       map['driverPhone'] = driverPhone;
+    } else {
+      map['driverName'] = 'مندوب ${current.stationName}'.trim();
+      map['driverPhone'] = '';
     }
     _orders[index] = Order.fromMap(orderId, map);
     _emit();

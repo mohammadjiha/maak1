@@ -309,8 +309,11 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
               children: [
                 const AppTileLayer(),
                 MarkerLayer(markers: [
+                  // موقع المندوب الحقيقي فقط: قبل أول قراءة GPS لا شاحنة على
+                  // الخريطة (لا موقع مُختلَق في وسط عمّان).
+                  if (_myPos != null)
                   Marker(
-                    point: driver,
+                    point: _myPos!,
                     width: 44,
                     height: 44,
                     child: const Icon(Icons.local_shipping,

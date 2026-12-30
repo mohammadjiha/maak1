@@ -123,6 +123,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
+  bool get _isOrderThread => widget.threadPath.startsWith('orders/');
+
   @override
   Widget build(BuildContext context) {
     final uid = ref.watch(authStateProvider).value;
@@ -165,6 +167,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   Text(
                       order != null
                           ? 'توصيل الطلب ${order.displayNumber}'
+                          : widget.role == ChatRole.driver
+                          ? 'محادثة الطلب مع العميل والمحطة'
                           : widget.role == ChatRole.owner
                               ? 'محادثة عميل'
                               : 'محادثة المحطة',
@@ -244,7 +248,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   itemCount: messages.length,
                   itemBuilder: (_, i) {
                     final m = messages[i];
-                    return _Bubble(message: m, mine: m.senderId == uid);
+                    final mine = m.senderId == uid;
+                    // محادثة الطلب بين ثلاثة (العميل والمحطة والمندوب): اسم
+                    // المرسل فوق كل فقاعة ليست منّي، ليُعرف من كتبها.
+                    return _Bubble(
+                      message: m,
+                      mine: mine,
+                      sender: !mine && _isOrderThread ? m.role.label : null,
+                    );
                   },
                 );
               },
@@ -365,9 +376,12 @@ class _TrackingBar extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, required this.mine});
+  const _Bubble({required this.message, required this.mine, this.sender});
   final ChatMessage message;
   final bool mine;
+
+  /// اسم دور المرسل (المحطة/المندوب/العميل) في محادثة الطلب، أو null.
+  final String? sender;
 
   @override
   Widget build(BuildContext context) {
@@ -382,6 +396,15 @@ class _Bubble extends StatelessWidget {
         crossAxisAlignment:
             mine ? CrossAxisAlignment.start : CrossAxisAlignment.end,
         children: [
+          if (sender != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3, left: 4, right: 4),
+              child: Text(sender!,
+                  style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary)),
+            ),
           Container(
             margin: EdgeInsets.only(
                 bottom: 4, left: mine ? 0 : 40, right: mine ? 40 : 0),

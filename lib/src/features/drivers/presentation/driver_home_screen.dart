@@ -270,7 +270,7 @@ class _OrderCard extends ConsumerWidget {
                         builder: (_) => ChatScreen(
                           threadPath: 'orders/${o.id}/messages',
                           title: o.customerName,
-                          role: ChatRole.owner,
+                          role: ChatRole.driver,
                           phone: o.addressPhone,
                         ),
                       ),

@@ -13,9 +13,12 @@ import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
 import '../../orders/application/order_providers.dart';
 import '../../orders/domain/order.dart';
+import '../../drivers/application/driver_providers.dart';
 import '../../orders/presentation/chat_screen.dart';
+import '../../orders/presentation/driver_delivery_screen.dart';
 import '../../orders/presentation/order_details_screen.dart';
 import '../../orders/presentation/owner_order_details_screen.dart';
+import '../../reports/application/reports_providers.dart';
 import '../../support/presentation/support_screen.dart';
 
 /// يفتح الشاشة التي يخصّها إشعار أو تنبيه ضُغط. الحمولات من
@@ -50,6 +53,20 @@ Future<void> openNotificationPayload(
     case 'order':
       final order = await _readOrder(ref, arg);
       if (order == null) return;
+      // المندوب المسند: شاشة التوصيل إن كان الطلب معه في الطريق، وإلا تبقى
+      // واجهة طلباته (لا شاشة صاحب المحطة بأزرار لا يملكها).
+      final asDriver = order.customerId != uid &&
+          order.assignedDriverId == uid &&
+          ref.read(myDriverStationIdProvider) == order.stationId &&
+          ref.read(ownerStationIdProvider) != order.stationId;
+      if (asDriver) {
+        if (order.status != OrderStatus.onTheWay &&
+            order.status != OrderStatus.arrived) {
+          return;
+        }
+        screen = DriverDeliveryScreen(order: order, asDriver: true);
+        break;
+      }
       screen = order.customerId == uid
           ? OrderDetailsScreen(order: order)
           : OwnerOrderDetailsScreen(order: order);
@@ -57,15 +74,23 @@ Future<void> openNotificationPayload(
       final order = await _readOrder(ref, arg);
       if (order == null) return;
       final mine = order.customerId == uid;
+      final driver = !mine &&
+          order.assignedDriverId == uid &&
+          ref.read(ownerStationIdProvider) != order.stationId;
       screen = ChatScreen(
         threadPath: orderThreadPath(order.id),
         // نفس عناوين المحادثة حين تُفتح من التتبّع أو من تفاصيل الطلب.
         title: mine
-            ? 'مندوب التوصيل'
+            ? customerOrderChatTitle(order)
             : (order.customerName.isEmpty ? 'العميل' : order.customerName),
-        role: mine ? ChatRole.customer : ChatRole.owner,
+        role: mine
+            ? ChatRole.customer
+            : driver
+            ? ChatRole.driver
+            : ChatRole.owner,
         phone: mine ? order.driverPhone : order.addressPhone,
-        trackingOrder: order,
+        // شريط التتبّع وزرّه شاشة العميل: لا يُعرضان للمندوب.
+        trackingOrder: driver ? null : order,
       );
     case 'admin':
       // إشعار للمشرفين فقط: لا يفتح شيئاً لحساب آخر على الجهاز.

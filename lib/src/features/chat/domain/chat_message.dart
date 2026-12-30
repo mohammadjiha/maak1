@@ -2,11 +2,16 @@ import 'package:flutter/foundation.dart';
 
 /// دور مُرسل الرسالة.
 enum ChatRole {
-  customer('customer'),
-  owner('owner');
+  customer('customer', 'العميل'),
+  owner('owner', 'المحطة'),
+  // مندوب التوصيل المسند للطلب (محادثة الطلب فقط).
+  driver('driver', 'المندوب');
 
-  const ChatRole(this.id);
+  const ChatRole(this.id, this.label);
   final String id;
+
+  /// اسم المرسل فوق فقاعته في محادثة الطلب (ثلاثة أطراف).
+  final String label;
 
   static ChatRole fromId(String? id) =>
       values.firstWhere((r) => r.id == id, orElse: () => ChatRole.customer);
