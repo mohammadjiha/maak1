@@ -343,5 +343,21 @@ await t('other customer cannot write saved addresses', assertFails(setDoc(doc(cu
 await t('station owner cannot read customer saved addresses', assertFails(getDoc(doc(ownA, 'users/custA/addresses/home'))));
 await t('station owner cannot read customer profile', assertFails(getDoc(doc(ownA, 'users/custA'))));
 
+// GHA-03: صاحب المحطة لا يطلب من محطته ولا يقيّمها.
+// إنشاء طلب صاحب المحطة من محطته تلغيه دالة onNewOrder فوراً (حد الألف
+// تعبير يمنع فحصه هنا): commission_e2e_test.mjs. والتقييم مرفوض هنا.
+await seed('selfOld', {...order({customerId: 'ownA'}), status: 'delivered'});
+await t('GHA-03 owner cannot review own station with an old self order',
+  assertFails(setDoc(doc(ownA, 'stations/stA/reviews/selfOld'),
+    {authorId: 'ownA', rating: 5, orderId: 'selfOld', comment: ''})));
+await seed('custDone', {...order(), status: 'delivered'});
+await t('customer with a delivered order reviews the station',
+  assertSucceeds(setDoc(doc(custA, 'stations/stA/reviews/custDone'),
+    {authorId: 'custA', rating: 4, orderId: 'custDone', comment: ''})));
+await t('GHA-03 product price 0 is rejected',
+  assertFails(setDoc(doc(ownA, 'stations/stA/products/free'), {name: 'مجاني', price: 0})));
+await t('product with a positive price is accepted',
+  assertSucceeds(setDoc(doc(ownA, 'stations/stA/products/cheap'), {name: 'قارورة', price: 0.05})));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup(); process.exit(fail ? 1 : 0);

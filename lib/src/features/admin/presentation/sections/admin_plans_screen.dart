@@ -30,6 +30,8 @@ String subStatus(AdminDoc s) {
 }
 
 StatusBadge subBadge(String status) => switch (status) {
+      'pending' =>
+        const StatusBadge(label: 'بانتظار التفعيل', tone: BadgeTone.water),
       'expiring' =>
         const StatusBadge(label: 'تنتهي قريباً', tone: BadgeTone.warning),
       'grace' => const StatusBadge(label: 'فترة سماح', tone: BadgeTone.warning),
@@ -37,6 +39,17 @@ StatusBadge subBadge(String status) => switch (status) {
       'overdue' => const StatusBadge(label: 'متأخر', tone: BadgeTone.danger),
       _ => const StatusBadge(label: 'نشط', tone: BadgeTone.success),
     };
+
+/// حقول تفعيل طلب اشتراك مدفوع بعد أن يستلم المشرف الدفع: المدة تبدأ من
+/// لحظة التفعيل لا من لحظة الطلب.
+Map<String, dynamic> activationFields(AdminDoc s, DateTime now) {
+  final months = s.number('durationMonths', 1).round().clamp(1, 36);
+  return {
+    'status': 'active',
+    'activatedAt': AdminRepository.serverTime,
+    'expiresAt': DateTime(now.year, now.month + months, now.day),
+  };
+}
 
 /// باقات أصحاب المحطات واشتراكاتهم.
 class AdminPlansScreen extends ConsumerWidget {
@@ -162,7 +175,22 @@ class AdminPlansScreen extends ConsumerWidget {
           title: stationName(s),
           subtitle:
               '${s.str('planName')} · ${adminMoney(s.number('price'))} · ينتهي ${adminDate(s.date('expiresAt'))}',
-          trailing: subBadge(subStatus(s)),
+          trailing: subStatus(s) == 'pending'
+              ? TextButton(
+                  onPressed: () => runAdminAction(
+                    context,
+                    () => repo.merge(
+                        'subscriptions/${s.id}', activationFields(s, DateTime.now())),
+                    confirmTitle: 'تفعيل الاشتراك',
+                    confirmMessage:
+                        'تفعيل ${s.str('planName')} لـ ${stationName(s)}؟ '
+                        'فعّله بعد استلام ${adminMoney(s.number('price'))} فقط.',
+                    confirmLabel: 'تفعيل',
+                    success: 'تم تفعيل الاشتراك',
+                  ),
+                  child: const Text('تفعيل'),
+                )
+              : subBadge(subStatus(s)),
         ),
         action: adminDeleteAction<AdminDoc>(
           repo,

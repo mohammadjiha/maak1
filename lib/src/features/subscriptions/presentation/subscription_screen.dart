@@ -39,6 +39,7 @@ class SubscriptionScreen extends ConsumerWidget {
               _PlanCard(
                 plan: p,
                 isCurrent: current?.planId == p.id && current!.isActive,
+                isPending: current?.planId == p.id && current!.isPending,
                 money: _money,
               ),
           ],
@@ -89,7 +90,9 @@ class SubscriptionScreen extends ConsumerWidget {
                 const Icon(Icons.schedule, color: Colors.white70, size: 16),
                 const SizedBox(width: 6),
                 Text(
-                  s.expiresAt == null
+                  s.isPending
+                      ? 'بانتظار تفعيل الإدارة بعد الدفع'
+                      : s.expiresAt == null
                       ? 'اشتراك مفتوح'
                       : s.daysLeft >= 0
                           ? 'يتبقّى ${s.daysLeft} يوماً'
@@ -108,10 +111,14 @@ class _PlanCard extends ConsumerWidget {
     required this.plan,
     required this.isCurrent,
     required this.money,
+    this.isPending = false,
   });
 
   final Plan plan;
   final bool isCurrent;
+
+  /// طلب اشتراك في هذه الباقة ينتظر تفعيل الإدارة: لا يُرسل طلب ثانٍ.
+  final bool isPending;
   final String Function(double) money;
 
   @override
@@ -169,19 +176,29 @@ class _PlanCard extends ConsumerWidget {
             width: double.infinity,
             height: 46,
             child: ElevatedButton(
-              onPressed: (isCurrent || busy)
+              onPressed: (isCurrent || isPending || busy)
                   ? null
                   : () async {
                       final ok = await ref
                           .read(subscribeProvider.notifier)
                           .subscribe(plan);
                       if (context.mounted) {
-                        showAppSnack(context, ok
-                              ? 'تم الاشتراك في ${plan.name} ✅'
-                              : 'تعذّر الاشتراك، حاول ثانية.', type: SnackType.success);
+                        showAppSnack(
+                          context,
+                          !ok
+                              ? 'تعذّر الاشتراك، حاول ثانية.'
+                              : plan.price > 0
+                              ? 'أُرسل طلب الاشتراك في ${plan.name}، وتفعّله الإدارة بعد الدفع'
+                              : 'تم الاشتراك في ${plan.name} ✅',
+                          type: ok ? SnackType.success : SnackType.error,
+                        );
                       }
                     },
-              child: Text(isCurrent ? 'باقتك الحالية' : 'اشترك الآن'),
+              child: Text(isCurrent
+                  ? 'باقتك الحالية'
+                  : isPending
+                  ? 'بانتظار التفعيل'
+                  : 'اشترك الآن'),
             ),
           ),
         ],

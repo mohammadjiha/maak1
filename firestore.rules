@@ -293,6 +293,9 @@ service cloud.firestore {
           && request.resource.data.orderId is string
           && reviewId == request.resource.data.orderId
           && hasDeliveredOrder(request.resource.data.orderId, stationId)
+          // صاحب المحطة لا يقيّم محطته، حتى بطلب قديم باسمه (GHA-03).
+          && get(/databases/$(database)/documents/stations/$(stationId))
+            .data.get('ownerId', '') != request.auth.uid
           && isActiveAccount();
         // حذف حساب الكاتب: يبقى رقم التقييم (متوسط المحطة) بلا اسمه وصورته
         // ونصّه.
@@ -1094,7 +1097,7 @@ service cloud.firestore {
           'floorDeliveryAvailable', 'floorDeliveryFee', 'published',
           'minQuantity', 'maxQuantity'])
         && d.name is string && d.name.size() >= 1 && d.name.size() <= 200
-        && d.price is number && d.price >= 0 && d.price <= 1000
+        && d.price is number && d.price > 0 && d.price <= 1000
         && d.get('description', '') is string
         && d.get('description', '').size() <= 2000
         && d.get('category', 'gallon') in ['gallon', 'bottle', 'pack']
@@ -1187,10 +1190,16 @@ service cloud.firestore {
     function isValidSelfSubscription(data) {
       let planPath = /databases/$(database)/documents/plans/$(data.planId);
       let plan = get(planPath).data;
-      return data.planId is string
+      return data.keys().hasOnly(['ownerId', 'stationId', 'stationName', 'planId',
+          'planName', 'price', 'durationMonths', 'autoRenew', 'status',
+          'createdAt', 'expiresAt', 'isTrial'])
+        && data.planId is string
         && exists(planPath)
         && plan.get('active', true) == true
-        && data.status == 'active'
+        // باقة مدفوعة تبدأ «بانتظار التفعيل»: يفعّلها المشرف بعد استلام الدفع
+        // (لا دفع داخل التطبيق بعد). الباقة المجانية وحدها تُفعَّل مباشرة (GHA-04).
+        && (data.status == 'pending'
+          || (data.status == 'active' && plan.get('price', 0) == 0))
         && data.price == plan.get('price', 0)
         && data.durationMonths == plan.get('durationMonths', 1)
         && data.expiresAt is timestamp

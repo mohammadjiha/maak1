@@ -1,4 +1,6 @@
-// لقطة العمولة على المحاكي (Firestore + Functions): عند تسليم الطلب تكتب دالة
+// دوال الطلب على المحاكي (Firestore + Functions): لقطة العمولة، وإلغاء طلب
+// صاحب المحطة من محطته (GHA-03).
+// لقطة العمولة: عند تسليم الطلب تكتب دالة
 // snapshotCommission النسبة يومها ومبلغها على الطلب، فلا يغيّر تعديل النسبة
 // لاحقاً ديون الماضي (GHA-05)، ويحسب حذف الحساب ولوحة المشرف وتطبيق صاحب
 // المحطة نفس الدين من كل الطلبات الموصّلة (GHA-02). والتطبيقات لا تكتب هذه
@@ -124,6 +126,17 @@ await t('العميل لا يكتب لقطة عمولة مع تأكيد الاس
   commissionAmount: 0, commissionRate: 0})));
 await t('صاحب المحطة لا يعدّل لقطة العمولة بعد التسليم', assertFails(updateDoc(doc(owner, 'orders/c1'), {commissionAmount: 0})));
 await t('صاحب المحطة لا يكتب deliveredAt', assertFails(updateDoc(doc(owner, 'orders/c1'), {deliveredAt: new Date()})));
+
+// ـــ GHA-03: صاحب المحطة يطلب من محطته ← دالة onNewOrder تلغيه فوراً ـــ
+await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'orders/self1'),
+  {...order('self1', 10), customerId: 'ownC', status: 'pending', statusHistory: [{status: 'pending'}]}));
+const self1 = await waitFor('self1', d => d.status === 'cancelled');
+ok('GHA-03 طلب صاحب المحطة من محطته أُلغي تلقائياً', self1.status === 'cancelled'
+  && self1.cancelledBy === 'system' && self1.selfOrder === true, JSON.stringify(self1));
+await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'orders/normal1'),
+  {...order('normal1', 10), status: 'pending', statusHistory: [{status: 'pending'}]}));
+await new Promise(r => setTimeout(r, 2500));
+ok('طلب عميل عادي لا يُلغى', (await read('normal1')).status === 'pending');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();

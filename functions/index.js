@@ -158,9 +158,13 @@ exports.onNewOrder = onDocumentCreated("orders/{orderId}", async (event) => {
   const order = event.data && event.data.data();
   if (!order || !order.stationId || order.isTest) return;
   const {orderId} = event.params;
+  const ownerId = await stationOwner(order.stationId);
+  if (ownerId && order.customerId === ownerId) {
+    await cancelSelfOrder(event.data.ref);
+    return;
+  }
   const limited = await enforceOrderRateLimit(event.data.ref, order);
   if (limited) return;
-  const ownerId = await stationOwner(order.stationId);
   const total = Number(order.total || 0).toFixed(2);
   const who = order.customerName ? ` من ${order.customerName}` : "";
   await sendToUser(ownerId, "طلب جديد",
@@ -226,6 +230,34 @@ async function enforceOrderRateLimit(ref, order) {
   }
   console.warn("order rate limited", {customerId, order: ref.id, reason});
   return true;
+}
+
+/**
+ * صاحب المحطة طلب من محطته (GHA-03): يُلغى الطلب فوراً مهما بلغت حالته، فلا
+ * يُحسب مبيعاً ولا يصلح أساساً لتقييم. القواعد تمنع تقييمه لمحطته أصلاً، والمنع
+ * عند الإنشاء هنا لا في القواعد لأن قاعدة الطلب على حد الألف تعبير.
+ * @param {FirebaseFirestore.DocumentReference} ref
+ */
+async function cancelSelfOrder(ref) {
+  const nowIso = new Date().toISOString();
+  try {
+    await db.runTransaction(async (tx) => {
+      const cur = await tx.get(ref);
+      if (!cur.exists || cur.get("status") === "cancelled") return;
+      tx.update(ref, {
+        status: "cancelled",
+        cancelledBy: "system",
+        cancelReason: "لا يمكن الطلب من محطتك نفسها.",
+        selfOrder: true,
+        statusUpdatedAt: nowIso,
+        statusHistory: FieldValue.arrayUnion(
+            {status: "cancelled", at: nowIso}),
+      });
+    });
+    console.warn("self order cancelled", ref.path);
+  } catch (error) {
+    console.error("self order cancel failed", ref.path, error);
+  }
 }
 
 /** يعيد حساب متوسط تقييم المحطة وعدد تقييماتها من وثائق التقييم. */

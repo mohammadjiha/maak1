@@ -49,7 +49,12 @@ const far = Timestamp.fromDate(new Date(Date.now()+365*864e5*10));
 const ok = Timestamp.fromDate(new Date(Date.now()+30*864e5));
 await t('owner cannot self-grant 10y', assertFails(setDoc(doc(owner,'subscriptions/x'),{ownerId:'owner',planId:'p1',price:10,durationMonths:1,status:'active',expiresAt:far})));
 await t('owner cannot pay 0', assertFails(setDoc(doc(owner,'subscriptions/y'),{ownerId:'owner',planId:'p1',price:0,durationMonths:1,status:'active',expiresAt:ok})));
-await t('owner subscribes normally', assertSucceeds(setDoc(doc(owner,'subscriptions/z'),{ownerId:'owner',planId:'p1',price:10.0,durationMonths:1,status:'active',autoRenew:false,expiresAt:ok})));
+// GHA-04: الباقة المدفوعة طلب «بانتظار التفعيل» حتى يفعّلها المشرف بعد الدفع.
+await t('owner requests a paid plan (pending)', assertSucceeds(setDoc(doc(owner,'subscriptions/z'),{ownerId:'owner',planId:'p1',price:10.0,durationMonths:1,status:'pending',autoRenew:false,expiresAt:ok})));
+await t('GHA-04 owner cannot self-activate a paid plan', assertFails(setDoc(doc(owner,'subscriptions/z2'),{ownerId:'owner',planId:'p1',price:10.0,durationMonths:1,status:'active',autoRenew:false,expiresAt:ok})));
+await t('GHA-04 owner cannot add a paid flag', assertFails(setDoc(doc(owner,'subscriptions/z3'),{ownerId:'owner',planId:'p1',price:10.0,durationMonths:1,status:'pending',paid:true,autoRenew:false,expiresAt:ok})));
+await t('GHA-04 owner cannot activate a pending request', assertFails(updateDoc(doc(owner,'subscriptions/z'),{status:'active'})));
+await t('GHA-04 admin activates after payment', assertSucceeds(updateDoc(doc(admin,'subscriptions/z'),{status:'active'})));
 await t('owner cannot extend expiry', assertFails(updateDoc(doc(owner,'subscriptions/s1'),{expiresAt:far})));
 await t('owner toggles autoRenew', assertSucceeds(updateDoc(doc(owner,'subscriptions/s1'),{autoRenew:true})));
 // الدخول بالرقم أُلغي: فهرس الأرقام القديم مغلق للجميع
@@ -103,7 +108,7 @@ const legacy = env.authenticatedContext('legacy').firestore();
 await t('legacy owner still edits own profile', assertSucceeds(updateDoc(doc(legacy,'users/legacy'),{fullName:'Legacy Renamed'})));
 await t('legacy owner still edits own station', assertSucceeds(updateDoc(doc(legacy,'stations/old-id'),{name:'L2'})));
 await t('existing user without station edits own profile', assertSucceeds(updateDoc(doc(cust,'users/cust'),{fullName:'Cust Renamed'})));
-await t('customer cannot subscribe as a station', assertFails(setDoc(doc(cust,'subscriptions/cx'),{ownerId:'cust',planId:'p1',price:10,durationMonths:1,status:'active',autoRenew:false,expiresAt:ok})));
+await t('customer cannot subscribe as a station', assertFails(setDoc(doc(cust,'subscriptions/cx'),{ownerId:'cust',planId:'p1',price:10,durationMonths:1,status:'pending',autoRenew:false,expiresAt:ok})));
 // هوية بلا ملف لا تحصل على صلاحيات
 const noProfile = env.authenticatedContext('np',{email:'np@example.com'}).firestore();
 await t('identity without profile cannot order', assertFails(setDoc(doc(noProfile,'orders/np1'),{...order('vown'),customerId:'np'})));
