@@ -14,6 +14,7 @@ import 'firebase_options.dart';
 import 'src/app.dart';
 import 'src/core/notifications/notifications_service.dart';
 import 'src/core/notifications/push_service.dart';
+import 'src/core/ui/startup_failure_app.dart';
 import 'src/features/alerts/application/alerts_providers.dart';
 import 'src/features/auth/application/auth_providers.dart';
 import 'src/features/onboarding/application/onboarding_providers.dart';
@@ -30,6 +31,23 @@ Future<void> main() async {
     notifications.init(),
   ).wait;
 
+  // نسخة الإصدار لا تكمل بلا Firebase ببيانات وهمية: شاشة خطأ وإعادة محاولة.
+  if (!firebaseReady && !allowDevModeWithoutFirebase()) {
+    runApp(StartupFailureApp(onRetry: () async {
+      if (!await _initFirebase()) return false;
+      _startApp(prefs, notifications, firebaseReady: true);
+      return true;
+    }));
+    return;
+  }
+  _startApp(prefs, notifications, firebaseReady: firebaseReady);
+}
+
+void _startApp(
+  SharedPreferences prefs,
+  NotificationsService notifications, {
+  required bool firebaseReady,
+}) {
   // إشعارات الدفع (FCM) — على الجوال فقط (لوحة الأدمن على الويب لا تحتاجها).
   PushService? push;
   if (firebaseReady && !kIsWeb) {
@@ -57,12 +75,15 @@ Future<void> main() async {
 }
 
 /// تهيئة Firebase مع كاش محلي دائم: القوائم تظهر فوراً من الجهاز ثم تتحدّث
-/// من الخادم. إن تعذّرت التهيئة نكمل بوضع التطوير بدل أن يتوقف التطبيق.
+/// من الخادم. إن تعذّرت التهيئة: وضع التطوير في نسخة التطوير فقط، وشاشة خطأ
+/// بإعادة محاولة في نسخة الإصدار (main).
 Future<bool> _initFirebase() async {
   try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    }
   } catch (error) {
     debugPrint('تعذّرت تهيئة Firebase: $error');
     return false;

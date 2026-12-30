@@ -9,19 +9,18 @@ Order _o(
   OrderStatus status = OrderStatus.delivered,
   bool isTest = false,
   Object? commissionAmount,
-}) =>
-    Order.fromMap(id, {
-      'customerId': 'c',
-      'stationId': station,
-      'stationName': station,
-      'status': status.name,
-      'items': [
-        {'productId': 'p', 'name': 'جالون', 'price': total, 'quantity': 1},
-      ],
-      'deliveryFee': 0,
-      if (isTest) 'isTest': true,
-      if (commissionAmount != null) 'commissionAmount': commissionAmount,
-    });
+}) => Order.fromMap(id, {
+  'customerId': 'c',
+  'stationId': station,
+  'stationName': station,
+  'status': status.name,
+  'items': [
+    {'productId': 'p', 'name': 'جالون', 'price': total, 'quantity': 1},
+  ],
+  'deliveryFee': 0,
+  if (isTest) 'isTest': true,
+  if (commissionAmount != null) 'commissionAmount': commissionAmount,
+});
 
 void main() {
   group('resolveCommissionRate', () {
@@ -60,7 +59,9 @@ void main() {
     });
 
     test('لقطة بقيمة غير رقمية تُعامل كغائبة', () {
-      final r = deliveredCommission([_o('a', 's', 20, commissionAmount: 'x')], 0.1);
+      final r = deliveredCommission([
+        _o('a', 's', 20, commissionAmount: 'x'),
+      ], 0.1);
       expect(r.commission, closeTo(2, 1e-9));
     });
 
@@ -70,7 +71,10 @@ void main() {
       final old = [for (var i = 0; i < 200; i++) _o('old$i', 'A', 10)];
       final others = [for (var i = 0; i < 300; i++) _o('n$i', 'B', 10)];
       final all = [...old, ...others];
-      final forA = deliveredCommission(all.where((o) => o.stationId == 'A'), 0.1);
+      final forA = deliveredCommission(
+        all.where((o) => o.stationId == 'A'),
+        0.1,
+      );
       expect(forA.commission, closeTo(200, 1e-6));
       expect(commissionDebt(forA.commission, 150), closeTo(50, 1e-6));
       // نفس المدخلات = نفس الرقم في لوحة المشرف وتطبيق صاحب المحطة.
