@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../account_type/application/account_type_providers.dart';
 import '../../account_type/domain/account_type.dart';
+import '../../drivers/application/driver_signup_intent.dart';
 import '../../legal/legal_screen.dart';
 import '../application/auth_providers.dart';
 import '../application/email_auth_controller.dart';
@@ -130,19 +131,25 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(emailAuthControllerProvider);
     final accountType = ref.watch(accountTypeProvider);
+    final asDriver = accountType == AccountType.customer &&
+        ref.watch(driverSignupIntentProvider);
 
     return AuthScaffold(
       onBack: () => Navigator.of(context).pop(),
       trailing: const AccountTypeBadge(),
       hero: const AuthBadge(icon: Icons.alternate_email_rounded),
       title: switch (accountType) {
+        AccountType.customer when asDriver =>
+          _isSignUp ? 'حساب مندوب جديد' : 'دخول المندوب',
         AccountType.customer =>
           _isSignUp ? 'حساب عميل جديد' : 'دخول العميل',
         AccountType.stationOwner =>
           _isSignUp ? 'حساب محطة جديد' : 'دخول صاحب المحطة',
         null => _isSignUp ? 'إنشاء حساب' : 'تسجيل الدخول',
       },
-      subtitle: _isSignUp
+      subtitle: asDriver
+          ? 'حسابك أنت ببريدك، وبعد الدخول تكتب رمز الدعوة من محطتك مرة واحدة.'
+          : _isSignUp
           ? 'اختر بريداً وكلمة مرور لإنشاء حسابك.'
           : 'أدخل بريدك وكلمة المرور للمتابعة.',
       children: [

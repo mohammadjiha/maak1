@@ -16,6 +16,7 @@ import '../../auth/presentation/widgets/phone_field.dart';
 import '../../legal/legal_screen.dart';
 import '../application/profile_form_controller.dart';
 import '../domain/jordan_places.dart';
+import '../../drivers/application/driver_signup_intent.dart';
 import 'location_card.dart';
 
 /// "أكمل بياناتك" — تظهر بعد نجاح المصادقة وقبل الدخول للتطبيق،
@@ -186,6 +187,9 @@ class _ProfileCompletionScreenState
 
     if (selected != null) {
       await ref.read(accountTypeProvider.notifier).select(selected);
+      if (selected != AccountType.customer) {
+        await ref.read(driverSignupIntentProvider.notifier).set(false);
+      }
       if (mounted) setState(() => _errors['type'] = null);
     }
   }
@@ -218,6 +222,8 @@ class _ProfileCompletionScreenState
         title: 'أكمل بياناتك',
         subtitle: isOwner
             ? 'لنُعِدّ حساب محطتك ونبدأ استقبال الطلبات.'
+            : ref.watch(driverSignupIntentProvider)
+            ? 'لنُعِدّ حسابك، وبعدها تكتب رمز الدعوة من محطتك.'
             : 'لنُعِدّ حسابك لتجربة توصيل مياه سلسة.',
         children: [
           _AccountTypeChip(type: accountType, onChange: _changeAccountType),
