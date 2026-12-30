@@ -570,22 +570,29 @@ exports.onOrderMessage = onDocumentCreated(
       };
       const tag = `msg_${messageId}`;
       const ownerId = await stationOwner(o.stationId);
-      if (m.senderId === o.customerId) {
-        if (ownerId === o.customerId) return;
-        const title = `رسالة من ${o.customerName || "العميل"} — طلب ${num(o)}`;
-        // المندوب المسند يتابع محادثة الطلب أثناء التوصيل.
-        if (o.assignedDriverId &&
-            ["ready", "onTheWay", "arrived"].includes(o.status)) {
-          await sendToUser(o.assignedDriverId, title, body, data, tag);
-        }
-        return sendToUser(ownerId, title, body, data, tag);
+      // محادثة الطلب بين ثلاثة: العميل، وصاحب المحطة، ومندوبها المسند وهو
+      // معه الطلب مفتوحاً. الرسالة تصل الطرفين الآخرين، لا كاتبها.
+      const driverId = o.assignedDriverId &&
+        ["preparing", "ready", "onTheWay", "arrived"].includes(o.status) ?
+        o.assignedDriverId : "";
+      const sender = m.senderId;
+      const recipients = new Set([o.customerId, ownerId, driverId]);
+      recipients.delete(sender);
+      recipients.delete("");
+      recipients.delete(undefined);
+      recipients.delete(null);
+      // صاحب محطة طلب من محطته (حساب واحد): لا إشعار لنفسه.
+      if (ownerId === o.customerId && sender === ownerId) return;
+      const title =
+        sender === o.customerId ?
+          `رسالة من ${o.customerName || "العميل"} — طلب ${num(o)}` :
+          sender === driverId || m.role === "driver" ?
+            `رسالة من مندوب التوصيل — طلب ${num(o)}` :
+            `رسالة من محطة ${o.stationName || ""}`.trim() +
+              ` — طلب ${num(o)}`;
+      for (const uid of recipients) {
+        await sendToUser(uid, title, body, data, tag);
       }
-      // المندوب يستخدم حساب المحطة: أثناء التوصيل الرسالة منه.
-      const fromDriver = ["onTheWay", "arrived"].includes(o.status);
-      return sendToUser(o.customerId,
-          fromDriver ? "رسالة من مندوب التوصيل" :
-            `رسالة من محطة ${o.stationName || ""}`.trim(),
-          body, data, tag);
     },
 );
 

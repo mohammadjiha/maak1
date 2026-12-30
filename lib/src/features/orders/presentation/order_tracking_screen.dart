@@ -727,7 +727,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
               threadPath: orderThreadPath(live.id),
               // محادثة خاصة بالطلب مع مندوب التوصيل (تختلف عن محادثة
               // المحطة العامة).
-              title: 'مندوب التوصيل',
+              title: customerOrderChatTitle(live),
               role: ChatRole.customer,
               phone: driverPhone,
               trackingOrder: live,

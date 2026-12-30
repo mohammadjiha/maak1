@@ -111,13 +111,16 @@ class MessagesScreen extends ConsumerWidget {
       threads.add(_Thread(
         path: path,
         hideKey: path,
-        title: 'مندوب التوصيل',
-        subtitle: 'طلب ${o.displayNumber} · ${o.stationName}',
+        title: customerOrderChatTitle(o),
+        subtitle: 'طلب ${o.displayNumber}',
         icon: Icons.delivery_dining,
         last: last,
         order: o,
-        // رقم المحطة الحالي إن غيّرته بعد الطلب، وإلا المحفوظ في الطلب.
-        phone: (phones[o.stationId] ?? '').trim().isNotEmpty
+        // المندوب المسند: رقمه هو. وإلا رقم المحطة الحالي إن غيّرته بعد
+        // الطلب، وإلا المحفوظ في الطلب.
+        phone: o.isAssigned && (o.driverPhone ?? '').trim().isNotEmpty
+            ? o.driverPhone
+            : (phones[o.stationId] ?? '').trim().isNotEmpty
             ? phones[o.stationId]
             : o.driverPhone,
       ));

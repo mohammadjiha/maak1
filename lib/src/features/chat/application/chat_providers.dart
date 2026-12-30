@@ -1,9 +1,10 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_providers.dart';
+import '../../orders/domain/order.dart';
 import '../../profile/application/profile_providers.dart';
 import '../../reports/application/reports_providers.dart';
 import '../data/chat_repository.dart';
@@ -11,6 +12,15 @@ import '../domain/chat_message.dart';
 
 /// مسار رسائل محادثة طلب.
 String orderThreadPath(String orderId) => 'orders/$orderId/messages';
+
+/// عنوان محادثة الطلب عند العميل: المحادثة واحدة للطلب، تكتب فيها المحطة
+/// ومندوبها المسند (إن وُجد)، فالعنوان يسمّي من سيقرأ رسالته فعلاً.
+String customerOrderChatTitle(Order o) {
+  final station = 'محطة ${o.stationName}'.trim();
+  if (!o.isAssigned) return station;
+  final driver = o.assignedDriverName.trim();
+  return driver.isEmpty ? '$station والمندوب' : '$station والمندوب $driver';
+}
 
 /// مسار رسائل محادثة عامة بين عميل ومحطة (غير مرتبطة بطلب).
 String stationThreadPath(String stationId, String customerId) =>

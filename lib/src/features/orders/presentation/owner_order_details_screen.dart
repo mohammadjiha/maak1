@@ -1073,8 +1073,46 @@ class _ActionBar extends ConsumerWidget {
           ],
         );
 
+    // طلب مسند لمندوب بحسابه: هو من يُخرجه ويبثّ موقعه. لو أخرجته المحطة
+    // من جهازها لبثّت موقعها هي باسم المندوب وحجزت التوصيل عن جهازه. لتوصيله
+    // بنفسها تلغي الإسناد أولاً من بطاقة «مندوب التوصيل».
+    Widget withDriver(String text) => withCancel(Container(
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.water50,
+            borderRadius: AppRadius.control,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.delivery_dining_rounded,
+                  size: 19, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+        ));
+    final driverName = order.assignedDriverName.trim().isEmpty
+        ? 'المندوب'
+        : order.assignedDriverName.trim();
+
     Widget content;
     switch (order.status) {
+      case OrderStatus.ready when order.isAssigned:
+        content = withDriver('بانتظار $driverName ليستلمه ويبدأ التوصيل');
+        break;
+      case OrderStatus.onTheWay when order.isAssigned:
+        content = withDriver('في الطريق مع $driverName');
+        break;
       case OrderStatus.pending:
         content = withCancel(primary(
             'قبول وبدء التجهيز',
