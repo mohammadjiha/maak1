@@ -74,6 +74,9 @@ service cloud.firestore {
               || ownStationLink(request.resource.data.get('stationId', null), userId))
             // منع ترقية الحساب لصاحب محطة دون مراجعة إدارية.
             && request.resource.data.accountType == resource.data.accountType
+            // مندوب محطة: لا يربط أحد حسابه بمحطة إلا بدعوة منها (وثيقة
+            // المندوب تُنشأ في نفس الكتابة)، ويفكّ الارتباط متى شاء.
+            && driverLinkOk()
             // الحظر والتعطيل يضبطهما المشرف وحده: لا يرفعهما المستخدم عن نفسه.
             && request.resource.data.get('blocked', false) == resource.data.get('blocked', false)
             && request.resource.data.get('disabled', false) == resource.data.get('disabled', false)
@@ -82,6 +85,19 @@ service cloud.firestore {
           // المشرف يدير حالة العميل (تفعيل/تعطيل/حظر) وبياناته.
           || isAdmin()
         );
+
+      // ربط الحساب بمحطة كمندوب: لا تغيير، أو فكّ، أو ربط بمحطة أنشأت له
+      // وثيقة مندوب مفعّلة في نفس الكتابة (بدعوة صالحة، انظر drivers).
+      function driverLinkOk() {
+        let before = resource.data.get('driverStationId', '');
+        let after = request.resource.data.get('driverStationId', '');
+        return after == before
+          || after == ''
+          || (resource.data.accountType == 'customer'
+            && before == ''
+            && getAfter(/databases/$(database)/documents/stations/$(after)/drivers/$(request.auth.uid))
+              .data.get('active', false) == true);
+      }
 
       // يحق لصاحب الحساب حذف حسابه (متطلّب App Store)، والمشرف كذلك. الحساب
       // المسكّر ما بيحذف ملفه بنفسه، وإلا بيرجع يسجّل من جديد ويتخطّى الإغلاق.
@@ -191,6 +207,36 @@ service cloud.firestore {
 
       // الحذف النهائي للمشرف وحده (من لوحة السوبر أدمن بعد تأكيد).
       allow delete: if isAdmin();
+
+      // مندوبو المحطة: كل مندوب حساب مستقل. ينضم بنفسه بدعوة صالحة من صاحب
+      // المحطة (رمز لمرة واحدة)، وصاحب المحطة يوقفه أو يحذفه. لا يرى المندوب
+      // إلا وثيقته، ولا يغيّر حالته بنفسه.
+      match /drivers/{driverId} {
+        allow read: if request.auth != null
+          && (request.auth.uid == driverId || isStationOwner(stationId)
+            || isAdmin());
+        allow create: if request.auth != null
+          && request.auth.uid == driverId
+          && !isStationOwner(stationId)
+          && request.resource.data.keys().hasOnly(
+            ['name', 'phone', 'active', 'joinedAt', 'inviteCode'])
+          && request.resource.data.active == true
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 80
+          && request.resource.data.get('phone', '') is string
+          && validDriverInvite(request.resource.data.inviteCode, stationId)
+          && isActiveAccount();
+        // صاحب المحطة يفعّل/يوقف فقط.
+        allow update: if request.auth != null
+          && isStationOwner(stationId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['active'])
+          && request.resource.data.active is bool;
+        allow delete: if request.auth != null
+          && (isStationOwner(stationId) || request.auth.uid == driverId
+            || isAdmin());
+      }
 
       // مستندات التوثيق (روابط صورة الهوية والترخيص): خاصة بصاحب المحطة
       // والمشرف، لأن وثيقة المحطة نفسها يقرأها كل مستخدم مسجّل.
@@ -309,6 +355,10 @@ service cloud.firestore {
           || resource.data.customerId == request.auth.uid
           || get(/databases/$(database)/documents/stations/$(resource.data.stationId))
               .data.get('ownerId', '') == request.auth.uid
+          // المندوب: الطلب المسند إليه فقط، وما دام مفعّلاً في المحطة. إعادة
+          // الإسناد أو الإيقاف تقطع وصوله فوراً.
+          || (resource.data.get('assignedDriverId', '') == request.auth.uid
+            && isActiveDriver(resource.data.stationId, request.auth.uid))
           || isAdmin()
         );
 
@@ -388,11 +438,38 @@ service cloud.firestore {
               (request.resource.data.status == resource.data.status
                 && request.resource.data.diff(resource.data).affectedKeys()
                   .hasOnly(['driverLocation', 'driverLocationAt',
-                    'driverDeviceId', 'driverDeviceAt', 'tripStopsBefore'])
-                && driverLocationWriteOk())
+                    'driverDeviceId', 'driverDeviceAt', 'tripStopsBefore',
+                    'assignedDriverId', 'assignedDriverName', 'assignedAt',
+                    'driverName', 'driverPhone'])
+                && driverLocationWriteOk()
+                && assignmentOk())
               // أو انتقال صحيح في دورة الحياة. الطلب المنتهي (موصَّل/ملغى) لا
               // يتحرّك: يمنع جهازاً بقائمة قديمة من «قبول» طلب ألغاه العميل.
               || (ownerTransition(resource.data.status, request.resource.data)
+                && clearsDriverLocationOnly()
+                && assignmentOk())
+            )
+          )
+          // المندوب المسند: يبدأ التوصيل، ويعلن الوصول والتسليم أو تعذّر
+          // التوصيل، ويبثّ موقعه. لا يمسّ المبلغ ولا العنوان ولا الإسناد.
+          || (
+            resource.data.get('assignedDriverId', '') == request.auth.uid
+            && isActiveDriver(resource.data.stationId, request.auth.uid)
+            && isActiveAccount()
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'statusUpdatedAt', 'statusHistory',
+                'deliveredBy', 'deliveryIssue', 'driverLocation',
+                'driverLocationAt', 'driverDeviceId', 'driverDeviceAt',
+                'tripStopsBefore'])
+            && request.resource.data.get('statusHistory', [])
+              .hasAll(resource.data.get('statusHistory', []))
+            && (
+              (request.resource.data.status == resource.data.status
+                && !request.resource.data.diff(resource.data).affectedKeys()
+                  .hasAny(['deliveredBy', 'deliveryIssue'])
+                && resource.data.status in ['ready', 'onTheWay', 'arrived']
+                && driverLocationWriteOk())
+              || (driverTransition(resource.data.status, request.resource.data)
                 && clearsDriverLocationOnly())
             )
           )
@@ -451,6 +528,35 @@ service cloud.firestore {
         allow delete: if isAdmin()
           || (request.auth != null && isOrderParticipant(orderId) && isDeleting());
       }
+    }
+
+    // دعوات المندوبين: رمز عشوائي لمرة واحدة ينشئه صاحب المحطة. يقرأ الدعوة
+    // من يعرف رمزها فقط (لا قوائم)، ويستعملها مندوب واحد مرة واحدة.
+    match /driverInvites/{code} {
+      allow get: if request.auth != null;
+      allow list: if request.auth != null
+        && isStationOwner(resource.data.stationId);
+      allow create: if request.auth != null
+        && code.size() >= 8
+        && request.resource.data.keys().hasOnly(
+          ['stationId', 'createdBy', 'createdAt', 'expiresAt', 'usedBy'])
+        && request.resource.data.createdBy == request.auth.uid
+        && isStationOwner(request.resource.data.stationId)
+        && request.resource.data.usedBy == ''
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt < request.time + duration.value(8, 'd')
+        && isActiveAccount();
+      // الاستعمال: من لم يستعملها أحد، لنفسه، مع إنشاء وثيقة مندوبه معاً.
+      allow update: if request.auth != null
+        && resource.data.usedBy == ''
+        && resource.data.expiresAt > request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['usedBy'])
+        && request.resource.data.usedBy == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/stations/$(resource.data.stationId)/drivers/$(request.auth.uid));
+      allow delete: if request.auth != null
+        && (isStationOwner(resource.data.stationId) || isAdmin());
     }
 
     // المحفظة والاشتراكات: يقرأها صاحبها وحده. الرصيد والمستحقات ووسائل
@@ -764,7 +870,9 @@ service cloud.firestore {
     function ownerOrderKeys() {
       return ['status', 'statusUpdatedAt', 'statusHistory', 'cancelledBy',
         'cancelReason', 'deliveredBy', 'driverLocation', 'driverLocationAt',
-        'driverDeviceId', 'driverDeviceAt', 'tripStopsBefore'];
+        'driverDeviceId', 'driverDeviceAt', 'tripStopsBefore', 'deliveryIssue',
+        'assignedDriverId', 'assignedDriverName', 'assignedAt', 'driverName',
+        'driverPhone'];
     }
 
     // موقع المندوب الحيّ: يُكتب فقط والطلب «في الطريق» وهو التوصيلة التالية
@@ -803,6 +911,11 @@ service cloud.firestore {
       let to = after.status;
       return (to == 'preparing' && from == 'pending')
         || (to == 'ready' && from == 'preparing')
+        // تعذّر التوصيل: يعود الطلب للمحطة مع السبب.
+        || (to == 'ready' && from in ['onTheWay', 'arrived']
+          && after.get('deliveryIssue', '') is string
+          && after.get('deliveryIssue', '').size() > 0
+          && after.get('deliveryIssue', '').size() <= 300)
         || (to == 'onTheWay' && from == 'ready')
         || (to == 'arrived' && from == 'onTheWay')
         || (to == 'delivered' && from == 'arrived'
@@ -1042,7 +1155,59 @@ service cloud.firestore {
       let order = get(/databases/$(database)/documents/orders/$(orderId)).data;
       return order.customerId == request.auth.uid
         || get(/databases/$(database)/documents/stations/$(order.stationId))
-            .data.get('ownerId', '') == request.auth.uid;
+            .data.get('ownerId', '') == request.auth.uid
+        // مندوب الطلب المسند إليه (ليتواصل مع العميل أثناء التوصيل).
+        || (order.get('assignedDriverId', '') == request.auth.uid
+          && isActiveDriver(order.stationId, request.auth.uid));
+    }
+
+    // مندوب مفعّل في المحطة (وثيقته في stations/{s}/drivers).
+    function isActiveDriver(stationId, uid) {
+      return exists(/databases/$(database)/documents/stations/$(stationId)/drivers/$(uid))
+        && get(/databases/$(database)/documents/stations/$(stationId)/drivers/$(uid))
+          .data.get('active', false) == true;
+    }
+
+    // دعوة مندوب صالحة لهذه المحطة: لم تُستعمل ولم تنتهِ، وتُستعمل لهذا
+    // الحساب في نفس الكتابة.
+    function validDriverInvite(code, stationId) {
+      let path = /databases/$(database)/documents/driverInvites/$(code);
+      return code is string
+        && get(path).data.stationId == stationId
+        && get(path).data.usedBy == ''
+        && get(path).data.expiresAt > request.time
+        && getAfter(path).data.usedBy == request.auth.uid;
+    }
+
+    // الإسناد يكتبه صاحب المحطة: لمندوب مفعّل في محطة الطلب أو لا أحد، لطلب
+    // مقبول لم ينتهِ. تبديل المندوب يمسح موقع وحجز السابق، فلا يرى العميل
+    // موقع المندوب القديم ولا يبقى حجزه.
+    function assignmentOk() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['assignedDriverId']);
+      let to = request.resource.data.get('assignedDriverId', '');
+      return !changed || (
+        resource.data.status in ['preparing', 'ready', 'onTheWay', 'arrived']
+        && (to == '' || isActiveDriver(resource.data.stationId, to))
+        && request.resource.data.get('driverLocation', null) == null
+        && request.resource.data.get('driverDeviceId', '') == ''
+      );
+    }
+
+    // انتقالات المندوب: ابدأ التوصيل ← وصلت ← تم التسليم، أو تعذّر التوصيل
+    // (يرجع الطلب «جاهز» للمحطة مع السبب لتعيد إسناده أو تلغيه).
+    function driverTransition(from, after) {
+      let to = after.status;
+      return (to == 'onTheWay' && from == 'ready'
+          && !after.diff(resource.data).affectedKeys().hasAny(['deliveredBy', 'deliveryIssue']))
+        || (to == 'arrived' && from == 'onTheWay'
+          && !after.diff(resource.data).affectedKeys().hasAny(['deliveredBy', 'deliveryIssue']))
+        || (to == 'delivered' && from == 'arrived'
+          && after.get('deliveredBy', '') == 'driver')
+        || (to == 'ready' && from in ['onTheWay', 'arrived']
+          && after.get('deliveryIssue', '') is string
+          && after.get('deliveryIssue', '').size() > 0
+          && after.get('deliveryIssue', '').size() <= 300);
     }
 
     // كل التقييمات عبر المحطات (collectionGroup) للوحة المشرف.

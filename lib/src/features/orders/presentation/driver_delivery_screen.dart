@@ -15,16 +15,24 @@ import '../../../core/routing/route_path.dart';
 import '../../../core/routing/route_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
+import '../../drivers/application/driver_providers.dart';
+import '../../drivers/domain/station_driver.dart';
 import '../application/live_location.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
+import 'widgets/cancel_reason_sheet.dart';
 
 /// شاشة صاحب المحطة أثناء التوصيل: تبثّ موقع الجهاز لحظياً إلى وثيقة الطلب،
 /// فيراه العميل يتحرّك على الخريطة، وفيها زر تأكيد الوصول.
 class DriverDeliveryScreen extends ConsumerStatefulWidget {
-  const DriverDeliveryScreen({super.key, required this.order});
+  const DriverDeliveryScreen(
+      {super.key, required this.order, this.asDriver = false});
 
   final Order order;
+
+  /// يفتحها مندوب بحسابه المستقل (لا صاحب المحطة): يؤكد التسليم بنفسه بعد
+  /// الوصول، ويُنسب التسليم إليه.
+  final bool asDriver;
 
   @override
   ConsumerState<DriverDeliveryScreen> createState() =>
@@ -393,6 +401,23 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
             ],
             if (delivered)
               _doneBox('تم تسليم الطلب')
+            else if (arrived && widget.asDriver)
+              SizedBox(
+                height: 50,
+                child: ElevatedButton.icon(
+                  onPressed: () => _confirmDelivered(order),
+                  icon: const Icon(Icons.check_circle, color: Colors.white),
+                  label: const Text('تأكيد التسليم',
+                      style: TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.successInk,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              )
             else if (arrived)
               _doneBox('بانتظار تأكيد العميل للاستلام')
             else
@@ -433,10 +458,51 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
                   ),
                 ),
               ),
+            if (live.status == OrderStatus.onTheWay ||
+                live.status == OrderStatus.arrived)
+              TextButton.icon(
+                onPressed: () => _reportIssue(order),
+                icon: const Icon(Icons.report_problem_outlined,
+                    color: AppColors.danger, size: 18),
+                label: const Text('تعذّر التوصيل',
+                    style: TextStyle(color: AppColors.danger)),
+              ),
           ],
         ),
       ),
     );
+  }
+
+  /// المندوب يسلّم الطلب بيده ويؤكد (قد لا يؤكد العميل من تطبيقه).
+  Future<void> _confirmDelivered(Order order) async {
+    final ok = await ref
+        .read(driverActionsProvider.notifier)
+        .confirmDelivered(order.id);
+    if (!mounted) return;
+    showAppSnack(context, ok ? 'تم تسليم الطلب' : 'تعذّر التأكيد، حاول مجدداً',
+        type: ok ? SnackType.success : SnackType.error);
+  }
+
+  /// تعذّر التوصيل: يعود الطلب للمحطة «جاهز» مع السبب، ويتوقف البثّ.
+  Future<void> _reportIssue(Order order) async {
+    final reason = await showCancelReasonSheet(
+      context,
+      title: 'تعذّر التوصيل',
+      confirmLabel: 'إبلاغ المحطة',
+      subtitle: 'يعود الطلب للمحطة لتعيد إسناده أو تتواصل مع العميل.',
+      reasons: kDeliveryIssueReasons,
+    );
+    if (reason == null || !mounted) return;
+    final ok =
+        await ref.read(driverActionsProvider.notifier).reportIssue(order.id, reason);
+    if (!mounted) return;
+    if (ok) {
+      _stopAndRelease();
+      Navigator.of(context).maybePop();
+    }
+    showAppSnack(
+        context, ok ? 'أُبلغت المحطة بتعذّر التوصيل' : 'تعذّر الإبلاغ، حاول مجدداً',
+        type: ok ? SnackType.success : SnackType.error);
   }
 
   Widget _doneBox(String text) => Container(

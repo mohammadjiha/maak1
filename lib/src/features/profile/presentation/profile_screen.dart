@@ -32,6 +32,8 @@ import '../../support/presentation/support_screen.dart';
 import '../../subscriptions/presentation/subscription_screen.dart';
 import '../../subscriptions/presentation/owner_finance_screen.dart';
 import '../../announcements/announcements.dart';
+import '../../drivers/presentation/join_as_driver_screen.dart';
+import '../../drivers/presentation/station_drivers_screen.dart';
 import '../../account_type/domain/account_type.dart';
 import '../application/profile_providers.dart';
 import '../domain/user_profile.dart';
@@ -264,6 +266,26 @@ class ProfileScreen extends ConsumerWidget {
                   ],
                 ),
               ],
+
+              const _GroupTitle('التوصيل'),
+              _SettingsGroup(
+                children: [
+                  if (isCustomer)
+                    _SettingsTile(
+                      title: 'الانضمام كمندوب توصيل',
+                      subtitle: 'برمز دعوة من صاحب المحطة',
+                      icon: Icons.delivery_dining_outlined,
+                      onTap: () => push(const JoinAsDriverScreen()),
+                    )
+                  else
+                    _SettingsTile(
+                      title: 'المندوبون',
+                      subtitle: 'دعوة مندوب، إيقافه، وإسناد الطلبات',
+                      icon: Icons.delivery_dining_outlined,
+                      onTap: () => push(const StationDriversScreen()),
+                    ),
+                ],
+              ),
 
               const _GroupTitle('الدعم'),
               _SettingsGroup(

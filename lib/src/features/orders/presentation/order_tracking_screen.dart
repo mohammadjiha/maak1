@@ -697,8 +697,13 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen>
     // المحطة رقمها أثناء الطلب يتصل العميل بالرقم الصحيح.
     final stationPhone =
         ref.watch(stationProvider(live.stationId)).value?.phone.trim() ?? '';
-    final driverPhone =
-        stationPhone.isNotEmpty ? stationPhone : live.driverPhone;
+    // مندوب مُسند بحسابه: رقمه هو. وإلا رقم المحطة (مندوبها بحسابها).
+    final assignedPhone = live.isAssigned ? (live.driverPhone ?? '').trim() : '';
+    final driverPhone = assignedPhone.isNotEmpty
+        ? assignedPhone
+        : stationPhone.isNotEmpty
+            ? stationPhone
+            : live.driverPhone;
 
     Future<void> call() async {
       final phone = driverPhone;
