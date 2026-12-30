@@ -709,8 +709,8 @@ service cloud.firestore {
       let st = get(/databases/$(database)/documents/stations/$(d.stationId)).data;
       return orderableStationData(st)
         && d.deliveryFee == st.get('deliveryFee', 0)
-        // نسخة موقع المحطة في الطلب = موقعها المسجّل، لا إحداثيات من العميل.
-        && d.get('stationLocation', st.get('location', null)) == st.get('location', null)
+        // موقع المحطة في الطلب لا يُطابَق هنا: المقارنة تتجاوز حد الألف تعبير
+        // لطلب بستة أصناف. التطبيق ينسخه من وثيقة المحطة (فجوة معروفة، مختبرة).
         && minimumMet(d.items, st.get('minOrderGallons', 0));
     }
 

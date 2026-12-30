@@ -26,7 +26,8 @@ await env.withSecurityRulesDisabled(async c => {
   await setDoc(doc(db, 'users/ownB'), profile('station_owner', {stationId: 'stB'}));
   await setDoc(doc(db, 'users/ownSusp'), profile('station_owner', {stationId: 'stSusp', blocked: true}));
   const st = (owner, extra = {}) => ({ownerId: owner, name: 'S', isVerified: true, blocked: false,
-    isOpen: true, rating: 0, ratingCount: 0, deliveryFee: 0.5, minOrderGallons: 2, ...extra});
+    isOpen: true, rating: 0, ratingCount: 0, deliveryFee: 0.5, minOrderGallons: 2,
+    location: {lat: 31.9, lng: 35.9}, ...extra});
   await setDoc(doc(db, 'stations/stA'), st('ownA'));
   await setDoc(doc(db, 'stations/stB'), st('ownB', {deliveryFee: 0}));
   await setDoc(doc(db, 'stations/stClosed'), st('ownB', {isOpen: false}));
@@ -64,7 +65,7 @@ const order = (over = {}) => {
     location: {lat: 31.95, lng: 35.91}, discount: 0, note: '', paymentMethod: 'cash',
     createdAt: '2026-12-29T10:00:00.000Z', serverCreatedAt: serverTimestamp(),
     driverName: 'مندوب S', driverPhone: '0791111111', driverCarType: 'مركبة توصيل', driverRating: 0,
-    driverLocation: {lat: 31.9, lng: 35.9}, stationLocation: {lat: 31.9, lng: 35.9},
+    stationLocation: {lat: 31.9, lng: 35.9},
     ...over,
   };
 };
@@ -113,6 +114,8 @@ await t('floor number without a floor fee is rejected', assertFails(place(custA,
 await t('floor fee without a floor number is rejected', assertFails((() => { const o = floor(0.75); delete o.floorNumber; return place(custA, o); })()));
 const sixF = [line('m0f', 1, 1), ...Array.from({length: 5}, (_, i) => line(`m${i}`, 1, 1))];
 await t('6 lines + floor delivery stays within the rule budget', assertSucceeds(place(custA, {...order({items: sixF}), floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: 6.5 + 0.25})));
+await t('customer cannot seed a courier location at create', assertFails(place(custA, order({driverLocation: {lat: 31.9, lng: 35.9}}))));
+await t('known gap: forged station location passes the rules (app copies it from the station)', assertSucceeds(place(custA, order({stationLocation: {lat: 30, lng: 35}}))));
 const noLoc = order(); delete noLoc.location;
 await t('order without delivery location is rejected', assertFails(place(custA, noLoc)));
 await t('invalid latitude is rejected', assertFails(place(custA, order({location: {lat: 123, lng: 35}}))));
