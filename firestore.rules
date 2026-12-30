@@ -320,7 +320,15 @@ service cloud.firestore {
         allow read: if request.auth != null
           && (request.auth.uid == customerId || isStationOwner(stationId)
             || isAdmin());
-        allow create, update: if request.auth != null
+        // العميل وحده يفتح المحادثة؛ صاحب المحطة يردّ في محادثة موجودة فقط،
+        // فلا يراسل أي عميل لم يتواصل معه (GHA-16). مراسلة صاحب الطلب تتم في
+        // محادثة الطلب نفسه.
+        allow create: if request.auth != null
+          && request.auth.uid == customerId
+          && request.resource.data.lastText is string
+          && request.resource.data.lastText.size() <= 2000
+          && isActiveAccount();
+        allow update: if request.auth != null
           && (request.auth.uid == customerId || isStationOwner(stationId))
           && request.resource.data.lastText is string
           && request.resource.data.lastText.size() <= 2000
@@ -338,7 +346,9 @@ service cloud.firestore {
           && (request.auth.uid == customerId || isStationOwner(stationId)
             || isAdmin());
         allow create: if request.auth != null
-          && (request.auth.uid == customerId || isStationOwner(stationId))
+          && (request.auth.uid == customerId
+            || (isStationOwner(stationId)
+              && exists(/databases/$(database)/documents/stations/$(stationId)/customerChats/$(customerId))))
           && request.resource.data.senderId == request.auth.uid
           && validChatText(request.resource.data)
           && isActiveAccount();

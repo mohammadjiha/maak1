@@ -4,7 +4,7 @@
 // التشغيل: cd tool/rules_test && npm install && npm run test:orders
 import {initializeTestEnvironment, assertFails, assertSucceeds} from '@firebase/rules-unit-testing';
 import {doc, setDoc, deleteField, updateDoc, getDoc, getDocs, collection, query, where,
-  serverTimestamp, runTransaction, arrayUnion} from 'firebase/firestore';
+  serverTimestamp, runTransaction, arrayUnion, writeBatch} from 'firebase/firestore';
 import {readFileSync} from 'fs';
 
 const env = await initializeTestEnvironment({projectId: 'demo-maak-orders',
@@ -358,6 +358,22 @@ await t('GHA-03 product price 0 is rejected',
   assertFails(setDoc(doc(ownA, 'stations/stA/products/free'), {name: 'مجاني', price: 0})));
 await t('product with a positive price is accepted',
   assertSucceeds(setDoc(doc(ownA, 'stations/stA/products/cheap'), {name: 'قارورة', price: 0.05})));
+
+// GHA-16: محادثة المحطة العامة يفتحها العميل؛ صاحب المحطة يردّ فيها فقط.
+const chatSend = (db, uid, customerId, text) => {
+  const b = writeBatch(db);
+  b.set(doc(collection(db, `stations/stA/customerChats/${customerId}/messages`)), {senderId: uid, text});
+  b.set(doc(db, `stations/stA/customerChats/${customerId}`), {lastText: text, customerName: 'x'}, {merge: true});
+  return b.commit();
+};
+await t('GHA-16 station owner cannot open a chat with a customer who never wrote',
+  assertFails(chatSend(ownA, 'ownA', 'custB', 'عرض خاص!')));
+await t('GHA-16 station owner cannot add a message to a chat that does not exist',
+  assertFails(setDoc(doc(ownA, 'stations/stA/customerChats/custB/messages/m1'), {senderId: 'ownA', text: 'x'})));
+await t('customer opens a chat with the station', assertSucceeds(chatSend(custA, 'custA', 'custA', 'مرحبا')));
+await t('station owner replies in an existing chat', assertSucceeds(chatSend(ownA, 'ownA', 'custA', 'أهلاً')));
+await t('another station owner cannot reply in it',
+  assertFails(setDoc(doc(ownB, 'stations/stA/customerChats/custA/messages/m9'), {senderId: 'ownB', text: 'x'})));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup(); process.exit(fail ? 1 : 0);
