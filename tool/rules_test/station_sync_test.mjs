@@ -169,7 +169,7 @@ const order = (over = {}) => {
     location: {lat: 31.95, lng: 35.91}, discount: 0, note: '', paymentMethod: 'cash',
     createdAt: '2026-12-29T10:00:00.000Z', serverCreatedAt: serverTimestamp(),
     driverName: 'مندوب', driverPhone: '0791111111', driverCarType: 'مركبة', driverRating: 0,
-    driverLocation: {lat: 31.9, lng: 35.9}, stationLocation: {lat: 31.9, lng: 35.9}, ...rest};
+    stationLocation: {lat: 31.95, lng: 35.91}, ...rest};
 };
 const place = (id, data) => runTransaction(cust, async tx => {
   const ref = doc(cust, `orders/${id}`);
