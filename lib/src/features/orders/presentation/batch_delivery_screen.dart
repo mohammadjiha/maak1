@@ -179,6 +179,7 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
       return;
     }
     setState(() => _sharing = true);
+    _sub?.cancel();
     _sub = Geolocator.getPositionStream(locationSettings: _locationSettings())
         .listen((pos) {
       _myPos = LatLng(pos.latitude, pos.longitude);
@@ -208,7 +209,18 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
         }
       }
       if (mounted) setState(() {});
-    });
+    }, onError: (Object _) => _onLocationLost());
+  }
+
+  /// انقطع الموقع أثناء التوصيل (أُغلق GPS أو سُحب الإذن): نقول ذلك للمندوب
+  /// بدل أن تبقى الشاشة تدّعي البثّ، وزر «تشغيل» يعيده.
+  void _onLocationLost() {
+    _sub?.cancel();
+    _sub = null;
+    if (!mounted) return;
+    setState(() => _sharing = false);
+    showAppSnack(context, 'توقّف الموقع. فعّله من إعدادات الجهاز ثم اضغط «تشغيل».',
+        type: SnackType.error);
   }
 
   LocationSettings _locationSettings() => LiveLocationPolicy.settings(
@@ -377,10 +389,19 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
                             style: const TextStyle(
                                 fontSize: 12,
                                 color: AppColors.textSecondary)),
-                        const Spacer(),
-                        const Text('اسحب لإعادة الترتيب',
-                            style: TextStyle(
-                                fontSize: 11, color: AppColors.textSecondary)),
+                        if (!_sharing && _locked.isNotEmpty)
+                          TextButton(
+                            onPressed: _startSharing,
+                            child: const Text('تشغيل'),
+                          ),
+                        const Expanded(
+                          child: Text('اسحب لإعادة الترتيب',
+                              textAlign: TextAlign.end,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.textSecondary)),
+                        ),
                       ],
                     ),
                   ),

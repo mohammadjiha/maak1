@@ -91,6 +91,9 @@ void main() {
     await tester.pumpWidget(app(const DriverDeliveryScreen(order: _order)));
     await tester.pump(const Duration(milliseconds: 100));
     expect(orders.claimed, ['o1']);
+    // الموقع مرفوض: الشاشة تقول ذلك وتعرض إعادة التشغيل.
+    expect(find.text('الموقع متوقّف'), findsOneWidget);
+    expect(find.text('تشغيل'), findsOneWidget);
 
     await tester.pumpWidget(app(const SizedBox()));
     expect(tester.takeException(), isNull);

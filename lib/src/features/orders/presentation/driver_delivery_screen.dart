@@ -169,6 +169,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     }
 
     setState(() => _sharing = true);
+    _sub?.cancel();
     _sub = Geolocator.getPositionStream(
       locationSettings: _locationSettings(),
     ).listen((pos) {
@@ -190,7 +191,18 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
         HapticFeedback.heavyImpact();
       }
       if (mounted) setState(() {});
-    });
+    }, onError: (Object _) => _onLocationLost());
+  }
+
+  /// انقطع الموقع أثناء التوصيل (أُغلق GPS أو سُحب الإذن): نقول ذلك للمندوب
+  /// بدل أن تبقى الشاشة تدّعي البثّ، وزر «تشغيل» يعيده.
+  void _onLocationLost() {
+    _sub?.cancel();
+    _sub = null;
+    if (!mounted) return;
+    setState(() => _sharing = false);
+    showAppSnack(context, 'توقّف الموقع. فعّله من إعدادات الجهاز ثم اضغط «تشغيل».',
+        type: SnackType.error);
   }
 
   LocationSettings _locationSettings() => LiveLocationPolicy.settings(
@@ -370,13 +382,22 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
                 Text(_sharing ? 'يتم بثّ موقعك للعميل' : 'الموقع متوقّف',
                     style: const TextStyle(
                         fontSize: 12, color: AppColors.textSecondary)),
-                const Spacer(),
-                if (dist != null)
-                  Text('يبعد ${dist.toStringAsFixed(1)} كم عن العميل',
-                      style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.navy,
-                          fontWeight: FontWeight.bold)),
+                if (!_sharing && _hasLock)
+                  TextButton(
+                    onPressed: _startSharing,
+                    child: const Text('تشغيل'),
+                  ),
+                Expanded(
+                  child: dist == null
+                      ? const SizedBox()
+                      : Text('يبعد ${dist.toStringAsFixed(1)} كم عن العميل',
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.navy,
+                              fontWeight: FontWeight.bold)),
+                ),
               ],
             ),
             const SizedBox(height: 14),
