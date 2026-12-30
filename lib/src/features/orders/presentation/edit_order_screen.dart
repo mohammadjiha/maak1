@@ -12,6 +12,8 @@ import '../../addresses/presentation/address_list_screen.dart';
 import '../../stations/application/cart_providers.dart';
 import '../../stations/application/station_providers.dart';
 import '../../stations/domain/product.dart';
+import '../../stations/domain/order_limits.dart';
+import '../../stations/domain/station.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 
@@ -50,7 +52,19 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
   }
 
   void _setQuantity(Product product, int quantity) {
-    quantity = quantity.clamp(0, kMaxLineQuantity);
+    // حدود المنتج الحالية: الإضافة بأقل كمية له، ولا زيادة فوق أقصاه، و«−»
+    // تحت أقلها يحذف الصنف.
+    final currentQty = _items
+        .where((i) => i.productId == product.id)
+        .fold<int>(0, (_, i) => i.quantity);
+    final next = adjustQuantity(product, currentQty, quantity,
+        hardMax: kMaxLineQuantity);
+    if (next == null) {
+      showAppSnack(context, maxQuantityMessage(product),
+          type: SnackType.error);
+      return;
+    }
+    quantity = next;
     final isNew = _items.every((i) => i.productId != product.id);
     if (quantity > 0 && isNew && _items.length >= kMaxOrderLines) {
       showAppSnack(context, kMaxOrderLinesMessage, type: SnackType.error);
@@ -745,6 +759,28 @@ class _ConfirmBar extends ConsumerWidget {
           name: item.name,
           price: p.price,
           quantity: item.quantity));
+    }
+    // حدود الطلب الحالية من المحطة (لكل منتج وللطلب كله)، كما يفرضها الخادم.
+    final Station? station;
+    try {
+      station =
+          await ref.read(stationRepositoryProvider).fetchStation(order.stationId);
+    } catch (e) {
+      if (!context.mounted) return;
+      showAppSnack(context, 'تعذّر التحقق من شروط المحطة. ${friendlyError(e)}',
+          type: SnackType.error);
+      return;
+    }
+    if (!context.mounted) return;
+    if (station != null) {
+      final violations = orderLimitViolations(station, [
+        for (final item in repriced)
+          (product: byId[item.productId]!, quantity: item.quantity),
+      ]);
+      if (violations.isNotEmpty) {
+        showAppSnack(context, violations.first.message, type: SnackType.error);
+        return;
+      }
     }
     // التوصيل للطابق مرة للطلب بأعلى رسوم بين أصناف الطلب الآن.
     final wantsFloor = floorNumber != null && floorNumber!.trim().isNotEmpty;

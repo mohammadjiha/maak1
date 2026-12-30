@@ -8,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../auth/application/auth_providers.dart';
 import '../application/product_admin_providers.dart';
+import '../domain/order_limits.dart';
 import '../domain/product.dart';
 import '../../../core/persistence/screen_journal.dart';
 import '../../../core/persistence/form_draft.dart';
@@ -30,6 +31,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
   late final TextEditingController _price;
   late final TextEditingController _description;
   late final TextEditingController _floorFee;
+  late final TextEditingController _minQty;
+  late final TextEditingController _maxQty;
 
   late ProductCategory _category;
   late String _sizeUnit;
@@ -56,6 +59,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
         text: (p == null || p.floorDeliveryFee == 0)
             ? ''
             : Product.trimNum(p.floorDeliveryFee));
+    _minQty = TextEditingController(
+        text: (p == null || p.minQuantity <= 1) ? '' : '${p.minQuantity}');
+    _maxQty = TextEditingController(
+        text: (p == null || p.maxQuantity <= 0) ? '' : '${p.maxQuantity}');
     _category = p?.category ?? ProductCategory.gallon;
     _sizeUnit = p?.sizeUnit ?? 'لتر';
     _isAvailable = p?.isAvailable ?? true;
@@ -67,7 +74,15 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       namespace: StoreNamespace.productDraft,
       id: p?.id ?? 'new',
       base: p?.toMap() ?? const {},
-      controllers: [_name, _size, _price, _description, _floorFee],
+      controllers: [
+        _name,
+        _size,
+        _price,
+        _description,
+        _floorFee,
+        _minQty,
+        _maxQty,
+      ],
     );
   }
 
@@ -78,6 +93,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
         'price': _price.text,
         'description': _description.text,
         'floorFee': _floorFee.text,
+        'minQty': _minQty.text,
+        'maxQty': _maxQty.text,
         'category': _category.name,
         'sizeUnit': _sizeUnit,
         'isAvailable': _isAvailable,
@@ -98,6 +115,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
     _price.text = str('price', _price.text);
     _description.text = str('description', _description.text);
     _floorFee.text = str('floorFee', _floorFee.text);
+    _minQty.text = str('minQty', _minQty.text);
+    _maxQty.text = str('maxQty', _maxQty.text);
     _category = ProductCategory.values.asNameMap()[v['category']] ?? _category;
     _sizeUnit = str('sizeUnit', _sizeUnit);
     _isAvailable = flag('isAvailable', _isAvailable);
@@ -114,6 +133,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
     _price.dispose();
     _description.dispose();
     _floorFee.dispose();
+    _minQty.dispose();
+    _maxQty.dispose();
     super.dispose();
   }
 
@@ -187,6 +208,36 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
             ],
           ),
           const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('أقل كمية في الطلب'),
+                    _field(_minQty, hint: '1', integer: true),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('أقصى كمية في الطلب'),
+                    _field(_maxQty, hint: 'بلا حد', integer: true),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'بوحدة البيع نفسها (جالون، كرتونة...)، لا بعدد القوارير داخلها. '
+            'تظهر للعميل بجانب المنتج ويفرضها الخادم عند الطلب.',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 10),
+          ),
+          const SizedBox(height: 14),
           _label('وصف المنتج'),
           _field(_description, hint: 'اكتب تفاصيل المنتج هنا...', lines: 3),
           const SizedBox(height: 16),
@@ -248,17 +299,25 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       );
 
   Widget _field(TextEditingController controller,
-      {String? hint, String? suffix, bool number = false, int lines = 1}) {
+      {String? hint,
+      String? suffix,
+      bool number = false,
+      bool integer = false,
+      int lines = 1}) {
     return TextField(
       controller: controller,
       textAlign: TextAlign.right,
       maxLines: lines,
-      keyboardType: number
-          ? const TextInputType.numberWithOptions(decimal: true)
-          : TextInputType.text,
-      inputFormatters: number
-          ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
-          : null,
+      keyboardType: integer
+          ? TextInputType.number
+          : number
+              ? const TextInputType.numberWithOptions(decimal: true)
+              : TextInputType.text,
+      inputFormatters: integer
+          ? [FilteringTextInputFormatter.digitsOnly]
+          : number
+              ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
+              : null,
       decoration: InputDecoration(
         hintText: hint,
         suffixText: suffix,
@@ -474,6 +533,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       return;
     }
 
+    final minText = _minQty.text.trim();
+    final maxText = _maxQty.text.trim();
+    final minQty = minText.isEmpty ? 1 : int.tryParse(minText);
+    final maxQty = maxText.isEmpty ? 0 : int.tryParse(maxText);
+    final limitError = productLimitsError(minQty, maxQty);
+    if (limitError != null) {
+      _snack(limitError);
+      return;
+    }
+
     final product = Product(
       id: widget.product?.id ?? '',
       name: name,
@@ -488,6 +557,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       floorDeliveryAvailable: _floorDelivery,
       floorDeliveryFee: double.tryParse(_floorFee.text.trim()) ?? 0,
       published: publish,
+      minQuantity: minQty!,
+      maxQuantity: maxQty!,
     );
 
     final ok = await ref.read(productAdminProvider.notifier).save(product);

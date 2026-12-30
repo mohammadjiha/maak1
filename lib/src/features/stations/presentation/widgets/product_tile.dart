@@ -8,6 +8,7 @@ import '../../../../core/ui/ds.dart';
 import '../../application/cart_providers.dart';
 import '../../application/station_providers.dart';
 import '../../domain/product.dart';
+import '../../domain/order_limits.dart';
 import '../product_details_screen.dart';
 
 /// بطاقة منتج: صورة مائية، الاسم والوصف، السعر بالكحلي، ثم زر «+»
@@ -35,8 +36,17 @@ class ProductTile extends ConsumerWidget {
     final closed = station != null && !station.isOpenNow;
 
     void setQty(int value) {
+      // حدود المنتج: الإضافة الأولى بأقل كمية له (القاعدة معروضة تحت
+      // السعر)، ولا زيادة فوق أقصاه، و«−» تحت أقلها يحذفه من السلة.
+      final next =
+          adjustQuantity(product, quantity, value, hardMax: kMaxLineQuantity);
+      if (next == null) {
+        showAppSnack(context, maxQuantityMessage(product),
+            type: SnackType.error);
+        return;
+      }
       HapticFeedback.selectionClick();
-      if (!notifier.setQuantity(product, value)) {
+      if (!notifier.setQuantity(product, next)) {
         showAppSnack(context, kMaxOrderLinesMessage, type: SnackType.error);
       }
     }
@@ -87,6 +97,17 @@ class ProductTile extends ConsumerWidget {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AppColors.primaryDark,
+                      ),
+                    ),
+                  ],
+                  if (productQuantityRule(product).isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      productQuantityRule(product),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
                       ),
                     ),
                   ],

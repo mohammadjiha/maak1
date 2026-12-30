@@ -59,18 +59,19 @@ class ReportsScreen extends ConsumerWidget {
           title: 'تعذّر تحميل التقارير',
           onRetry: () => ref.invalidate(stationOrdersProvider),
         ),
-        data: (report) => _ReportBody(report: report),
+        data: (view) => _ReportBody(view: view),
       ),
     );
   }
 }
 
 class _ReportBody extends ConsumerWidget {
-  const _ReportBody({required this.report});
-  final StationReport report;
+  const _ReportBody({required this.view});
+  final ReportView view;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final report = view.report;
     final period = ref.watch(selectedPeriodProvider);
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(stationOrdersProvider),
@@ -84,7 +85,25 @@ class _ReportBody extends ConsumerWidget {
                 .read(selectedPeriodProvider.notifier)
                 .select(ReportPeriod.values[i]),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 6),
+          Text(
+            '${period.description} · بتوقيت عمّان · حسب وقت إنشاء الطلب',
+            key: const ValueKey('report-period-definition'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          if (view.isStale) ...[
+            const SizedBox(height: 8),
+            _StaleNotice(
+              cachedAt: view.cachedAt!,
+              failed: view.error != null,
+              onRetry: () => ref.invalidate(stationOrdersProvider),
+            ),
+          ],
+          const SizedBox(height: 10),
           _SalesCard(report: report),
           const SizedBox(height: 12),
           Row(
@@ -92,7 +111,7 @@ class _ReportBody extends ConsumerWidget {
               Expanded(
                 child: _KpiCard(
                   icon: Icons.receipt_long_rounded,
-                  title: 'عدد الطلبات',
+                  title: 'الطلبات (عدا الملغاة)',
                   value: _intFmt(report.orderCount),
                   changePct: report.orderChangePct,
                 ),
@@ -101,7 +120,7 @@ class _ReportBody extends ConsumerWidget {
               Expanded(
                 child: _KpiCard(
                   icon: Icons.shopping_basket_outlined,
-                  title: 'متوسط الطلب',
+                  title: 'متوسط الطلب المُسلَّم',
                   value: '${_money(report.avgOrder)} $_currency',
                   changePct: report.avgOrderChangePct,
                 ),
@@ -136,14 +155,70 @@ class _ReportBody extends ConsumerWidget {
           ],
           const SizedBox(height: 12),
           _RatingCard(rating: report.rating, count: report.ratingCount),
-          const SectionHeader(title: 'نمو المبيعات'),
+          const SectionHeader(title: 'قيمة المُسلَّم عبر الفترة'),
           _SalesTrendCard(points: report.salesTrend),
-          const SectionHeader(title: 'حالات الطلبات'),
+          const SectionHeader(title: 'حالات طلبات الفترة'),
           _StatusCard(status: report.status),
-          const SectionHeader(title: 'الأكثر مبيعاً'),
+          const SectionHeader(title: 'الأكثر مبيعاً (طلبات مُسلَّمة)'),
           _TopProductsCard(products: report.topProducts),
-          const SectionHeader(title: 'أوقات الذروة'),
+          const SectionHeader(title: 'أوقات ذروة الطلبات'),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'متى أنشأ العملاء طلباتهم غير الملغاة (بتوقيت عمّان).',
+              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
+          ),
           _PeakHoursCard(bars: report.peakHours),
+        ],
+      ),
+    );
+  }
+}
+
+/// الأرقام المعروضة محفوظة على الجهاز، لا من الخادم الآن.
+class _StaleNotice extends StatelessWidget {
+  const _StaleNotice({
+    required this.cachedAt,
+    required this.failed,
+    required this.onRetry,
+  });
+
+  final DateTime cachedAt;
+  final bool failed;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = cachedAt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final when = '${t.day}/${t.month} ${two(t.hour)}:${two(t.minute)}';
+    return Container(
+      key: const ValueKey('report-stale-notice'),
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: failed ? AppColors.dangerSoft : AppColors.warningSoft,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            failed ? Icons.cloud_off_rounded : Icons.history_rounded,
+            size: 18,
+            color: failed ? AppColors.danger : AppColors.warningInk,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              failed
+                  ? 'تعذّر التحديث من الخادم. هذه آخر أرقام محفوظة ($when) '
+                        'وقد لا تكون حالية.'
+                  : 'جارٍ التحديث… تعرض آخر أرقام محفوظة ($when).',
+              style: const TextStyle(fontSize: 12, height: 1.4),
+            ),
+          ),
+          if (failed)
+            TextButton(onPressed: onRetry, child: const Text('إعادة')),
         ],
       ),
     );
@@ -238,7 +313,7 @@ class _SalesCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'إجمالي المبيعات · ${report.period.label}',
+                  'قيمة الطلبات المُسلَّمة · ${report.period.label}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
@@ -293,6 +368,20 @@ class _SalesCard extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'منتجات ${_money(report.productSales)} · توصيل وطابق '
+            '${_money(report.deliveryFees)}'
+            '${report.discounts > 0 ? ' · خصم ${_money(report.discounts)}' : ''} '
+            '$_currency',
+            key: const ValueKey('sales-breakdown'),
+            style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'قيمة الفواتير، لا مبلغاً محصّلاً مؤكداً ولا صافياً بعد العمولة.',
+            style: TextStyle(color: Colors.white54, fontSize: 10.5),
           ),
         ],
       ),
@@ -395,7 +484,7 @@ class _RatingCard extends StatelessWidget {
           const SizedBox(width: 10),
           const Expanded(
             child: Text(
-              'متوسط التقييم',
+              'التقييم العام · كل الفترات',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
@@ -539,7 +628,8 @@ class _StatusCard extends StatelessWidget {
               painter: _DonutPainter(
                 completed: status.completedPct,
                 inProgress: status.inProgressPct,
-                cancelled: status.cancelledPct,
+                // الأحمر = كل ما لم يكتمل بإلغاء أو رفض (تفصيله في القائمة).
+                cancelled: status.cancelledPct + status.rejectedPct,
                 completedColor: _green,
                 inProgressColor: AppColors.primary,
                 cancelledColor: _red,
@@ -589,6 +679,12 @@ class _StatusCard extends StatelessWidget {
                   color: _red,
                   label: 'ملغاة',
                   pct: status.cancelledPct,
+                ),
+                const SizedBox(height: 12),
+                _LegendRow(
+                  color: _red,
+                  label: 'رفضتها المحطة',
+                  pct: status.rejectedPct,
                 ),
               ],
             ),

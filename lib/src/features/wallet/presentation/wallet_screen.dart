@@ -499,6 +499,18 @@ class _DuesCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fin = ref.watch(ownerFinanceProvider);
+    // بيانات ناقصة (تحميل أو خطأ صلاحية/اتصال): لا نعرض «صفر مديونية».
+    if (!fin.complete) {
+      return const AppCard(
+        padding: EdgeInsets.all(16),
+        child: Text(
+          'المديونية غير متاحة الآن: تعذّر تحميل الطلبات أو التسويات من '
+          'الخادم. تحقق من الاتصال ثم أعد فتح المحفظة.',
+          key: ValueKey('wallet-finance-incomplete'),
+          style: TextStyle(fontSize: 12.5, height: 1.5),
+        ),
+      );
+    }
     final hasDebt = fin.debt > 0.009;
     final danger = fin.progress >= 0.8;
     return AppCard(

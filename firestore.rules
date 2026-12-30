@@ -369,28 +369,7 @@ service cloud.firestore {
       // الحساب، وطريقة الدفع من المتاح فعلاً، فلا تصل المحطة فاتورة مزوّرة
       // ولا تُحسب العمولة على مبلغ مختلَق.
       allow create: if request.auth != null
-        && (
-          (
-            request.resource.data.customerId == request.auth.uid
-            && request.resource.data.status == 'pending'
-            && request.resource.data.get('isTest', false) == false
-            && isActiveAccount()
-            // بريد مؤكد (مباشرة لا بدالة: ميزانية تعابير الطلب الكبير محدودة).
-            && request.auth.token.email_verified == true
-            // الطلب يذهب لمحطة معتمدة وغير مغلقة فقط، كما في قائمة العميل،
-            // برسوم توصيلها هي وحدها الأدنى لها هي (لا لمحطة أخرى).
-            && stationAcceptsOrder(request.resource.data)
-            && request.resource.data.keys().hasOnly(orderCreateKeys())
-            && request.resource.data.serverCreatedAt == request.time
-            && request.resource.data.statusHistory is list
-            && request.resource.data.statusHistory.size() == 1
-            && request.resource.data.statusHistory[0].status == 'pending'
-            // deliveryFee رقم: يفحصه validOrderContent.
-            && 'location' in request.resource.data
-            && validOrderContent(request.resource.data)
-          )
-          || isAdmin()
-        );
+        && (customerCreatesOrder(request.resource.data) || isAdmin());
 
       // العميل: يلغي قبل التحضير، أو يؤكّد الاستلام بعد الوصول، أو يعدّل
       // طلبه قبل قبوله. وصاحب المحطة: يحدّث حالة الطلب خلال دورة حياته.
@@ -418,7 +397,12 @@ service cloud.firestore {
               || (resource.data.status == 'pending'
                 && request.resource.data.diff(resource.data).affectedKeys()
                   .hasOnly(orderEditKeys())
-                && validOrderContent(request.resource.data))
+                && validOrderContent(request.resource.data)
+                && validLocation(request.resource.data.location)
+                // حدود المحطة تبقى سارية بعد التعديل (لا يُنقص طلب تحت الحد
+                // الأدنى بعد قبول إنشائه).
+                && stationLimitsMet(request.resource.data,
+                  get(/databases/$(database)/documents/stations/$(resource.data.stationId)).data))
             )
           )
           || (
@@ -817,19 +801,67 @@ service cloud.firestore {
         && d.deliveryFee == st.get('deliveryFee', 0)
         // موقع المحطة في الطلب لا يُطابَق هنا: المقارنة تتجاوز حد الألف تعبير
         // لطلب بستة أصناف. التطبيق ينسخه من وثيقة المحطة (فجوة معروفة، مختبرة).
-        && minimumMet(d.items, st.get('minOrderGallons', 0));
+        && stationLimitsMet(d, st);
+    }
+
+    // طلب العميل الجديد. الوثيقة تُمرَّر مرة واحدة (d) بدل تكرار
+    // request.resource.data، توفيراً من حد الألف تعبير للطلب الكبير.
+    function customerCreatesOrder(d) {
+      return d.customerId == request.auth.uid
+        && d.status == 'pending'
+        && !d.get('isTest', false)
+        && activeAccountData(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        // بريد مؤكد (مباشرة لا بدالة).
+        && request.auth.token.email_verified
+        // الطلب يذهب لمحطة معتمدة وغير مغلقة فقط، كما في قائمة العميل،
+        // برسوم توصيلها هي وحدها الأدنى لها هي (لا لمحطة أخرى)، وضمن حدودها.
+        && stationAcceptsOrder(d)
+        && d.keys().hasOnly(orderCreateKeys())
+        && d.serverCreatedAt == request.time
+        // size() على غير القائمة خطأ = رفض.
+        && d.statusHistory.size() == 1
+        && d.statusHistory[0].status == 'pending'
+        // وجهة التوصيل إلزامية (قراءة location غير الموجود خطأ = رفض).
+        && validLocation(d.location)
+        && validOrderContent(d);
+    }
+
+    // حدود المحطة على الطلب كله: عدد الوحدات (أدنى minOrderGallons وأقصى
+    // maxOrderUnits) وقيمة المنتجات قبل التوصيل (minOrderSubtotal و
+    // maxOrderSubtotal). صفر في الحد الأقصى = بلا حد. subtotal نفسه يُطابَق
+    // بالأصناف في validOrderContent.
+    //
+    // حد أقصى غير مضبوط لا يُكتب حقله (التطبيق يحذفه)، فتكفي قيمة افتراضية
+    // أعلى من أي طلب ممكن بدل فرع «صفر = بلا حد» (توفيراً من حد التعبيرات).
+    function stationLimitsMet(d, st) {
+      // كل صنف كميته 1 على الأقل، فعدد الأصناف وحده يكفي غالباً للحد الأدنى
+      // قبل جمع الكميات، والحدود غير المضبوطة لا تُحسب.
+      return ((!('maxOrderUnits' in st)
+            && d.items.size() >= st.get('minOrderGallons', 0))
+          || unitsWithin(itemsQuantity(d.items),
+            st.get('minOrderGallons', 0), st.get('maxOrderUnits', 3000)))
+        // بلا حد: الأدنى 0، والأقصى غير المكتوب أعلى من أي طلب ممكن.
+        && d.subtotal >= st.get('minOrderSubtotal', 0) - 0.0005
+        && d.subtotal <= st.get('maxOrderSubtotal', 1000000) + 0.0005;
     }
 
     function orderableStationData(st) {
-      return st.get('isVerified', false) == true
+      // قيم منطقية تُقرأ مباشرة (قيمة غير منطقية = خطأ = رفض).
+      return st.get('isVerified', false)
         && !st.get('blocked', false)
         // محطة صاحب حساب محذوف: سجل مالي فقط.
         && !st.get('deleted', false)
         // أغلقها صاحبها يدوياً: التطبيق يمنع الطلب منها، والقواعد كذلك.
-        && st.get('isOpen', false) == true
+        && st.get('isOpen', false)
         // صاحبها موقوف (حظر الحساب من لوحة الويب لا يغلق المحطة دائماً):
         // لا يستطيع قبول الطلب، فلا نرسل له طلباً يعلق بانتظاره.
         && ownerAccountActive(st.get('ownerId', ''));
+    }
+
+    // نفس isActiveAccount بقراءة واحدة للملف (ملف غير موجود = خطأ = رفض)،
+    // لمسار إنشاء الطلب حيث حد التعبيرات ضيّق.
+    function activeAccountData(u) {
+      return !u.get('blocked', false) && !u.get('disabled', false);
     }
 
     // ملف صاحب المحطة غير موقوف (ملف غير موجود يجعل القراءة خطأً = رفض).
@@ -935,16 +967,21 @@ service cloud.firestore {
 
     function validLineItem(it, stationId) {
       return it.quantity is int
-        && it.quantity >= 1
-        && it.quantity <= 500
-        && validLinePrice(it.price,
+        && validLinePrice(it,
           get(/databases/$(database)/documents/stations/$(stationId)/products/$(it.productId)).data);
     }
 
-    function validLinePrice(price, product) {
-      return price == product.price
-        && product.get('published', true) == true
-        && product.get('isAvailable', true) == true;
+    // السعر الحالي، والمنتج منشور ومتوفّر، والكمية ضمن حدود المنتج (أدنى
+    // minQuantity، وأقصى maxQuantity إن لم يكن صفراً).
+    function validLinePrice(it, product) {
+      // published/isAvailable قيم منطقية (validProductData)، فتُقرأ مباشرة.
+      // حدود الكمية تحلّ محل الحد التقني 1..500: minQuantity >= 1 دائماً،
+      // وmaxQuantity <= 500 دائماً، وبلا حد أقصى خاص لا يُكتب الحقل (500).
+      return it.price == product.price
+        && product.get('published', true)
+        && product.get('isAvailable', true)
+        && it.quantity >= product.get('minQuantity', 1)
+        && it.quantity <= product.get('maxQuantity', 500);
     }
 
     // مجموع الأصناف بنفس ترتيب جمع التطبيق (Order.subtotal)، مكتوب مباشرة
@@ -956,51 +993,46 @@ service cloud.firestore {
     }
 
 
-    // عدد القطع في طلب حتى 5 أصناف (مجموع الكميات)، مجموعاً حسب العدد مباشرة
-    // بلا شرط لكل صنف، توفيراً من حد الألف تعبير.
+    // مجموع الوحدات يُحسب مرة واحدة ويُقارن بالحدّين.
+    function unitsWithin(units, minimum, maximum) {
+      return units >= minimum && units <= maximum;
+    }
+
+    // عدد الوحدات في الطلب (مجموع الكميات) حتى 6 أصناف، مجموعاً حسب العدد
+    // مباشرة بلا شرط لكل صنف، توفيراً من حد الألف تعبير.
     function itemsQuantity(items) {
       return items.size() == 1 ? items[0].quantity
         : items.size() == 2 ? items[0].quantity + items[1].quantity
         : items.size() == 3 ? items[0].quantity + items[1].quantity + items[2].quantity
         : items.size() == 4 ? items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity
-        : items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity + items[4].quantity;
+        : items.size() == 5 ? items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity + items[4].quantity
+        : items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity + items[4].quantity + items[5].quantity;
     }
 
-    // الحد الأدنى للطلب (minOrderGallons، بالقطع) لمحطة الطلب.
-    //
-    // حد الألف تعبير: كل صنف كميته 1 على الأقل، فعدد الأصناف وحده يكفي غالباً
-    // (حدود المحطات الحالية 1 إلى 6)، ويُجمع عدد القطع لطلب حتى 5 أصناف.
-    // طلب بستة أصناف فيه 6 قطع على الأقل؛ وإن كان حد المحطة أعلى من 6 يفرضه
-    // التطبيق وحده لهذه الحالة (لا نرفض طلباً صحيحاً لتجاوز الحد).
-    function minimumMet(items, minimum) {
-      return items.size() >= minimum
-        || items.size() >= maxOrderLines()
-        || itemsQuantity(items) >= minimum;
-    }
+
 
     // فاتورة الطلب كما يحسبها التطبيق: أصناف صحيحة، مجموعها = subtotal،
     // والإجمالي = المجموع + التوصيل (لا خصومات بعد: لا نظام كوبونات)،
     // والدفع نقداً أو POS عند الاستلام فقط (المحفظة والبطاقة غير مفعّلتين).
     function validOrderContent(d) {
       let items = d.items;
+      let sid = d.stationId;
       return items is list
         && items.size() >= 1
         && items.size() <= maxOrderLines()
-        && validLine(items, 0, d.stationId) && validLine(items, 1, d.stationId)
-        && validLine(items, 2, d.stationId) && validLine(items, 3, d.stationId)
-        && validLine(items, 4, d.stationId) && validLine(items, 5, d.stationId)
-        && d.subtotal is number
+        && validLine(items, 0, sid) && validLine(items, 1, sid)
+        && validLine(items, 2, sid) && validLine(items, 3, sid)
+        && validLine(items, 4, sid) && validLine(items, 5, sid)
+        // قيمة غير رقمية في subtotal/total/deliveryFee تجعل الطرح خطأً = رفض،
+        // ورسوم التوصيل تُطابَق برسوم المحطة عند الإنشاء ولا تُعدَّل بعده
+        // (ليست من orderEditKeys)، فلا نكرّر فحص النوع (حد التعبيرات).
         && math.abs(d.subtotal - itemsSubtotal(items)) < 0.001
         && d.get('discount', 0) == 0
-        && d.deliveryFee is number
-        && d.deliveryFee >= 0
-        && d.total is number
         && validFloor(d)
         && math.abs(d.total - (d.subtotal + d.deliveryFee + d.get('floorFee', 0))) < 0.001
         && d.get('paymentMethod', 'cash') in ['cash', 'pos']
         && d.get('note', '') is string
-        && d.get('note', '').size() <= 1000
-        && validOrderLocation(d);
+        && d.get('note', '').size() <= 1000;
     }
 
     // التوصيل للطابق مرة واحدة للطلب: بلا طابق لا رسوم، ومع طابق رسوم منتج
@@ -1018,13 +1050,10 @@ service cloud.firestore {
     }
 
     // إحداثيات وجهة التوصيل أرقام في نطاقها (إن وُجدت).
-    function validOrderLocation(d) {
-      return !('location' in d) || (
-        d.location is map
-        && d.location.lat is number && d.location.lng is number
-        && d.location.lat >= -90 && d.location.lat <= 90
-        && d.location.lng >= -180 && d.location.lng <= 180
-      );
+    // math.abs على غير رقم (أو location غير خريطة/بلا lat) خطأ = رفض، فلا
+    // حاجة لفحص الأنواع على حدة (حد التعبيرات).
+    function validLocation(loc) {
+      return math.abs(loc.lat) <= 90 && math.abs(loc.lng) <= 180;
     }
 
     // حقول المحطة التي يضبطها المشرف وحده.
@@ -1059,7 +1088,8 @@ service cloud.firestore {
     function validProductData(d) {
       return d.keys().hasOnly(['name', 'description', 'price', 'category',
           'isAvailable', 'imageUrl', 'packageSize', 'sizeUnit', 'freeShipping',
-          'floorDeliveryAvailable', 'floorDeliveryFee', 'published'])
+          'floorDeliveryAvailable', 'floorDeliveryFee', 'published',
+          'minQuantity', 'maxQuantity'])
         && d.name is string && d.name.size() >= 1 && d.name.size() <= 200
         && d.price is number && d.price >= 0 && d.price <= 1000
         && d.get('description', '') is string
@@ -1074,7 +1104,15 @@ service cloud.firestore {
         && d.get('floorDeliveryAvailable', false) is bool
         && d.get('floorDeliveryFee', 0) is number
         && d.get('floorDeliveryFee', 0) >= 0
-        && d.get('floorDeliveryFee', 0) <= 100;
+        && d.get('floorDeliveryFee', 0) <= 100
+        // حدود الكمية لكل طلب (بوحدة البيع): أدنى 1..500، وأقصى 0 (بلا حد)
+        // أو بين الأدنى و500.
+        && d.get('minQuantity', 1) is int
+        && d.get('minQuantity', 1) >= 1 && d.get('minQuantity', 1) <= 500
+        // أقصى (إن كُتب): بين الأدنى و500. بلا حد أقصى لا يُكتب الحقل.
+        && d.get('maxQuantity', 500) is int
+        && d.get('maxQuantity', 500) >= d.get('minQuantity', 1)
+        && d.get('maxQuantity', 500) <= 500;
     }
 
     // حقول المحطة التي يراها العميل وتدخل في الطلب (رسوم التوصيل تُطابَق مع
@@ -1089,6 +1127,14 @@ service cloud.firestore {
         && d.get('deliveryFee', 0) >= 0 && d.get('deliveryFee', 0) <= 100
         && d.get('minOrderGallons', 0) is int
         && d.get('minOrderGallons', 0) >= 0 && d.get('minOrderGallons', 0) <= 500
+        // حدود الطلب الاختيارية (0 = بلا حد): أقصى وحدات، وأدنى/أقصى قيمة
+        // منتجات بالدينار.
+        && d.get('maxOrderUnits', 1) is int
+        && d.get('maxOrderUnits', 1) >= 1 && d.get('maxOrderUnits', 1) <= 3000
+        && d.get('minOrderSubtotal', 0) is number
+        && d.get('minOrderSubtotal', 0) >= 0 && d.get('minOrderSubtotal', 0) <= 1000
+        && d.get('maxOrderSubtotal', 1) is number
+        && d.get('maxOrderSubtotal', 1) > 0 && d.get('maxOrderSubtotal', 1) <= 10000
         && d.get('etaMinFrom', 0) is int && d.get('etaMinFrom', 0) >= 0
         && d.get('etaMinTo', 0) is int && d.get('etaMinTo', 0) >= 0
         && d.get('isOpen', false) is bool

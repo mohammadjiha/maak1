@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:maak/src/features/auth/application/auth_providers.dart';
+import 'package:maak/src/features/onboarding/application/onboarding_providers.dart';
 import 'package:maak/src/features/drivers/presentation/driver_home_screen.dart';
 import 'package:maak/src/features/drivers/application/driver_providers.dart';
 import 'package:maak/src/features/drivers/data/driver_repository.dart';
@@ -8,22 +11,23 @@ import 'package:maak/src/features/drivers/domain/station_driver.dart';
 import 'package:maak/src/features/orders/data/order_repository.dart';
 import 'package:maak/src/features/orders/domain/order.dart';
 
-Order _order(String id, OrderStatus status,
-        {String customer = 'c1', String summary = 'شارع 1 — زهران، عمّان'}) =>
-    Order(
-      id: id,
-      customerId: customer,
-      stationId: 's1',
-      stationName: 'S1',
-      items: const [
-        OrderItem(productId: 'p', name: 'ماء', price: 1, quantity: 2),
-      ],
-      deliveryFee: 0,
-      status: status,
-      addressLabel: 'المنزل',
-      addressSummary: summary,
-      createdAt: DateTime(2026, 1, 1),
-    );
+Order _order(
+  String id,
+  OrderStatus status, {
+  String customer = 'c1',
+  String summary = 'شارع 1 — زهران، عمّان',
+}) => Order(
+  id: id,
+  customerId: customer,
+  stationId: 's1',
+  stationName: 'S1',
+  items: const [OrderItem(productId: 'p', name: 'ماء', price: 1, quantity: 2)],
+  deliveryFee: 0,
+  status: status,
+  addressLabel: 'المنزل',
+  addressSummary: summary,
+  createdAt: DateTime(2026, 1, 1),
+);
 
 void main() {
   group('دعوات المندوبين', () {
@@ -33,18 +37,24 @@ void main() {
       expect(code.length, 8);
 
       final station = await repo.join(
-          code: code.toLowerCase(), uid: 'd1', name: 'أحمد', phone: '079');
+        code: code.toLowerCase(),
+        uid: 'd1',
+        name: 'أحمد',
+        phone: '079',
+      );
       expect(station, 's1');
       expect(repo.links['d1'], 's1');
       final d = await repo.watchDriver('s1', 'd1').first;
       expect(d?.active, isTrue);
 
       expect(
-          () => repo.join(code: code, uid: 'd2', name: 'x', phone: ''),
-          throwsA(isA<InviteException>()));
+        () => repo.join(code: code, uid: 'd2', name: 'x', phone: ''),
+        throwsA(isA<InviteException>()),
+      );
       expect(
-          () => repo.join(code: 'WRONG123', uid: 'd2', name: 'x', phone: ''),
-          throwsA(isA<InviteException>()));
+        () => repo.join(code: 'WRONG123', uid: 'd2', name: 'x', phone: ''),
+        throwsA(isA<InviteException>()),
+      );
     });
 
     test('الإيقاف والترك', () async {
@@ -130,44 +140,57 @@ void main() {
 
   test('تجميع الطلبات حسب المنطقة من لقطة العنوان', () {
     expect(orderArea(_order('x', OrderStatus.ready)), 'زهران');
-    expect(orderArea(_order('y', OrderStatus.ready, summary: 'عمّان')),
-        'بدون منطقة');
+    expect(
+      orderArea(_order('y', OrderStatus.ready, summary: 'عمّان')),
+      'بدون منطقة',
+    );
   });
 
   test('«جاهز» مسموح من الطريق (تعذّر التوصيل)', () {
-    expect(OrderStatus.ready.allowedFrom,
-        containsAll([OrderStatus.onTheWay, OrderStatus.arrived]));
+    expect(
+      OrderStatus.ready.allowedFrom,
+      containsAll([OrderStatus.onTheWay, OrderStatus.arrived]),
+    );
   });
 
   group('واجهة المندوب', () {
-    Future<void> pump(WidgetTester tester,
-        {StationDriver? record, List<Order> orders = const []}) async {
-      await tester.pumpWidget(ProviderScope(
-        overrides: [
-          myDriverStationIdProvider.overrideWithValue('s1'),
-          myDriverRecordProvider.overrideWith((_) => Stream.value(record)),
-          myDriverOrdersProvider.overrideWith((_) => Stream.value(orders)),
-        ],
-        child: const MaterialApp(home: DriverHomeScreen()),
-      ));
+    Future<void> pump(
+      WidgetTester tester, {
+      StationDriver? record,
+      List<Order> orders = const [],
+    }) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            myDriverStationIdProvider.overrideWithValue('s1'),
+            myDriverRecordProvider.overrideWith((_) => Stream.value(record)),
+            myDriverOrdersProvider.overrideWith((_) => Stream.value(orders)),
+          ],
+          child: const MaterialApp(home: DriverHomeScreen()),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
     testWidgets('يعرض الطلبات المسندة وزر «ابدأ التوصيل»', (tester) async {
-      await pump(tester,
-          record: const StationDriver(uid: 'd1', name: 'أحمد'),
-          orders: [
-            _order('r1', OrderStatus.ready).copyWith(customerName: 'سارة'),
-          ]);
+      await pump(
+        tester,
+        record: const StationDriver(uid: 'd1', name: 'أحمد'),
+        orders: [
+          _order('r1', OrderStatus.ready).copyWith(customerName: 'سارة'),
+        ],
+      );
       expect(find.text('الطلبات المسندة إليك'), findsOneWidget);
       expect(find.textContaining('سارة'), findsOneWidget);
       expect(find.text('ابدأ التوصيل'), findsOneWidget);
     });
 
     testWidgets('المندوب الموقوف لا يرى أي طلب', (tester) async {
-      await pump(tester,
-          record: const StationDriver(uid: 'd1', name: 'أحمد', active: false),
-          orders: [_order('r1', OrderStatus.ready)]);
+      await pump(
+        tester,
+        record: const StationDriver(uid: 'd1', name: 'أحمد', active: false),
+        orders: [_order('r1', OrderStatus.ready)],
+      );
       expect(find.text('حسابك كمندوب موقوف مؤقتاً'), findsOneWidget);
       expect(find.text('ابدأ التوصيل'), findsNothing);
     });
@@ -175,6 +198,39 @@ void main() {
     testWidgets('المندوب المحذوف يعود لحساب عادي', (tester) async {
       await pump(tester);
       expect(find.text('لم تعد مندوباً لهذه المحطة'), findsOneWidget);
+    });
+
+    testWidgets('المندوب يبدّل لوضع العميل بنفس حسابه، ويُحفظ اختياره', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          authStateProvider.overrideWithValue(const AsyncData('d1')),
+          myDriverStationIdProvider.overrideWithValue('s1'),
+          myDriverRecordProvider.overrideWith(
+            (_) => Stream.value(const StationDriver(uid: 'd1', name: 'أحمد')),
+          ),
+          myDriverOrdersProvider.overrideWith((_) => Stream.value(const [])),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: DriverHomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(driverCustomerModeProvider), isFalse);
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('التبديل لوضع العميل'));
+      await tester.pumpAndSettle();
+      expect(container.read(driverCustomerModeProvider), isTrue);
+      expect(prefs.getBool('driver_customer_mode_d1'), isTrue);
     });
   });
 }

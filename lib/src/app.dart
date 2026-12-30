@@ -281,8 +281,10 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
                       ? const OwnerGate()
                       : !ref.watch(emailConfirmedProvider)
                           ? const ConfirmEmailScreen()
-                          // مندوب محطة (انضم بدعوة): واجهة التوصيل وحدها.
-                          : ref.watch(myDriverStationIdProvider) != null
+                          // مندوب محطة (انضم بدعوة): واجهة التوصيل، ويبدّل
+                          // متى شاء لواجهة العميل بنفس حسابه وبياناته.
+                          : ref.watch(myDriverStationIdProvider) != null &&
+                                  !ref.watch(driverCustomerModeProvider)
                               ? const DriverHomeScreen()
                               : const CustomerShell(),
         );

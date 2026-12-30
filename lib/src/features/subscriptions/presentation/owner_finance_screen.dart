@@ -29,6 +29,21 @@ class OwnerFinanceScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (!fin.complete)
+            Container(
+              key: const ValueKey('finance-incomplete'),
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.warningSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'تعذّر تحميل كل الطلبات أو التسويات من الخادم الآن، فالأرقام '
+                'أدناه قد تكون ناقصة. تحقق من الاتصال ثم افتح الصفحة مجدداً.',
+                style: TextStyle(fontSize: 12.5, height: 1.5),
+              ),
+            ),
           // بطاقة المديونية الرئيسية
           Container(
             padding: const EdgeInsets.all(20),

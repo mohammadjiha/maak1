@@ -8,6 +8,7 @@ import '../../../core/ui/app_snack.dart';
 import '../application/cart_providers.dart';
 import '../application/station_providers.dart';
 import '../domain/product.dart';
+import '../domain/order_limits.dart';
 import '../../../core/persistence/screen_journal.dart';
 
 class ProductDetailsScreen extends ConsumerStatefulWidget {
@@ -28,7 +29,8 @@ class ProductDetailsScreen extends ConsumerStatefulWidget {
 }
 
 class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
-  int _quantity = 1;
+  /// الكمية المختارة للإضافة. تبدأ بأقل كمية للمنتج (والقاعدة معروضة).
+  late int _quantity = widget.product.minQuantity;
 
   @override
   Widget build(BuildContext context) {
@@ -117,16 +119,28 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
             ],
           ),
           SizedBox(height: context.scale(16)),
-          Text(
-            product.description.isEmpty
-                ? 'مياه نقية مفلترة وخاضعة لأعلى معايير الجودة، مثالية للاستخدام المنزلي والمكتبي.'
-                : product.description,
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-              height: 1.6,
+          // بلا وصف من المحطة لا نعرض وصفاً مختلَقاً عن المنتج.
+          if (product.description.isNotEmpty)
+            Text(
+              product.description,
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppColors.textSecondary,
+                height: 1.6,
+              ),
             ),
-          ),
+          if (productQuantityRule(product).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              productQuantityRule(product),
+              key: const ValueKey('product-quantity-rule'),
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primaryDark,
+              ),
+            ),
+          ],
           SizedBox(height: context.scale(24)),
           Row(
             children: [
@@ -171,7 +185,10 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                 _QuantitySelector(
                   quantity: _quantity,
                   onChanged: (val) {
-                    if (val > 0) {
+                    final cap = product.maxQuantity > 0
+                        ? product.maxQuantity
+                        : kMaxLineQuantity;
+                    if (val > 0 && val <= cap) {
                       setState(() => _quantity = val);
                     }
                   },
@@ -195,6 +212,21 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                     final currentQty = ref
                         .read(cartProvider(widget.stationId).notifier)
                         .quantityOf(product.id);
+                    final target = currentQty + _quantity;
+                    if (target < product.minQuantity) {
+                      showAppSnack(
+                          context,
+                          'أقل كمية من «${product.name}» في الطلب '
+                          '${product.minQuantity}.',
+                          type: SnackType.error);
+                      return;
+                    }
+                    if (product.maxQuantity > 0 &&
+                        target > product.maxQuantity) {
+                      showAppSnack(context, maxQuantityMessage(product),
+                          type: SnackType.error);
+                      return;
+                    }
                     final added = ref
                         .read(cartProvider(widget.stationId).notifier)
                         .setQuantity(

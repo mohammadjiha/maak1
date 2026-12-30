@@ -3,7 +3,7 @@
 // وانتقال حالة يُرفض إن لم يطابق المحطة ودورة حياة الطلب.
 // التشغيل: cd tool/rules_test && npm install && npm run test:orders
 import {initializeTestEnvironment, assertFails, assertSucceeds} from '@firebase/rules-unit-testing';
-import {doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where,
+import {doc, setDoc, deleteField, updateDoc, getDoc, getDocs, collection, query, where,
   serverTimestamp, runTransaction, arrayUnion} from 'firebase/firestore';
 import {readFileSync} from 'fs';
 
@@ -12,7 +12,7 @@ const env = await initializeTestEnvironment({projectId: 'demo-maak-orders',
 let pass = 0, fail = 0;
 const t = async (name, p) => {
   try { await p; pass++; console.log('PASS', name); }
-  catch (e) { fail++; console.log('FAIL', name, String(e.message).slice(0, 200)); }
+  catch (e) { fail++; console.log('FAIL', name, String(e.message).slice(0, process.env.FULL ? 5000 : 200)); }
 };
 const profile = (type, extra = {}) => ({fullName: 'Test Person', accountType: type, city: 'a', region: 'b', ...extra});
 
@@ -70,6 +70,14 @@ const order = (over = {}) => {
   };
 };
 let n = 0;
+// رفض حقيقي بالقاعدة، لا بتجاوز حد الألف تعبير (وإلا نجح اختبار الرفض صدفة).
+const denied = async p => {
+  try { await p; } catch (e) {
+    if (String(e.message).includes('maximum of 1000') && !/false for '(create|update)'/.test(String(e.message))) { if (process.env.DBG) console.log('DBG', e.message); throw new Error('rule budget exceeded, not a real denial'); }
+    return;
+  }
+  throw new Error('expected denial');
+};
 const place = (db, data) => setDoc(doc(db, `orders/t${n++}`), data);
 const seed = async (id, data) => env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), `orders/${id}`), data));
 
@@ -152,7 +160,7 @@ for (const [lines, withFloor] of [[5, false], [4, true], [3, true]]) {
     finally { await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 2})); }
   })()));
 }
-await t('known gap: 6 lines × 1 piece at a station with minimum 9 passes the rules (app enforces)', assertSucceeds((async () => {
+await t('6 lines × 1 piece at a station with minimum 9 is rejected (gap closed)', denied((async () => {
   await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 9}));
   try { await place(custA, order({items: six})); }
   finally { await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), {minOrderGallons: 2})); }
@@ -234,6 +242,80 @@ await t('customer cannot cancel after acceptance', assertFails(step(custA, 'C2',
 await t('customer list query for own orders works', assertSucceeds(getDocs(query(collection(custA, 'orders'), where('customerId', '==', 'custA')))));
 await t('customer cannot list another customer\'s orders', assertFails(getDocs(query(collection(custB, 'orders'), where('customerId', '==', 'custA')))));
 await t('station list query for own orders works', assertSucceeds(getDocs(query(collection(ownA, 'orders'), where('stationId', '==', 'stA')))));
+
+console.log('— حدود الكمية لكل منتج وحدود الطلب للمحطة —');
+const setStation = data => env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stA'), data));
+const setProduct = (id, data) => env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), `stations/stA/products/${id}`), data));
+const withLimits = async (station, products, fn) => {
+  await setStation(station);
+  for (const [id, data] of Object.entries(products)) await setProduct(id, data);
+  try { return await fn(); } finally {
+    await setStation({minOrderGallons: 2, maxOrderUnits: deleteField(), minOrderSubtotal: deleteField(), maxOrderSubtotal: deleteField()});
+    for (const id of Object.keys(products)) await setProduct(id, {minQuantity: deleteField(), maxQuantity: deleteField()});
+  }
+};
+await t('product minimum 2: quantity 2 accepted', assertSucceeds(withLimits({}, {p1: {minQuantity: 2}},
+  () => place(custA, order({items: [line('p1', 0.35, 2)]})))));
+await t('product minimum 2: quantity 1 rejected', denied(withLimits({minOrderGallons: 1}, {p1: {minQuantity: 2}},
+  () => place(custA, order({items: [line('p1', 0.35, 1)]})))));
+await t('product maximum 10: quantity 10 accepted', assertSucceeds(withLimits({}, {p1: {maxQuantity: 10}},
+  () => place(custA, order({items: [line('p1', 0.35, 10)]})))));
+await t('product maximum 10: quantity 11 rejected', denied(withLimits({}, {p1: {maxQuantity: 10}},
+  () => place(custA, order({items: [line('p1', 0.35, 11)]})))));
+await t('product without limits keeps the technical cap (501 rejected)', denied(
+  place(custA, order({items: [line('p1', 0.35, 501)]}))));
+await t('station max units 10: 10 units accepted', assertSucceeds(withLimits({maxOrderUnits: 10}, {},
+  () => place(custA, order({items: [line('p1', 0.35, 8), line('p2', 2.5, 2)]})))));
+await t('station max units 10: 11 units rejected', denied(withLimits({maxOrderUnits: 10}, {},
+  () => place(custA, order({items: [line('p1', 0.35, 9), line('p2', 2.5, 2)]})))));
+await t('station min subtotal 6.40: exactly 6.40 accepted', assertSucceeds(withLimits({minOrderSubtotal: 6.4}, {},
+  () => place(custA, order()))));
+await t('station min subtotal 6.50: 6.40 rejected (delivery fee does not count)', denied(withLimits({minOrderSubtotal: 6.5}, {},
+  () => place(custA, order()))));
+await t('station max subtotal 6.00: 6.40 rejected', denied(withLimits({maxOrderSubtotal: 6}, {},
+  () => place(custA, order()))));
+const sixLim = [line('m0f', 1, 2), ...Array.from({length: 5}, (_, i) => line(`m${i}`, 1, 2))];
+const allLimits = {minOrderGallons: 12, maxOrderUnits: 12, minOrderSubtotal: 12, maxOrderSubtotal: 12};
+const prodLimits = Object.fromEntries(['m0f', 'm0', 'm1', 'm2', 'm3', 'm4'].map(id => [id, {minQuantity: 2, maxQuantity: 2}]));
+await t('worst case: 6 lines + floor + every station and product limit stays within the rule budget',
+  assertSucceeds(withLimits(allLimits, prodLimits,
+    () => place(custA, {...order({items: sixLim}), floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: 12.5 + 0.25}))));
+await t('worst case: 13 units against a 12-unit station limit is a real denial',
+  denied(withLimits({...allLimits, maxOrderSubtotal: 13}, {}, () => {
+    const items = [line('m0f', 1, 3), ...Array.from({length: 5}, (_, i) => line(`m${i}`, 1, 2))];
+    return place(custA, {...order({items}), floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: 13.5 + 0.25});
+  })));
+await t('worst case 6-line edit with every limit stays within the rule budget', assertSucceeds(withLimits({}, {}, async () => {
+  await place(custA, order({items: sixLim}));
+  const id = `t${n - 1}`;
+  await setStation(allLimits);
+  for (const [pid, data] of Object.entries(prodLimits)) await setProduct(pid, data);
+  await updateDoc(doc(custA, `orders/${id}`), {items: sixLim, subtotal: 12, total: 12.5, note: 'x', editedAt: 'e2'});
+})));
+await t('edit cannot drop the order under the station minimum', denied(withLimits({}, {}, async () => {
+  await place(custA, order({items: [line('p1', 0.35, 4), line('p2', 2.5, 2)]}));
+  const id = `t${n - 1}`;
+  await setStation({minOrderGallons: 6});
+  await updateDoc(doc(custA, `orders/${id}`), {items: [line('p1', 0.35, 1)], subtotal: 0.35, total: 0.85, editedAt: 'e3'});
+})));
+console.log('— حقول الحدود كما يكتبها صاحب المحطة —');
+const prodDoc = extra => ({name: 'P', description: '', price: 1, category: 'gallon', isAvailable: true, imageUrl: '',
+  packageSize: 0, sizeUnit: 'لتر', freeShipping: false, floorDeliveryAvailable: false, floorDeliveryFee: 0, published: true, ...extra});
+await t('owner saves product with min 2 / max 10', assertSucceeds(setDoc(doc(ownA, 'stations/stA/products/lim1'), prodDoc({minQuantity: 2, maxQuantity: 10}))));
+await t('owner cannot save max below min', denied(setDoc(doc(ownA, 'stations/stA/products/lim2'), prodDoc({minQuantity: 5, maxQuantity: 3}))));
+await t('owner cannot save min 0', denied(setDoc(doc(ownA, 'stations/stA/products/lim3'), prodDoc({minQuantity: 0}))));
+await t('owner cannot save max above 500', denied(setDoc(doc(ownA, 'stations/stA/products/lim4'), prodDoc({maxQuantity: 501}))));
+await t('owner cannot save fractional min', denied(setDoc(doc(ownA, 'stations/stA/products/lim5'), prodDoc({minQuantity: 1.5}))));
+await t('owner sets station order limits', assertSucceeds(updateDoc(doc(ownA, 'stations/stA'),
+  {minOrderGallons: 5, maxOrderUnits: 50, minOrderSubtotal: 4, maxOrderSubtotal: 200})));
+await t('owner clears the optional maxima (deleted fields)', assertSucceeds(updateDoc(doc(ownA, 'stations/stA'),
+  {minOrderGallons: 2, maxOrderUnits: deleteField(), minOrderSubtotal: 0, maxOrderSubtotal: deleteField()})));
+await t('owner cannot set max units above 3000', denied(updateDoc(doc(ownA, 'stations/stA'), {maxOrderUnits: 3001})));
+await t('owner cannot set max units 0 (unset = delete the field)', denied(updateDoc(doc(ownA, 'stations/stA'), {maxOrderUnits: 0})));
+await t('owner cannot set a negative minimum subtotal', denied(updateDoc(doc(ownA, 'stations/stA'), {minOrderSubtotal: -1})));
+await t('owner cannot set fractional max units', denied(updateDoc(doc(ownA, 'stations/stA'), {maxOrderUnits: 2.5})));
+await t('customer cannot change station limits', denied(updateDoc(doc(custA, 'stations/stA'), {minOrderGallons: 0})));
+await t('customer cannot change product limits', denied(updateDoc(doc(custA, 'stations/stA/products/p1'), {maxQuantity: 500})));
 
 console.log('— تعديل الطلب المعلّق —');
 await seed('E1', base);

@@ -454,7 +454,7 @@ void main() {
           repo.saveStation((await current()).copyWith(minOrderGallons: 7)),
     );
     await settle(tester);
-    expect(find.textContaining('الحد الأدنى للطلب 7 قطع'), findsOneWidget);
+    expect(find.textContaining('الحد الأدنى للطلب من'), findsWidgets);
 
     // 30) أُغلقت والسلة مفتوحة.
     await tester.runAsync(

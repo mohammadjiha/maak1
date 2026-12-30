@@ -34,6 +34,7 @@ import '../../subscriptions/presentation/owner_finance_screen.dart';
 import '../../announcements/announcements.dart';
 import '../../drivers/presentation/join_as_driver_screen.dart';
 import '../../drivers/presentation/station_drivers_screen.dart';
+import '../../drivers/application/driver_providers.dart';
 import '../../account_type/domain/account_type.dart';
 import '../application/profile_providers.dart';
 import '../domain/user_profile.dart';
@@ -198,16 +199,21 @@ class ProfileScreen extends ConsumerWidget {
                       icon: Icons.mark_email_read_outlined,
                       onTap: () => _confirmEmail(context, ref),
                     ),
-                  _SettingsTile(
-                    title: 'العناوين المحفوظة',
-                    icon: Icons.place_outlined,
-                    onTap: () => push(const AddressListScreen()),
-                  ),
-                  _SettingsTile(
-                    title: 'طرق الدفع',
-                    icon: Icons.account_balance_wallet_outlined,
-                    onTap: () => push(const PaymentMethodsScreen()),
-                  ),
+                  // عناوين التوصيل وطرق الدفع للطلب كعميل. حساب صاحب المحطة لا
+                  // يطلب من التطبيق، وموقع محطته الرسمي في «بيانات المحطة»
+                  // (لا علاقة له بهذه العناوين).
+                  if (isCustomer) ...[
+                    _SettingsTile(
+                      title: 'العناوين المحفوظة',
+                      icon: Icons.place_outlined,
+                      onTap: () => push(const AddressListScreen()),
+                    ),
+                    _SettingsTile(
+                      title: 'طرق الدفع',
+                      icon: Icons.account_balance_wallet_outlined,
+                      onTap: () => push(const PaymentMethodsScreen()),
+                    ),
+                  ],
                   _SettingsTile(
                     title: 'سجل المدفوعات',
                     icon: Icons.receipt_outlined,
@@ -270,7 +276,17 @@ class ProfileScreen extends ConsumerWidget {
               const _GroupTitle('التوصيل'),
               _SettingsGroup(
                 children: [
-                  if (isCustomer)
+                  if (isCustomer &&
+                      ref.watch(myDriverStationIdProvider) != null)
+                    _SettingsTile(
+                      title: 'التبديل لوضع المندوب',
+                      subtitle: 'طلبات التوصيل المسندة إليك',
+                      icon: Icons.delivery_dining_outlined,
+                      onTap: () => ref
+                          .read(driverCustomerModeProvider.notifier)
+                          .set(false),
+                    )
+                  else if (isCustomer)
                     _SettingsTile(
                       title: 'الانضمام كمندوب توصيل',
                       subtitle: 'برمز دعوة من صاحب المحطة',

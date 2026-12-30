@@ -8,6 +8,7 @@ import '../../../core/ui/app_errors.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../application/profile_providers.dart';
 import '../domain/jordan_place_match.dart';
+import '../../account_type/domain/account_type.dart';
 import '../domain/user_profile.dart';
 import 'widgets/jordan_place_fields.dart';
 
@@ -144,7 +145,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               }),
             ),
             SizedBox(height: context.scale(16)),
-            // موقع التوصيل صار يُدار من دفتر العناوين فقط (مصدر واحد).
+            // موقع التوصيل صار يُدار من دفتر العناوين فقط (مصدر واحد). صاحب
+            // المحطة لا يطلب كعميل، وموقع محطته في «بيانات المحطة».
+            if (widget.profile.accountType != AccountType.stationOwner)
             Container(
               decoration: BoxDecoration(
                 color: Colors.white,
