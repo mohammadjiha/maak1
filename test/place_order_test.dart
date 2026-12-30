@@ -66,6 +66,26 @@ void main() {
     expect(container.read(cartProvider(station.id)), isEmpty);
   });
 
+  test('الطلب الجديد بلا موقع مندوب، وموقع المحطة نسخة من موقعها المسجّل',
+      () async {
+    container.read(cartProvider(station.id).notifier)
+      ..setQuantity(demoProducts[0], 4)
+      ..setQuantity(demoProducts[1], 1);
+
+    final order = await submit();
+
+    expect(order, isNotNull);
+    final map = order!.toMap();
+    // لا «مركبة» عند المحطة قبل أن يبدأ أحد التوصيل فعلاً.
+    expect(map.containsKey('driverLocation'), isFalse);
+    expect(order.driverLat, isNull);
+    // موقع المحطة الثابت منفصل تماماً عن موقع المندوب وعن عنوان العميل.
+    expect(map['stationLocation'],
+        {'lat': station.latitude, 'lng': station.longitude});
+    expect(map['location'],
+        {'lat': _address.latitude, 'lng': _address.longitude});
+  });
+
   test('سعر تغيّر بعد إضافته للسلة: لا يُرسل الطلب ويُحدَّث السعر', () async {
     const stale = Product(
       id: 'gallon5',

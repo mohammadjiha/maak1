@@ -68,3 +68,4 @@ tool/rules_test/node_modules/
 # أسرار الدوال المحلية (المحاكي) ونماذج اختبار تنبيه الدخول
 functions/.secret.local
 tool/rules_test/*_sample.html
+test/rules/node_modules/

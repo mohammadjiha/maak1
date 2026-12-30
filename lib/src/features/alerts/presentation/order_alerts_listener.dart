@@ -200,6 +200,7 @@ class _CustomerAlertsListenerState
 
   static const _notable = {
     OrderStatus.preparing,
+    OrderStatus.ready,
     OrderStatus.onTheWay,
     OrderStatus.arrived,
     OrderStatus.delivered,
@@ -243,6 +244,19 @@ class _CustomerAlertsListenerState
             'محطة ${o.stationName} قبلت طلبك ${o.displayNumber} وبدأت تجهيزه',
             AlertKind.accepted,
           ),
+        OrderStatus.ready => (
+            'طلبك جاهز للتوصيل',
+            'جهّزت محطة ${o.stationName} طلبك ${o.displayNumber} وسيخرج للتوصيل قريباً',
+            AlertKind.accepted,
+          ),
+        // رفض المحطة قبل القبول (لم يمرّ الطلب بالتجهيز) ≠ إلغاء بعده.
+        OrderStatus.cancelled
+            when o.cancelledByStation && previous == OrderStatus.pending.name =>
+          (
+            'تعذّر قبول طلبك',
+            'لم تتمكن محطة ${o.stationName} من قبول الطلب ${o.displayNumber}$reason',
+            AlertKind.cancelled,
+          ),
         OrderStatus.cancelled => (
             o.cancelledBySystem ? 'أُلغي طلبك تلقائياً' : 'أُلغي طلبك',
             o.cancelledBySystem
@@ -264,7 +278,9 @@ class _CustomerAlertsListenerState
           ),
         OrderStatus.delivered => (
             'تم توصيل طلبك',
-            'أكّدت محطة ${o.stationName} تسليم الطلب ${o.displayNumber}',
+            o.deliveredBy == 'admin'
+                ? 'سُجّل طلبك ${o.displayNumber} «تم التوصيل»'
+                : 'أكّدت محطة ${o.stationName} تسليم الطلب ${o.displayNumber}',
             AlertKind.delivered,
           ),
         _ => ('', '', AlertKind.general),

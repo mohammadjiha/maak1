@@ -293,6 +293,9 @@ exports.onOrderStatusChange = onDocumentUpdated(
         case "preparing":
           return toCustomer("قُبل طلبك",
               `محطة ${station} قبلت طلبك ${num(o)} وبدأت تجهيزه`);
+        case "ready":
+          return toCustomer("طلبك جاهز للتوصيل",
+              `جهّزت محطة ${station} طلبك ${num(o)} وسيخرج للتوصيل قريباً`);
         case "onTheWay":
           return toCustomer("طلبك في الطريق",
               "مندوب التوصيل في الطريق إليك — تابعه على الخريطة");
@@ -304,6 +307,12 @@ exports.onOrderStatusChange = onDocumentUpdated(
           if (o.deliveredBy === "station") {
             return toCustomer("تم توصيل طلبك",
                 `أكّدت محطة ${station} تسليم الطلب ${num(o)}`);
+          }
+          if (o.deliveredBy === "admin") {
+            await toOwner("أنهت الإدارة طلباً",
+                `سُجّل الطلب ${num(o)} «تم التوصيل» من إدارة غيث`);
+            return toCustomer("تم توصيل طلبك",
+                `سُجّل طلبك ${num(o)} «تم التوصيل»`);
           }
           return toOwner("أكّد العميل الاستلام", `اكتمل الطلب ${num(o)}`);
         case "cancelled":
@@ -326,6 +335,12 @@ exports.onOrderStatusChange = onDocumentUpdated(
                 `أُلغي الطلب ${num(o)}${reasonSuffix(o)}`);
             return toCustomer("أُلغي طلبك",
                 `ألغت إدارة غيث الطلب ${num(o)}${reasonSuffix(o)}`);
+          }
+          // رفض قبل القبول ≠ إلغاء بعده: العميل يعرف أن المحطة لم تقبله.
+          if (before.status === "pending") {
+            return toCustomer("تعذّر قبول طلبك",
+                `لم تتمكن محطة ${station} من قبول الطلب ${num(o)}` +
+                reasonSuffix(o));
           }
           return toCustomer("أُلغي طلبك",
               `ألغت محطة ${station} الطلب ${num(o)}${reasonSuffix(o)}`);

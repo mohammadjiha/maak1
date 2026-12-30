@@ -135,6 +135,9 @@ class FirestoreOrderRepository implements OrderRepository {
         'statusHistory': FieldValue.arrayUnion([
           {'status': status.name, 'at': nowIso},
         ]),
+        // انتهى الطلب (تسليم/إلغاء): ينتهي معه وصول العميل لموقع المندوب، فلا
+        // يبقى آخر موقع له محفوظاً في طلب منتهٍ.
+        if (!status.isOpen) 'driverLocation': FieldValue.delete(),
         ...extra,
       });
     });
@@ -224,7 +227,12 @@ class FirestoreOrderRepository implements OrderRepository {
 
   @override
   Future<void> updateTripPosition(String orderId, int stopsBefore) {
-    return _orders.doc(orderId).update({'tripStopsBefore': stopsBefore});
+    return _orders.doc(orderId).update({
+      'tripStopsBefore': stopsBefore,
+      // عميل قبله توصيلات لا يرى موقع المندوب (وهو عند بيوت غيره)، فيُمسح
+      // آخر موقع كُتب له حين كان التالي.
+      if (stopsBefore > 0) 'driverLocation': FieldValue.delete(),
+    });
   }
 
   @override

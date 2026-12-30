@@ -1,0 +1,13 @@
+{
+  "name": "ghaith-rules-tests",
+  "private": true,
+  "description": "اختبارات قواعد Firestore على المحاكي (تحتاج Java 25+)",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-ghaith --config ../../firebase.json \"node --test delivery_rules.test.cjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0",
+    "firebase-tools": "^16.0.1"
+  }
+}

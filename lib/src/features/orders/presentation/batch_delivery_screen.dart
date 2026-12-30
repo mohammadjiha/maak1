@@ -178,12 +178,20 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
       final repo = ref.read(orderRepositoryProvider);
       // نكتب مرة في الثانية على الأكثر وفقط عند حركة فعلية (لكل الجولة معاً).
       final send = _throttle.shouldSend(_myPos!, DateTime.now());
-      // نكتب الموقع إلى كل طلب لا يزال «في الطريق» ضمن الجولة.
+      // الموقع الحيّ يُكتب للتوصيلة التالية فقط (أول طلب «في الطريق» بالترتيب
+      // وقد وصله «لا توصيلات قبلك»). باقي عملاء الجولة يرون «قبلك N توصيلات»
+      // بلا موقع، فلا يتتبّع أحدهم المندوب إلى بيوت العملاء الآخرين.
+      var nextStopSeen = false;
       for (final o in _liveOrders()) {
         if (o.status == OrderStatus.onTheWay && _locked.contains(o.id)) {
-          if (send) {
-            repo.updateDriverLocation(o.id, pos.latitude, pos.longitude,
-                speed: pos.speed, heading: pos.heading);
+          final isNext = !nextStopSeen;
+          nextStopSeen = true;
+          if (send && isNext && o.tripStopsBefore == 0) {
+            repo
+                .updateDriverLocation(o.id, pos.latitude, pos.longitude,
+                    speed: pos.speed, heading: pos.heading)
+                // رفض لحظي (ترتيب الجولة لم يصل الخادم بعد) يُصحَّح بالتالي.
+                .catchError((Object _) {});
           }
           // تنبيه لمسي عند الاقتراب من أي محطة توقّف.
           final d = _distanceTo(o);

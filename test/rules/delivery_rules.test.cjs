@@ -1,0 +1,382 @@
+// اختبارات قواعد Firestore لدورة الطلب والتوصيل والتتبّع والمحادثات والدعم.
+//
+// تشغيل (يحتاج Java و firebase-tools):
+//   cd test/rules && npm install
+//   npx firebase emulators:exec --only firestore --project demo-ghaith \
+//     --config ../../firebase.json "node --test delivery_rules.test.cjs"
+//
+// كل اختبار سلبي يتأكد أن القواعد ترفض العملية، والإيجابي أنها تسمح بها.
+
+const {test, before, after, beforeEach} = require("node:test");
+const fs = require("node:fs");
+const path = require("node:path");
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const {
+  doc, getDoc, setDoc, updateDoc, addDoc, collection, deleteField,
+  serverTimestamp,
+} = require("firebase/firestore");
+
+let env;
+
+const STATION_LOC = {lat: 31.95, lng: 35.91};
+
+function customer(uid) {
+  return env.authenticatedContext(uid, {email: `${uid}@t.io`, email_verified: true})
+      .firestore();
+}
+
+const baseOrder = (over = {}) => ({
+  orderNumber: "GH-1",
+  customerId: "c1",
+  customerName: "C1",
+  stationId: "s1",
+  stationName: "S1",
+  items: [{productId: "p1", name: "ماء", price: 2, quantity: 2}],
+  statusHistory: [{status: "pending", at: "2026-01-01T00:00:00Z"}],
+  deliveryFee: 1,
+  subtotal: 4,
+  total: 5,
+  status: "pending",
+  addressLabel: "المنزل",
+  addressSummary: "عمّان",
+  addressPhone: "0790000000",
+  location: {lat: 31.97, lng: 35.93},
+  discount: 0,
+  note: "",
+  paymentMethod: "cash",
+  createdAt: "2026-01-01T00:00:00Z",
+  ...over,
+});
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: "demo-ghaith",
+    firestore: {
+      rules: fs.readFileSync(
+          path.join(__dirname, "..", "..", "firestore.rules"), "utf8"),
+    },
+  });
+});
+
+after(async () => env && env.cleanup());
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const profile = (type) => ({
+      fullName: "Test User", accountType: type, city: "عمّان", region: "x",
+    });
+    for (const c of ["c1", "c2", "c3"]) {
+      await setDoc(doc(db, "users", c), profile("customer"));
+    }
+    for (const o of ["o1", "o2"]) {
+      await setDoc(doc(db, "users", o), profile("station_owner"));
+    }
+    await setDoc(doc(db, "users", "a1"), profile("customer"));
+    await setDoc(doc(db, "admins", "a1"), {role: "super"});
+    for (const [s, o] of [["s1", "o1"], ["s2", "o2"]]) {
+      await setDoc(doc(db, "stations", s), {
+        ownerId: o, name: s, isVerified: true, isOpen: true, deliveryFee: 1,
+        minOrderGallons: 1, location: STATION_LOC,
+      });
+      await setDoc(doc(db, "stations", s, "products", "p1"),
+          {price: 2, published: true, isAvailable: true});
+    }
+    // ord1: عميل 1، محطة 1، في الطريق، التالي في الجولة.
+    await setDoc(doc(db, "orders", "ord1"), baseOrder({
+      status: "onTheWay", tripStopsBefore: 0,
+      stationLocation: STATION_LOC,
+    }));
+    // ord2: عميل 2، نفس المحطة ونفس الجولة، بعده توصيلة.
+    await setDoc(doc(db, "orders", "ord2"), baseOrder({
+      customerId: "c2", status: "onTheWay", tripStopsBefore: 1,
+    }));
+    // ord3: عميل 3، المحطة 2، بانتظار القبول.
+    await setDoc(doc(db, "orders", "ord3"),
+        baseOrder({customerId: "c3", stationId: "s2"}));
+    // منتهية.
+    await setDoc(doc(db, "orders", "done"), baseOrder({
+      status: "delivered", deliveredBy: "customer",
+    }));
+    await setDoc(doc(db, "orders", "canc"), baseOrder({
+      status: "cancelled", cancelledBy: "customer",
+    }));
+    // شكوى من العميل 1 على المحطة 1 (مشاركة مع المحطة) وتذكرة دعم خاصة.
+    await setDoc(doc(db, "tickets", "tShared"), {
+      customerId: "c1", ownerId: "o1", stationId: "s1", status: "open",
+      lastSenderRole: "customer", subject: "x", body: "y",
+    });
+    await setDoc(doc(db, "tickets", "tPrivate"), {
+      customerId: "c1", ownerId: "", stationId: "s1", status: "open",
+      lastSenderRole: "customer", subject: "x", body: "y",
+    });
+    await setDoc(doc(db, "stations", "s1", "customerChats", "c1"),
+        {lastText: "hi", customerName: "C1"});
+  });
+});
+
+// ـــــ عزل الطلبات ـــــ
+
+test("عميل لا يقرأ طلب عميل آخر", async () => {
+  await assertFails(getDoc(doc(customer("c2"), "orders", "ord1")));
+});
+
+test("العميل يقرأ طلبه", async () => {
+  await assertSucceeds(getDoc(doc(customer("c1"), "orders", "ord1")));
+});
+
+test("محطة لا تقرأ طلب محطة أخرى", async () => {
+  await assertFails(getDoc(doc(customer("o2"), "orders", "ord1")));
+});
+
+test("مستخدم غير مسجّل لا يقرأ أي طلب", async () => {
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(),
+      "orders", "ord1")));
+});
+
+// ـــــ صلاحيات العميل على الطلب ـــــ
+
+test("العميل لا يعلن التسليم بنفسه من «في الطريق»", async () => {
+  await assertFails(updateDoc(doc(customer("c1"), "orders", "ord1"), {
+    status: "delivered", deliveredBy: "customer",
+  }));
+});
+
+test("العميل لا يعلّم طلبه مدفوعاً ولا يغيّر مبلغه", async () => {
+  await assertFails(updateDoc(doc(customer("c1"), "orders", "ord1"),
+      {paymentStatus: "paid"}));
+  await assertFails(updateDoc(doc(customer("c1"), "orders", "ord1"),
+      {total: 0.5}));
+});
+
+test("العميل لا يكتب موقع المندوب", async () => {
+  await assertFails(updateDoc(doc(customer("c1"), "orders", "ord1"), {
+    driverLocation: {lat: 1, lng: 1},
+  }));
+});
+
+test("مستخدم غريب لا يكتب موقع المندوب", async () => {
+  await assertFails(updateDoc(doc(customer("c3"), "orders", "ord1"), {
+    driverLocation: {lat: 1, lng: 1},
+  }));
+});
+
+test("العميل لا ينشئ طلباً بموقع مندوب مختلَق", async () => {
+  await assertFails(setDoc(doc(customer("c1"), "orders", "new1"), {
+    ...baseOrder(),
+    serverCreatedAt: serverTimestamp(),
+    driverLocation: {lat: 31.95, lng: 35.91},
+  }));
+});
+
+test("العميل لا ينشئ طلباً بموقع محطة مزوّر", async () => {
+  await assertFails(setDoc(doc(customer("c1"), "orders", "new2"), {
+    ...baseOrder(),
+    serverCreatedAt: serverTimestamp(),
+    stationLocation: {lat: 0.5, lng: 0.5},
+  }));
+});
+
+test("العميل ينشئ طلباً صحيحاً بموقع المحطة الحقيقي", async () => {
+  await assertSucceeds(setDoc(doc(customer("c1"), "orders", "new3"), {
+    ...baseOrder(),
+    serverCreatedAt: serverTimestamp(),
+    stationLocation: STATION_LOC,
+  }));
+});
+
+// ـــــ إحداثيات المحطة ثابتة ـــــ
+
+test("العميل لا يغيّر موقع المحطة", async () => {
+  await assertFails(updateDoc(doc(customer("c1"), "stations", "s1"),
+      {location: {lat: 0, lng: 0}}));
+});
+
+test("صاحب محطة لا يغيّر موقع محطة غيره", async () => {
+  await assertFails(updateDoc(doc(customer("o2"), "stations", "s1"),
+      {location: {lat: 0, lng: 0}}));
+});
+
+test("لا أحد غير المشرف يغيّر موقع المحطة المنسوخ في الطلب", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "ord1"),
+      {stationLocation: {lat: 0, lng: 0}}));
+});
+
+// ـــــ صاحب المحطة (المندوب حالياً) ـــــ
+
+test("صاحب المحطة لا يغيّر مبلغ الطلب", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "ord1"),
+      {total: 1}));
+});
+
+test("صاحب المحطة يبثّ موقعه لطلب هو التالي في الجولة", async () => {
+  await assertSucceeds(updateDoc(doc(customer("o1"), "orders", "ord1"), {
+    driverLocation: {lat: 31.96, lng: 35.92},
+    driverLocationAt: serverTimestamp(),
+  }));
+});
+
+test("لا يُبثّ موقع المندوب لعميل قبله توصيلات (خصوصية الجولة)", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "ord2"), {
+    driverLocation: {lat: 31.96, lng: 35.92},
+  }));
+});
+
+test("لا يُبثّ موقع المندوب لطلب مُسلَّم", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "done"), {
+    driverLocation: {lat: 31.96, lng: 35.92},
+  }));
+});
+
+test("لا يُبثّ موقع المندوب لطلب لم يخرج للتوصيل", async () => {
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(
+      doc(ctx.firestore(), "orders", "ord1"), {status: "ready"}));
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "ord1"), {
+    driverLocation: {lat: 31.96, lng: 35.92},
+  }));
+});
+
+test("مسح موقع المندوب مسموح دائماً لصاحب المحطة", async () => {
+  await assertSucceeds(updateDoc(doc(customer("o1"), "orders", "done"), {
+    driverLocation: deleteField(),
+  }));
+});
+
+test("صاحب المحطة لا يعيد كتابة من ألغى طلباً منتهياً", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "canc"),
+      {cancelledBy: "station"}));
+});
+
+test("صاحب المحطة لا يغيّر من أكّد التسليم بعد انتهاء الطلب", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "done"),
+      {deliveredBy: "station"}));
+});
+
+test("صاحب المحطة لا يقفز من «في الطريق» إلى «تم التوصيل»", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "ord1"), {
+    status: "delivered", deliveredBy: "station",
+  }));
+});
+
+test("صاحب المحطة لا يحيي طلباً ملغى", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "canc"),
+      {status: "preparing"}));
+});
+
+// ـــــ التسليم ينهي التتبّع ـــــ
+
+test("العميل يؤكد الاستلام ويُمسح موقع المندوب معه", async () => {
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(
+      doc(ctx.firestore(), "orders", "ord1"),
+      {status: "arrived", driverLocation: {lat: 31.97, lng: 35.93}}));
+  await assertSucceeds(updateDoc(doc(customer("c1"), "orders", "ord1"), {
+    status: "delivered", deliveredBy: "customer",
+    driverLocation: deleteField(),
+    statusHistory: [{status: "pending", at: "2026-01-01T00:00:00Z"},
+      {status: "delivered", at: "2026-01-01T01:00:00Z"}],
+  }));
+});
+
+// ـــــ المحادثات ـــــ
+
+test("عميل لا يقرأ محادثة طلب عميل آخر", async () => {
+  await assertFails(getDoc(doc(customer("c2"), "orders", "ord1", "messages",
+      "m1")));
+});
+
+test("عميل لا يكتب في محادثة طلب ليس له", async () => {
+  await assertFails(addDoc(collection(customer("c2"), "orders", "ord1",
+      "messages"), {senderId: "c2", text: "hi", role: "customer"}));
+});
+
+test("محطة لا تقرأ محادثة عميل مع محطة أخرى", async () => {
+  await assertFails(getDoc(doc(customer("o2"), "stations", "s1",
+      "customerChats", "c1")));
+});
+
+test("عميل لا ينتحل مرسلاً آخر في المحادثة", async () => {
+  await assertFails(addDoc(collection(customer("c1"), "orders", "ord1",
+      "messages"), {senderId: "o1", text: "hi", role: "owner"}));
+});
+
+test("رسالة محادثة الطلب نص بحدّ أقصى", async () => {
+  await assertFails(addDoc(collection(customer("c1"), "orders", "ord1",
+      "messages"), {senderId: "c1", text: "x".repeat(5000), role: "customer"}));
+  await assertSucceeds(addDoc(collection(customer("c1"), "orders", "ord1",
+      "messages"), {senderId: "c1", text: "مرحبا", role: "customer"}));
+});
+
+test("رسالة محادثة المحطة العامة نص بحدّ أقصى", async () => {
+  await assertFails(addDoc(collection(customer("c1"), "stations", "s1",
+      "customerChats", "c1", "messages"),
+  {senderId: "c1", text: "x".repeat(5000), role: "customer"}));
+});
+
+// ـــــ الدعم الفني ـــــ
+
+test("عميل لا يقرأ تذكرة عميل آخر", async () => {
+  await assertFails(getDoc(doc(customer("c2"), "tickets", "tPrivate")));
+});
+
+test("المحطة لا تقرأ شكوى خاصة للدعم تخصّها", async () => {
+  await assertFails(getDoc(doc(customer("o1"), "tickets", "tPrivate")));
+});
+
+test("المحطة تقرأ الشكوى التي شاركها العميل معها", async () => {
+  await assertSucceeds(getDoc(doc(customer("o1"), "tickets", "tShared")));
+});
+
+test("محطة أخرى لا تقرأ الشكوى", async () => {
+  await assertFails(getDoc(doc(customer("o2"), "tickets", "tShared")));
+});
+
+test("المحطة لا تغلق شكوى مرفوعة عليها", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "tickets", "tShared"),
+      {status: "resolved"}));
+});
+
+test("المحطة لا تعدّل نص الشكوى أو موضوعها", async () => {
+  await assertFails(updateDoc(doc(customer("o1"), "tickets", "tShared"),
+      {body: "تم التعديل"}));
+});
+
+test("المحطة ترد على الشكوى وتحدّث الملخّص", async () => {
+  await assertSucceeds(updateDoc(doc(customer("o1"), "tickets", "tShared"), {
+    lastMessage: "نعتذر", lastSenderRole: "owner",
+    lastMessageAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    customerUnread: true,
+  }));
+});
+
+test("لا تُنسب شكوى لصاحب محطة غير صاحب المحطة المختارة", async () => {
+  await assertFails(setDoc(doc(customer("c1"), "tickets", "tWrong"), {
+    customerId: "c1", ownerId: "o2", stationId: "s1", status: "open",
+    lastSenderRole: "customer", subject: "x", body: "y",
+  }));
+});
+
+test("مستخدم لا ينتحل رد الدعم الفني", async () => {
+  await assertFails(addDoc(collection(customer("c1"), "tickets", "tPrivate",
+      "messages"), {senderId: "c1", body: "تم الحل", role: "support"}));
+});
+
+test("المشرف يرد على التذكرة", async () => {
+  await assertSucceeds(addDoc(collection(customer("a1"), "tickets",
+      "tPrivate", "messages"), {senderId: "a1", body: "أهلاً", role: "support"}));
+});
+
+// ـــــ الأدوار ـــــ
+
+test("لا أحد يرقّي نفسه مشرفاً", async () => {
+  await assertFails(setDoc(doc(customer("c1"), "admins", "c1"), {role: "x"}));
+});
+
+test("العميل لا يحوّل حسابه لصاحب محطة", async () => {
+  await assertFails(updateDoc(doc(customer("c1"), "users", "c1"),
+      {accountType: "station_owner"}));
+});
