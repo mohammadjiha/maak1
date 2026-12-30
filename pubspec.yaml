@@ -41,11 +41,11 @@ dependencies:
     sdk: flutter
   # حزم FlutterFire لازم تكون من نفس الإصدار (آخر مجموعة متوافقة مع firebase_core 4.x)،
   # وإلا يفشل بناء أندرويد. ارفعها معاً، لا واحدة لوحدها.
-  firebase_core: ^4.15.2
-  firebase_auth: ^6.7.1
-  cloud_firestore: ^6.10.2
-  firebase_storage: ^13.6.1
-  firebase_messaging: ^16.7.1
+  firebase_core: ^5.3.0
+  firebase_auth: ^7.2.0
+  cloud_firestore: ^7.3.0
+  firebase_storage: ^14.2.0
+  firebase_messaging: ^17.2.0
   image_picker: ^1.1.2
   geolocator: ^14.0.3
   flutter_map: ^8.3.1
@@ -53,9 +53,9 @@ dependencies:
   flutter_local_notifications: ^17.2.1
   url_launcher: ^6.3.0
   http: ^1.2.0
-  cloud_functions: ^6.5.1
-  firebase_crashlytics: ^5.4.1
-  firebase_app_check: ^0.4.9
+  cloud_functions: ^7.2.0
+  firebase_crashlytics: ^6.2.0
+  firebase_app_check: ^0.5.3
   device_info_plus: ^13.3.0
 
 dev_dependencies:
