@@ -15,6 +15,7 @@ import 'package:maak/src/features/auth/application/auth_providers.dart';
 import 'package:maak/src/features/auth/data/auth_repository.dart';
 import 'package:maak/src/features/onboarding/application/onboarding_providers.dart';
 import 'package:maak/src/features/orders/application/order_providers.dart';
+import 'package:maak/src/features/orders/domain/order.dart';
 import 'package:maak/src/features/stations/application/cart_providers.dart';
 import 'package:maak/src/features/stations/application/location_providers.dart';
 import 'package:maak/src/features/stations/application/station_providers.dart';
@@ -45,6 +46,25 @@ const _address = Address(
 final Station _naqaa = demoStations.firstWhere((s) => s.id == 'naqaa');
 final Product _gallon = demoProducts[0]; // 1.50
 final Product _carton = demoProducts[1]; // 2.50
+
+/// يلتقط ما ترسله شاشة السلة بلا إنشاء طلب.
+class _CapturePlaceOrder extends PlaceOrderController {
+  String? note;
+
+  @override
+  Future<Order?> submit({
+    required Station station,
+    required Address address,
+    String? floorNumber,
+    double discount = 0.0,
+    String note = '',
+    PaymentMethod paymentMethod = PaymentMethod.cash,
+    double? expectedDeliveryFee,
+  }) async {
+    this.note = note;
+    return null;
+  }
+}
 
 void main() {
   late DevStationRepository repo;
@@ -462,5 +482,39 @@ void main() {
     );
     await settle(tester);
     expect(find.text('المحطة مغلقة حالياً، لا يمكن الطلب'), findsOneWidget);
+  });
+
+  testWidgets('ملاحظة للسائق كُتبت قبل التأكيد مباشرة تُرسل مع الطلب', (
+    tester,
+  ) async {
+    final capture = _CapturePlaceOrder();
+    final c = ProviderContainer(
+      overrides: [
+        ...overrides(),
+        placeOrderProvider.overrideWith(() => capture),
+      ],
+    );
+    addTearDown(c.dispose);
+    await tester.runAsync(() => ready(c));
+    // مفتوحة دائماً: وقت تشغيل الاختبار لا يغيّر النتيجة.
+    await tester.runAsync(
+      () async =>
+          repo.saveStation((await current()).copyWith(opensAt: '', closesAt: '')),
+    );
+    c.read(cartProvider('naqaa').notifier).setQuantity(_gallon, 5);
+    await pump(tester, CartScreen(station: _naqaa), container: c);
+    await settle(tester);
+
+    final note = find.widgetWithText(TextField, 'ملاحظة للسائق (اختياري)');
+    await tester.scrollUntilVisible(
+      note,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(note, 'اتصل قبل الوصول');
+    await tester.tap(find.textContaining('تأكيد طلب المحطة'));
+    await settle(tester);
+    expect(capture.note, 'اتصل قبل الوصول');
+    await tester.pump(const Duration(seconds: 10));
   });
 }
