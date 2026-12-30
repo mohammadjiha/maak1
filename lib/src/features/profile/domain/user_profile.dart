@@ -21,6 +21,7 @@ class UserProfile {
     this.disabled = false,
     this.suspendReason = '',
     this.createdAt,
+    this.driverStationId = '',
   });
 
   final String uid;
@@ -57,6 +58,12 @@ class UserProfile {
   /// تاريخ إنشاء الحساب: يُكتب مرة واحدة عند إكمال التسجيل (لوحة المشرف
   /// تعرض منه «تاريخ الانضمام» وتبني منه منحنى التسجيلات).
   final DateTime? createdAt;
+
+  /// محطة يعمل هذا الحساب مندوباً لها (بدعوة منها)، فارغ = ليس مندوباً.
+  /// يُكتب بالانضمام وتركه فقط (لا يدخل toMap، فحفظ الملف لا يمسّه).
+  final String driverStationId;
+
+  bool get isDriver => driverStationId.isNotEmpty;
 
   bool get isSuspended => blocked || disabled;
 
@@ -100,6 +107,7 @@ class UserProfile {
       disabled: map['disabled'] as bool? ?? false,
       suspendReason: map['suspendReason'] as String? ?? '',
       createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
+      driverStationId: map['driverStationId'] as String? ?? '',
     );
   }
 }

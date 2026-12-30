@@ -380,3 +380,220 @@ test("العميل لا يحوّل حسابه لصاحب محطة", async () => 
   await assertFails(updateDoc(doc(customer("c1"), "users", "c1"),
       {accountType: "station_owner"}));
 });
+
+// ـــــ المندوبون: حسابات مستقلة بصلاحيات الطلبات المسندة فقط ـــــ
+
+const {writeBatch, query, where, getDocs, Timestamp} =
+  require("firebase/firestore");
+
+async function seedDrivers() {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const profile = {fullName: "Driver X", accountType: "customer",
+      city: "عمّان", region: "x"};
+    for (const [d, s] of [["d1", "s1"], ["d2", "s1"], ["d3", "s2"]]) {
+      await setDoc(doc(db, "users", d), {...profile, driverStationId: s});
+      await setDoc(doc(db, "stations", s, "drivers", d),
+          {name: d, phone: "07", active: true, inviteCode: "seed"});
+    }
+    await updateDoc(doc(db, "orders", "ord1"), {assignedDriverId: "d1"});
+    await updateDoc(doc(db, "orders", "ord2"), {assignedDriverId: "d2"});
+    await setDoc(doc(db, "orders", "prep"), baseOrder({
+      customerId: "c3", status: "preparing",
+    }));
+    await setDoc(doc(db, "stations", "s1", "private", "kyc"), {id: "x"});
+  });
+}
+
+const driver = (uid) => customer(uid);
+
+test("المندوب يقرأ الطلب المسند إليه فقط", async () => {
+  await seedDrivers();
+  await assertSucceeds(getDoc(doc(driver("d1"), "orders", "ord1")));
+  await assertFails(getDoc(doc(driver("d1"), "orders", "ord2")));
+  await assertFails(getDoc(doc(driver("d1"), "orders", "ord3")));
+  await assertFails(getDoc(doc(driver("d1"), "orders", "prep")));
+});
+
+test("استعلام المندوب عن طلباته يعمل، وعن كل طلبات المحطة يُرفض", async () => {
+  await seedDrivers();
+  await assertSucceeds(getDocs(query(collection(driver("d1"), "orders"),
+      where("stationId", "==", "s1"), where("assignedDriverId", "==", "d1"))));
+  await assertFails(getDocs(query(collection(driver("d1"), "orders"),
+      where("stationId", "==", "s1"))));
+});
+
+test("المندوب لا يغيّر المبلغ ولا العنوان ولا الإسناد ولا يلغي", async () => {
+  await seedDrivers();
+  const ref = doc(driver("d1"), "orders", "ord1");
+  await assertFails(updateDoc(ref, {total: 1}));
+  await assertFails(updateDoc(ref, {location: {lat: 1, lng: 1}}));
+  await assertFails(updateDoc(ref, {assignedDriverId: "d2"}));
+  await assertFails(updateDoc(ref, {status: "cancelled",
+    cancelledBy: "station"}));
+  await assertFails(updateDoc(doc(driver("d1"), "orders", "ord2"),
+      {assignedDriverId: "d1"}));
+});
+
+test("المندوب لا يصل لإعدادات المحطة ومنتجاتها ووثائقها ومندوبيها", async () => {
+  await seedDrivers();
+  await assertFails(updateDoc(doc(driver("d1"), "stations", "s1"),
+      {location: {lat: 0, lng: 0}}));
+  await assertFails(updateDoc(doc(driver("d1"), "stations", "s1",
+      "products", "p1"), {price: 0.1}));
+  await assertFails(getDoc(doc(driver("d1"), "stations", "s1", "private",
+      "kyc")));
+  await assertFails(getDoc(doc(driver("d1"), "stations", "s1", "drivers",
+      "d2")));
+  await assertSucceeds(getDoc(doc(driver("d1"), "stations", "s1", "drivers",
+      "d1")));
+});
+
+test("المندوب: وصلت ثم تم التسليم، ويُمسح موقعه", async () => {
+  await seedDrivers();
+  const ref = doc(driver("d1"), "orders", "ord1");
+  const h = [{status: "pending", at: "2026-01-01T00:00:00Z"}];
+  await assertSucceeds(updateDoc(ref, {status: "arrived",
+    statusHistory: [...h, {status: "arrived", at: "t1"}]}));
+  await assertSucceeds(updateDoc(ref, {status: "delivered",
+    deliveredBy: "driver", driverLocation: deleteField(),
+    statusHistory: [...h, {status: "arrived", at: "t1"},
+      {status: "delivered", at: "t2"}]}));
+});
+
+test("المندوب لا ينتحل تسليماً باسم العميل ولا يقفز للتسليم", async () => {
+  await seedDrivers();
+  const ref = doc(driver("d1"), "orders", "ord1");
+  await assertFails(updateDoc(ref, {status: "delivered",
+    deliveredBy: "driver"}));
+});
+
+test("المندوب يبلّغ «تعذّر التوصيل» فيعود الطلب جاهزاً بالسبب", async () => {
+  await seedDrivers();
+  const ref = doc(driver("d1"), "orders", "ord1");
+  await assertFails(updateDoc(ref, {status: "ready"}));
+  await assertSucceeds(updateDoc(ref, {status: "ready",
+    deliveryIssue: "العميل لا يرد", driverLocation: deleteField()}));
+});
+
+test("المندوب يبثّ موقعه لطلبه فقط", async () => {
+  await seedDrivers();
+  await assertSucceeds(updateDoc(doc(driver("d1"), "orders", "ord1"),
+      {driverLocation: {lat: 31.9, lng: 35.9}}));
+  await assertFails(updateDoc(doc(driver("d1"), "orders", "ord2"),
+      {driverLocation: {lat: 31.9, lng: 35.9}}));
+});
+
+test("إيقاف المندوب يقطع وصوله فوراً، ولا يعيد تفعيل نفسه", async () => {
+  await seedDrivers();
+  await assertSucceeds(updateDoc(doc(customer("o1"), "stations", "s1",
+      "drivers", "d1"), {active: false}));
+  await assertFails(getDoc(doc(driver("d1"), "orders", "ord1")));
+  await assertFails(updateDoc(doc(driver("d1"), "orders", "ord1"),
+      {driverLocation: {lat: 31.9, lng: 35.9}}));
+  await assertFails(updateDoc(doc(driver("d1"), "stations", "s1", "drivers",
+      "d1"), {active: true}));
+});
+
+test("صاحب المحطة يسند ويعيد الإسناد، والمندوب القديم يفقد الوصول", async () => {
+  await seedDrivers();
+  await assertSucceeds(updateDoc(doc(customer("o1"), "orders", "ord1"), {
+    assignedDriverId: "d2", assignedDriverName: "d2", driverName: "d2",
+    driverPhone: "07", driverLocation: deleteField(), driverDeviceId: "",
+  }));
+  await assertFails(getDoc(doc(driver("d1"), "orders", "ord1")));
+  await assertSucceeds(getDoc(doc(driver("d2"), "orders", "ord1")));
+});
+
+test("إعادة الإسناد بلا مسح موقع المندوب السابق تُرفض", async () => {
+  await seedDrivers();
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(
+      doc(ctx.firestore(), "orders", "ord1"),
+      {driverLocation: {lat: 1, lng: 1}}));
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "ord1"),
+      {assignedDriverId: "d2"}));
+});
+
+test("لا إسناد لمندوب محطة أخرى، ولا من محطة أخرى، ولا قبل القبول", async () => {
+  await seedDrivers();
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "prep"),
+      {assignedDriverId: "d3"}));
+  await assertFails(updateDoc(doc(customer("o2"), "orders", "prep"),
+      {assignedDriverId: "d3"}));
+  await env.withSecurityRulesDisabled((ctx) => setDoc(
+      doc(ctx.firestore(), "orders", "pend"), baseOrder()));
+  await assertFails(updateDoc(doc(customer("o1"), "orders", "pend"),
+      {assignedDriverId: "d1"}));
+  await assertSucceeds(updateDoc(doc(customer("o1"), "orders", "prep"),
+      {assignedDriverId: "d1"}));
+});
+
+test("مندوب يتواصل مع عميل طلبه فقط", async () => {
+  await seedDrivers();
+  await assertSucceeds(addDoc(collection(driver("d1"), "orders", "ord1",
+      "messages"), {senderId: "d1", text: "أنا قريب", role: "owner"}));
+  await assertFails(addDoc(collection(driver("d1"), "orders", "ord2",
+      "messages"), {senderId: "d1", text: "مرحبا", role: "owner"}));
+});
+
+// ـــــ الدعوات ـــــ
+
+const future = () => Timestamp.fromMillis(Date.now() + 2 * 86400000);
+
+test("صاحب المحطة ينشئ دعوة، وغيره لا", async () => {
+  await assertSucceeds(setDoc(doc(customer("o1"), "driverInvites",
+      "ABCDEFGH"), {stationId: "s1", createdBy: "o1", usedBy: "",
+    expiresAt: future(), createdAt: serverTimestamp()}));
+  await assertFails(setDoc(doc(customer("c1"), "driverInvites", "XYZXYZXY"),
+      {stationId: "s1", createdBy: "c1", usedBy: "", expiresAt: future()}));
+  await assertFails(setDoc(doc(customer("o2"), "driverInvites", "QWERTYUI"),
+      {stationId: "s1", createdBy: "o2", usedBy: "", expiresAt: future()}));
+});
+
+async function seedInvite(code = "INVITE01") {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(
+      doc(ctx.firestore(), "driverInvites", code),
+      {stationId: "s1", createdBy: "o1", usedBy: "", expiresAt: future()}));
+}
+
+function joinBatch(db, uid, code = "INVITE01") {
+  const b = writeBatch(db);
+  b.update(doc(db, "driverInvites", code), {usedBy: uid});
+  b.set(doc(db, "stations", "s1", "drivers", uid), {name: uid, phone: "07",
+    active: true, inviteCode: code, joinedAt: serverTimestamp()});
+  b.update(doc(db, "users", uid), {driverStationId: "s1"});
+  return b.commit();
+}
+
+test("الانضمام كمندوب بدعوة صالحة، ومرة واحدة فقط", async () => {
+  await seedInvite();
+  await assertSucceeds(joinBatch(customer("c2"), "c2"));
+  await assertFails(joinBatch(customer("c3"), "c3"));
+});
+
+test("لا انضمام بلا دعوة، ولا ربط الحساب بمحطة بنفسه", async () => {
+  await assertFails(setDoc(doc(customer("c3"), "stations", "s1", "drivers",
+      "c3"), {name: "c3", active: true, inviteCode: "NOPE0000"}));
+  await assertFails(updateDoc(doc(customer("c3"), "users", "c3"),
+      {driverStationId: "s1"}));
+});
+
+test("دعوة منتهية لا تُستعمل", async () => {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(
+      doc(ctx.firestore(), "driverInvites", "OLDOLD01"),
+      {stationId: "s1", createdBy: "o1", usedBy: "",
+        expiresAt: Timestamp.fromMillis(Date.now() - 1000)}));
+  await assertFails(joinBatch(customer("c2"), "c2", "OLDOLD01"));
+});
+
+test("المندوب يترك العمل بنفسه", async () => {
+  await seedDrivers();
+  await assertSucceeds(updateDoc(doc(driver("d1"), "users", "d1"),
+      {driverStationId: ""}));
+  await assertSucceeds(deleteDocHelper(driver("d1"), "stations/s1/drivers/d1"));
+});
+
+function deleteDocHelper(db, p) {
+  const {deleteDoc} = require("firebase/firestore");
+  return deleteDoc(doc(db, p));
+}

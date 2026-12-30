@@ -144,9 +144,27 @@ class _OwnerAlertsListenerState extends ConsumerState<OwnerAlertsListener> {
           OrderStatus.delivered when o.deliveredBy != 'station' => AppAlert(
               id: 'cdeliv_${o.id}',
               kind: AlertKind.delivered,
-              title: 'أكّد العميل الاستلام',
+              title: switch (o.deliveredBy) {
+                'driver' =>
+                  'سلّم ${o.assignedDriverName.isEmpty ? 'المندوب' : o.assignedDriverName} الطلب',
+                'admin' => 'أنهت الإدارة طلباً',
+                _ => 'أكّد العميل الاستلام',
+              },
               body: 'اكتمل الطلب ${o.displayNumber} بقيمة '
                   '${o.total.toStringAsFixed(2)} د.أ',
+              createdAt: DateTime.now(),
+              orderId: o.id,
+            ),
+          // تعذّر التوصيل: عاد الطلب «جاهز» من الطريق بسبب من المندوب.
+          OrderStatus.ready
+              when o.deliveryIssue.isNotEmpty &&
+                  (previous == OrderStatus.onTheWay.name ||
+                      previous == OrderStatus.arrived.name) =>
+            AppAlert(
+              id: 'issue_${o.id}_${o.statusHistory.length}',
+              kind: AlertKind.cancelled,
+              title: 'تعذّر توصيل طلب',
+              body: '${o.displayNumber}: ${o.deliveryIssue}',
               createdAt: DateTime.now(),
               orderId: o.id,
             ),
@@ -244,6 +262,14 @@ class _CustomerAlertsListenerState
             'محطة ${o.stationName} قبلت طلبك ${o.displayNumber} وبدأت تجهيزه',
             AlertKind.accepted,
           ),
+        OrderStatus.ready
+            when previous == OrderStatus.onTheWay.name ||
+                previous == OrderStatus.arrived.name =>
+          (
+            'واجه المندوب مشكلة في توصيل طلبك',
+            '${o.deliveryIssue.isEmpty ? 'تعذّر التوصيل' : o.deliveryIssue} — ستتواصل معك محطة ${o.stationName}',
+            AlertKind.cancelled,
+          ),
         OrderStatus.ready => (
             'طلبك جاهز للتوصيل',
             'جهّزت محطة ${o.stationName} طلبك ${o.displayNumber} وسيخرج للتوصيل قريباً',
@@ -280,6 +306,8 @@ class _CustomerAlertsListenerState
             'تم توصيل طلبك',
             o.deliveredBy == 'admin'
                 ? 'سُجّل طلبك ${o.displayNumber} «تم التوصيل»'
+                : o.deliveredBy == 'driver'
+                    ? 'سلّمك المندوب الطلب ${o.displayNumber}'
                 : 'أكّدت محطة ${o.stationName} تسليم الطلب ${o.displayNumber}',
             AlertKind.delivered,
           ),

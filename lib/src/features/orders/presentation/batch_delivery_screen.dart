@@ -12,7 +12,7 @@ import '../../../core/device/device_id.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
-import '../../reports/application/reports_providers.dart';
+import '../../drivers/application/driver_providers.dart';
 import '../application/live_location.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
@@ -74,7 +74,7 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
   }
 
   List<Order> _liveOrders([List<Order>? all]) {
-    all ??= ref.read(stationOrdersProvider).value ?? const <Order>[];
+    all ??= ref.read(deliveryOrdersProvider).value ?? const <Order>[];
     final byId = {for (final o in all) o.id: o};
     return [
       for (final id in _ids)
@@ -253,7 +253,7 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
   Widget build(BuildContext context) {
     // نتابع طلبات المحطة (لا قراءة لمرة واحدة) كي تنعكس «وصلت» والإلغاء
     // فوراً حتى لو كان المندوب واقفاً ولا تصل تحديثات موقع.
-    final all = ref.watch(stationOrdersProvider).value ?? const <Order>[];
+    final all = ref.watch(deliveryOrdersProvider).value ?? const <Order>[];
     final orders = _liveOrders(all);
     final active = orders.where(_isActive).toList();
     if (_started && !_ending) {

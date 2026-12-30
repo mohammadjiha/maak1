@@ -29,6 +29,18 @@ abstract class OrderRepository {
   /// يتابع طلباً واحداً لحظياً — للتتبّع الحيّ (موقع السائق والحالة).
   Stream<Order?> watchOne(String orderId);
 
+  /// طلبات المحطة المسندة لمندوب واحد (لحسابه) — الأحدث أولاً.
+  Stream<List<Order>> watchForDriver(String stationId, String driverId);
+
+  /// صاحب المحطة يسند الطلب لمندوب، أو يلغي الإسناد ([driverId] فارغ).
+  /// داخل معاملة: الطلب مقبول ولم ينتهِ. تبديل المندوب يمسح موقع وحجز
+  /// السابق فلا يبقى له أثر عند العميل.
+  Future<void> assign(String orderId,
+      {required String driverId, String driverName = '', String driverPhone = ''});
+
+  /// المندوب/المحطة: تعذّر التوصيل — يعود الطلب «جاهز» للمحطة مع السبب.
+  Future<void> reportDeliveryIssue(String orderId, String reason);
+
   /// يحدّث موقع السائق أثناء التوصيل — يبثّه صاحب المحطة/السائق.
   /// [speed] بالمتر/ثانية و[heading] بالدرجات (0 = شمال) إن توفّرا، ليقدّر
   /// المستقبِل موضع المركبة الآن بين التحديثات.
@@ -178,6 +190,53 @@ class FirestoreOrderRepository implements OrderRepository {
   }
 
   @override
+  Stream<List<Order>> watchForDriver(String stationId, String driverId) {
+    // المحطة والمندوب معاً: القواعد تتحقق من أن المندوب مفعّل في هذه المحطة.
+    return _orders
+        .where('stationId', isEqualTo: stationId)
+        .where('assignedDriverId', isEqualTo: driverId)
+        .snapshots()
+        .map(_sortedByNewest);
+  }
+
+  @override
+  Future<void> assign(String orderId,
+      {required String driverId,
+      String driverName = '',
+      String driverPhone = ''}) {
+    final ref = _orders.doc(orderId);
+    return _firestore.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) throw Exception('الطلب غير موجود أو تم حذفه.');
+      checkAssignable(OrderStatus.fromId(snap.data()?['status'] as String?));
+      if ((snap.data()?['assignedDriverId'] as String? ?? '') == driverId) {
+        return; // نفس المندوب: لا شيء يتغيّر.
+      }
+      tx.update(ref, {
+        'assignedDriverId': driverId,
+        'assignedDriverName': driverName,
+        'assignedAt': FieldValue.serverTimestamp(),
+        if (driverId.isNotEmpty) ...{
+          'driverName': driverName,
+          'driverPhone': driverPhone,
+        },
+        'driverLocation': FieldValue.delete(),
+        'driverDeviceId': '',
+        'tripStopsBefore': 0,
+      });
+    });
+  }
+
+  @override
+  Future<void> reportDeliveryIssue(String orderId, String reason) =>
+      _changeStatus(
+        orderId,
+        OrderStatus.ready,
+        {'deliveryIssue': reason, 'driverDeviceId': ''},
+        const {OrderStatus.onTheWay, OrderStatus.arrived},
+      );
+
+  @override
   Future<void> updateDriverLocation(String orderId, double lat, double lng,
       {double? speed, double? heading}) {
     return _orders.doc(orderId).update({
@@ -290,6 +349,16 @@ class FirestoreOrderRepository implements OrderRepository {
       _changeStatus(orderId, status);
 }
 
+/// يرفض الإسناد لطلب لم يُقبل بعد أو انتهى.
+void checkAssignable(OrderStatus status) {
+  if (status == OrderStatus.pending) {
+    throw Exception('اقبل الطلب أولاً ثم أسنده لمندوب.');
+  }
+  if (!status.isOpen) {
+    throw Exception('الطلب «${status.label}»، فلا يُسند لمندوب.');
+  }
+}
+
 /// نسخة في الذاكرة لتشغيل الواجهة بدون Firebase.
 class DevOrderRepository implements OrderRepository {
   DevOrderRepository() {
@@ -363,6 +432,56 @@ class DevOrderRepository implements OrderRepository {
         driverSpeed: speed,
         driverHeading: heading,
         driverLocationAt: DateTime.now());
+    _emit();
+  }
+
+  @override
+  Stream<List<Order>> watchForDriver(String stationId, String driverId) async* {
+    List<Order> mine(List<Order> all) => [
+          for (final o in all)
+            if (o.stationId == stationId && o.assignedDriverId == driverId) o,
+        ];
+    yield mine(_orders);
+    yield* _controller.stream.map(mine);
+  }
+
+  @override
+  Future<void> assign(String orderId,
+      {required String driverId,
+      String driverName = '',
+      String driverPhone = ''}) async {
+    final index = _orders.indexWhere((o) => o.id == orderId);
+    if (index == -1) throw Exception('الطلب غير موجود أو تم حذفه.');
+    final current = _orders[index];
+    checkAssignable(current.status);
+    final map = current.toMap()
+      ..remove('driverLocation')
+      ..['assignedDriverId'] = driverId
+      ..['assignedDriverName'] = driverName
+      ..['tripStopsBefore'] = 0;
+    if (driverId.isNotEmpty) {
+      map['driverName'] = driverName;
+      map['driverPhone'] = driverPhone;
+    }
+    _orders[index] = Order.fromMap(orderId, map);
+    _emit();
+  }
+
+  @override
+  Future<void> reportDeliveryIssue(String orderId, String reason) async {
+    final index = _orders.indexWhere((o) => o.id == orderId);
+    if (index == -1) return;
+    final current = _orders[index];
+    checkTransition(current.status, OrderStatus.ready,
+        from: const {OrderStatus.onTheWay, OrderStatus.arrived});
+    _orders[index] = current.copyWith(
+      status: OrderStatus.ready,
+      deliveryIssue: reason,
+      statusHistory: [
+        ...current.statusHistory,
+        OrderStatusEvent(status: OrderStatus.ready, at: DateTime.now()),
+      ],
+    );
     _emit();
   }
 

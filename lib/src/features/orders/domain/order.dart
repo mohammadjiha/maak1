@@ -39,7 +39,12 @@ enum OrderStatus {
   Set<OrderStatus> get allowedFrom => switch (this) {
         OrderStatus.pending => const {},
         OrderStatus.preparing => const {OrderStatus.pending},
-        OrderStatus.ready => const {OrderStatus.preparing},
+        // من «في الطريق» أو «وصل» = تعذّر التوصيل: يعود الطلب للمحطة بالسبب.
+        OrderStatus.ready => const {
+            OrderStatus.preparing,
+            OrderStatus.onTheWay,
+            OrderStatus.arrived,
+          },
         OrderStatus.onTheWay => const {OrderStatus.ready},
         OrderStatus.arrived => const {OrderStatus.onTheWay},
         OrderStatus.delivered => const {OrderStatus.arrived},
@@ -249,6 +254,9 @@ class Order {
     this.driverDeviceId = '',
     this.driverDeviceAt,
     this.editedAt,
+    this.assignedDriverId = '',
+    this.assignedDriverName = '',
+    this.deliveryIssue = '',
   });
 
   final String id;
@@ -331,7 +339,8 @@ class Order {
   /// من ألغى الطلب: customer أو station أو system (إلغاء تلقائي).
   final String? cancelledBy;
 
-  /// من أنهى الطلب: customer (تأكيد الاستلام) أو station (تسليم يدوي).
+  /// من أنهى الطلب: customer (تأكيد الاستلام) أو station (تسليم يدوي) أو
+  /// driver (المندوب المسند) أو admin.
   final String? deliveredBy;
 
   /// وقت آخر تحديث لموقع المندوب (من الخادم) — لكشف انقطاع إشارته.
@@ -346,6 +355,16 @@ class Order {
 
   /// آخر تعديل من العميل قبل القبول — يُبلَّغ به صاحب المحطة.
   final DateTime? editedAt;
+
+  /// المندوب المسند إليه التوصيل (حساب مستقل، فارغ = لا أحد بعد). وحده
+  /// يرى الطلب من المندوبين، وتغييره يقطع وصول المندوب السابق.
+  final String assignedDriverId;
+  final String assignedDriverName;
+
+  /// آخر سبب «تعذّر التوصيل» أبلغ عنه المندوب (عاد الطلب للمحطة).
+  final String deliveryIssue;
+
+  bool get isAssigned => assignedDriverId.isNotEmpty;
 
   /// هل يوصّل هذا الطلبَ جهازٌ آخر غير [deviceId] بحجز ما يزال حيّاً؟
   bool lockedByOther(String deviceId) {
@@ -400,6 +419,9 @@ class Order {
     DateTime? driverLocationAt,
     int? tripStopsBefore,
     DateTime? editedAt,
+    String? assignedDriverId,
+    String? assignedDriverName,
+    String? deliveryIssue,
   }) {
     return Order(
       id: id ?? this.id,
@@ -445,6 +467,9 @@ class Order {
       driverDeviceAt: driverDeviceAt,
       editedAt: editedAt ?? this.editedAt,
       isTest: isTest,
+      assignedDriverId: assignedDriverId ?? this.assignedDriverId,
+      assignedDriverName: assignedDriverName ?? this.assignedDriverName,
+      deliveryIssue: deliveryIssue ?? this.deliveryIssue,
     );
   }
 
@@ -565,6 +590,9 @@ class Order {
       driverDeviceId: map['driverDeviceId'] as String? ?? '',
       driverDeviceAt: _readTime(map['driverDeviceAt']),
       editedAt: _readTime(map['editedAt']),
+      assignedDriverId: map['assignedDriverId'] as String? ?? '',
+      assignedDriverName: map['assignedDriverName'] as String? ?? '',
+      deliveryIssue: map['deliveryIssue'] as String? ?? '',
     );
   }
 }

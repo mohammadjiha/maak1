@@ -16,6 +16,8 @@ import '../../chat/application/chat_providers.dart';
 import '../../chat/domain/chat_message.dart';
 import '../../reports/application/reports_providers.dart';
 import '../application/order_providers.dart';
+import '../../drivers/application/driver_providers.dart';
+import '../../drivers/presentation/driver_picker_sheet.dart';
 import '../domain/order.dart';
 import 'chat_screen.dart';
 import 'driver_delivery_screen.dart';
@@ -86,6 +88,10 @@ class OwnerOrderDetailsScreen extends ConsumerWidget {
           _StatusCard(order: live),
           // موقع المركبة لحظياً أثناء التوصيل (يختفي خارج «في الطريق/وصل»).
           LiveDriverMap(order: live),
+          if (live.status.isOpen && live.status != OrderStatus.pending) ...[
+            const SectionHeader(title: 'مندوب التوصيل'),
+            _AssignmentCard(order: live),
+          ],
           const SectionHeader(title: 'العميل'),
           _CustomerCard(order: live),
           const SizedBox(height: 12),
@@ -110,6 +116,94 @@ String _fmtDateTime(DateTime? d) {
   final l = d.toLocal();
   String two(int n) => n.toString().padLeft(2, '0');
   return '${l.year}/${two(l.month)}/${two(l.day)}  ${two(l.hour)}:${two(l.minute)}';
+}
+
+// ــــــــــ الإسناد ــــــــــ
+
+/// المندوب المسؤول عن الطلب الآن، وإسناده أو تغييره. تغيير المندوب يقطع
+/// وصول السابق للطلب فوراً ويمسح موقعه عند العميل.
+class _AssignmentCard extends ConsumerWidget {
+  const _AssignmentCard({required this.order});
+  final Order order;
+
+  Future<void> _pick(BuildContext context, WidgetRef ref) async {
+    final choice = await showDriverPicker(context,
+        currentDriverId: order.assignedDriverId);
+    if (choice == null || !context.mounted) return;
+    if (order.status == OrderStatus.onTheWay && order.isAssigned) {
+      final ok = await confirmAction(
+        context,
+        title: 'المندوب في الطريق',
+        message: 'الطلب في الطريق مع ${order.assignedDriverName}. تغيير '
+            'المندوب يوقف تتبّعه عند العميل حتى يبدأ المندوب الجديد.',
+        confirmLabel: 'تغيير المندوب',
+        destructive: false,
+      );
+      if (!ok || !context.mounted) return;
+    }
+    final ok = await ref
+        .read(driverActionsProvider.notifier)
+        .assign(order, choice.driver);
+    if (!context.mounted) return;
+    final err = ref.read(driverActionsProvider).error;
+    showAppSnack(
+      context,
+      ok
+          ? (choice.driver == null
+              ? 'أُلغي الإسناد'
+              : 'أُسند الطلب إلى ${choice.driver!.name}')
+          : '${err ?? 'تعذّر الإسناد'}',
+      type: ok ? SnackType.success : SnackType.error,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final assigned = order.isAssigned;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: AppRadius.card,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(assigned ? Icons.delivery_dining : Icons.person_search,
+                  color: assigned ? AppColors.primary : AppColors.textSecondary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  assigned
+                      ? order.assignedDriverName.isEmpty
+                          ? 'مُسند لمندوب'
+                          : order.assignedDriverName
+                      : 'غير مُسند — يوصّله حساب المحطة',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _pick(context, ref),
+                child: Text(assigned ? 'تغيير' : 'إسناد'),
+              ),
+            ],
+          ),
+          if (order.deliveryIssue.isNotEmpty &&
+              order.status == OrderStatus.ready)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: StatusBadge(
+                  label: 'تعذّر التوصيل: ${order.deliveryIssue}',
+                  tone: BadgeTone.warning,
+                  icon: Icons.report_problem_outlined),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 // ــــــــــ الحالة ــــــــــ

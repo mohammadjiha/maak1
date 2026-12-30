@@ -8,20 +8,35 @@ Future<String?> showCancelReasonSheet(
   BuildContext context, {
   String title = 'سبب إلغاء الطلب',
   String confirmLabel = 'إلغاء الطلب',
+  String subtitle = 'يظهر السبب للعميل مع إشعار الإلغاء.',
+  List<String> reasons = kStationCancelReasons,
 }) {
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _CancelReasonSheet(title: title, confirmLabel: confirmLabel),
+    builder: (_) => _CancelReasonSheet(
+        title: title,
+        confirmLabel: confirmLabel,
+        subtitle: subtitle,
+        reasons: reasons),
   );
 }
 
 class _CancelReasonSheet extends StatefulWidget {
-  const _CancelReasonSheet({required this.title, required this.confirmLabel});
+  const _CancelReasonSheet({
+    required this.title,
+    required this.confirmLabel,
+    required this.subtitle,
+    required this.reasons,
+  });
 
   final String title;
   final String confirmLabel;
+  final String subtitle;
+
+  /// آخرها «سبب آخر» يفتح حقل نص.
+  final List<String> reasons;
 
   @override
   State<_CancelReasonSheet> createState() => _CancelReasonSheetState();
@@ -31,7 +46,7 @@ class _CancelReasonSheetState extends State<_CancelReasonSheet> {
   String? _selected;
   final _other = TextEditingController();
 
-  bool get _isOther => _selected == kStationCancelReasons.last;
+  bool get _isOther => _selected == widget.reasons.last;
 
   @override
   void dispose() {
@@ -68,17 +83,17 @@ class _CancelReasonSheetState extends State<_CancelReasonSheet> {
                     fontSize: 18,
                     color: AppColors.textPrimary)),
             const SizedBox(height: 4),
-            const Text('يظهر السبب للعميل مع إشعار الإلغاء.',
+            Text(widget.subtitle,
                 textAlign: TextAlign.center,
-                style:
-                    TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                style: const TextStyle(
+                    fontSize: 13, color: AppColors.textSecondary)),
             const SizedBox(height: 10),
             RadioGroup<String>(
               groupValue: _selected,
               onChanged: (v) => setState(() => _selected = v),
               child: Column(
                 children: [
-                  for (final r in kStationCancelReasons)
+                  for (final r in widget.reasons)
                     Container(
                       margin: const EdgeInsets.only(bottom: 6),
                       decoration: BoxDecoration(

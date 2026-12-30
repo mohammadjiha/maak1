@@ -10,6 +10,8 @@ import 'core/persistence/local_store.dart';
 import 'core/persistence/screen_journal.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'features/drivers/application/driver_providers.dart';
+import 'features/drivers/presentation/driver_home_screen.dart';
 import 'features/account_type/application/account_type_providers.dart';
 import 'features/account_type/presentation/account_type_screen.dart';
 import 'features/account_type/presentation/role_mismatch_screen.dart';
@@ -277,9 +279,12 @@ class _AppEntryState extends ConsumerState<_AppEntry> {
                   ? RoleMismatchScreen(actual: profile.accountType)
                   : profile.accountType == AccountType.stationOwner
                       ? const OwnerGate()
-                      : ref.watch(emailConfirmedProvider)
-                          ? const CustomerShell()
-                          : const ConfirmEmailScreen(),
+                      : !ref.watch(emailConfirmedProvider)
+                          ? const ConfirmEmailScreen()
+                          // مندوب محطة (انضم بدعوة): واجهة التوصيل وحدها.
+                          : ref.watch(myDriverStationIdProvider) != null
+                              ? const DriverHomeScreen()
+                              : const CustomerShell(),
         );
   }
 }

@@ -269,6 +269,24 @@ exports.onOrderStatusChange = onDocumentUpdated(
       const data = orderData(orderId);
       const tag = `order_${orderId}_${o.status}`;
 
+      // إسناد/إعادة إسناد لمندوب: يُبلَّغ الجديد، والسابق بأن الطلب لم يعد له.
+      const driverId = o.assignedDriverId || "";
+      const prevDriverId = before.assignedDriverId || "";
+      if (driverId !== prevDriverId) {
+        if (driverId) {
+          await sendToUser(driverId, "طلب توصيل جديد",
+              `أسندت إليك محطة ${o.stationName || ""} الطلب ${num(o)}`.trim(),
+              data, `order_${orderId}_assigned_${driverId}`);
+        }
+        if (prevDriverId) {
+          await sendToUser(prevDriverId, "أُعيد إسناد طلب",
+              `لم يعد الطلب ${num(o)} مسنداً إليك`,
+              data, `order_${orderId}_unassigned_${prevDriverId}`);
+        }
+      }
+      const toDriver = (title, body) => driverId ?
+        sendToUser(driverId, title, body, data, `${tag}_driver`) : null;
+
       // عدّل العميل طلبه وهو ما يزال بانتظار القبول (الأصناف/العنوان/…).
       if (before.status === o.status) {
         if (o.status !== "pending" || !o.editedAt ||
@@ -294,6 +312,16 @@ exports.onOrderStatusChange = onDocumentUpdated(
           return toCustomer("قُبل طلبك",
               `محطة ${station} قبلت طلبك ${num(o)} وبدأت تجهيزه`);
         case "ready":
+          // عاد من الطريق = تعذّر التوصيل (أبلغ المندوب أو المحطة).
+          if (["onTheWay", "arrived"].includes(before.status)) {
+            await toOwner("تعذّر توصيل طلب",
+                `الطلب ${num(o)}: ${o.deliveryIssue || "بلا سبب"}`);
+            return toCustomer("واجه المندوب مشكلة في توصيل طلبك",
+                `${o.deliveryIssue || "تعذّر التوصيل"} — ستتواصل معك ` +
+                `محطة ${station}`);
+          }
+          await toDriver("طلب جاهز للاستلام",
+              `الطلب ${num(o)} جاهز في المحطة — ابدأ التوصيل`);
           return toCustomer("طلبك جاهز للتوصيل",
               `جهّزت محطة ${station} طلبك ${num(o)} وسيخرج للتوصيل قريباً`);
         case "onTheWay":
@@ -308,6 +336,12 @@ exports.onOrderStatusChange = onDocumentUpdated(
             return toCustomer("تم توصيل طلبك",
                 `أكّدت محطة ${station} تسليم الطلب ${num(o)}`);
           }
+          if (o.deliveredBy === "driver") {
+            await toOwner("سلّم المندوب طلباً",
+                `${o.assignedDriverName || "المندوب"} سلّم الطلب ${num(o)}`);
+            return toCustomer("تم توصيل طلبك بنجاح",
+                `سلّمك المندوب الطلب ${num(o)}`);
+          }
           if (o.deliveredBy === "admin") {
             await toOwner("أنهت الإدارة طلباً",
                 `سُجّل الطلب ${num(o)} «تم التوصيل» من إدارة غيث`);
@@ -316,6 +350,10 @@ exports.onOrderStatusChange = onDocumentUpdated(
           }
           return toOwner("أكّد العميل الاستلام", `اكتمل الطلب ${num(o)}`);
         case "cancelled":
+          if (before.status !== "pending") {
+            await toDriver("أُلغي طلب مسند إليك",
+                `أُلغي الطلب ${num(o)} — لا تكمل توصيله`);
+          }
           if (o.cancelledBy === "customer") {
             return toOwner("ألغى العميل طلبه",
                 `أُلغي الطلب ${num(o)} من العميل${reasonSuffix(o)}`);
@@ -401,9 +439,13 @@ exports.onOrderMessage = onDocumentCreated(
       const ownerId = await stationOwner(o.stationId);
       if (m.senderId === o.customerId) {
         if (ownerId === o.customerId) return;
-        return sendToUser(ownerId,
-            `رسالة من ${o.customerName || "العميل"} — طلب ${num(o)}`, body,
-            data, tag);
+        const title = `رسالة من ${o.customerName || "العميل"} — طلب ${num(o)}`;
+        // المندوب المسند يتابع محادثة الطلب أثناء التوصيل.
+        if (o.assignedDriverId &&
+            ["ready", "onTheWay", "arrived"].includes(o.status)) {
+          await sendToUser(o.assignedDriverId, title, body, data, tag);
+        }
+        return sendToUser(ownerId, title, body, data, tag);
       }
       // المندوب يستخدم حساب المحطة: أثناء التوصيل الرسالة منه.
       const fromDriver = ["onTheWay", "arrived"].includes(o.status);
