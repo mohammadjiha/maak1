@@ -21,6 +21,7 @@ import '../../orders/domain/order.dart';
 import '../../orders/presentation/order_success_dialog.dart';
 import '../application/cart_providers.dart';
 import '../application/station_providers.dart';
+import '../domain/order_limits.dart';
 import '../domain/station.dart';
 import 'station_detail_screen.dart';
 import 'widgets/station_offline_banner.dart';
@@ -166,9 +167,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final floorFee = floorOn ? floor.fee : 0.0;
     final missingFloor = floorOn && _floorController.text.trim().isEmpty;
 
-    // الحد الأدنى الذي يضبطه صاحب المحطة (عدد القطع).
-    final minimum = live.minOrderGallons;
-    final belowMinimum = minimum > 0 && count < minimum;
+    // حدود الطلب التي يضبطها صاحب المحطة (لكل منتج وللطلب كله)، بالقيم
+    // الحالية في المحطة. يفرضها الخادم أيضاً.
+    final violations = count == 0
+        ? const <LimitViolation>[]
+        : cart.limitViolations(live);
+    final rules = stationOrderRules(live);
     final missingPin = address != null && !address.hasCoordinates;
     // لا رقم بديل على العنوان ولا رقم بالحساب (دخول بالبريد): المحطة لن
     // تستطيع الاتصال بالعميل، فنطلب الرقم قبل الطلب.
@@ -243,6 +247,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       _changed(() => _acceptedDeliveryFee = live.deliveryFee);
                     },
                   ),
+                if (rules.isNotEmpty || violations.isNotEmpty)
+                  _OrderLimitsNotice(rules: rules, violations: violations),
                 SectionHeader(
                   title: 'المنتجات',
                   padding: const EdgeInsets.only(top: 8, bottom: 10),
@@ -336,7 +342,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   !offline &&
                   count > 0 &&
                   live.isOpenNow &&
-                      !belowMinimum &&
+                      violations.isEmpty &&
                       !missingFloor &&
                       address != null &&
                       !missingPin &&
@@ -360,10 +366,72 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                               ? 'أضف رقم هاتف للعنوان ليتواصل معك المندوب'
                               : missingFloor
                               ? 'اكتب رقم الطابق أو ألغِ التوصيل للطابق'
-                              : belowMinimum
-                              ? 'الحد الأدنى للطلب $minimum قطع — أضف ${minimum - count} بعد'
+                              : violations.isNotEmpty
+                              ? violations.first.message
                               : null,
             ),
+    );
+  }
+}
+
+/// شروط الطلب من المحطة قبل الإتمام، وما يخالفها في السلة الآن (بالأحمر).
+class _OrderLimitsNotice extends StatelessWidget {
+  const _OrderLimitsNotice({required this.rules, required this.violations});
+
+  final List<String> rules;
+  final List<LimitViolation> violations;
+
+  @override
+  Widget build(BuildContext context) {
+    final blocked = violations.isNotEmpty;
+    return Container(
+      key: const ValueKey('order-limits-notice'),
+      margin: const EdgeInsets.only(top: 8, bottom: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: blocked ? AppColors.dangerSoft : AppColors.water50,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                blocked ? Icons.error_outline : Icons.rule_rounded,
+                size: 18,
+                color: blocked ? AppColors.danger : AppColors.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  blocked ? 'صحّح السلة قبل الطلب' : 'شروط الطلب من المحطة',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          if (rules.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              rules.join(' · '),
+              style: const TextStyle(
+                  fontSize: 12, color: AppColors.textSecondary, height: 1.5),
+            ),
+          ],
+          for (final v in violations) ...[
+            const SizedBox(height: 4),
+            Text(
+              v.message,
+              style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.danger,
+                  fontWeight: FontWeight.w600,
+                  height: 1.5),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -540,10 +608,21 @@ class _CartLineRow extends ConsumerWidget {
     final line = item.line;
 
     void setQty(int value) {
+      // حدود الكمية من المنتج الحالي في المحطة: «+» من الحد الأقصى ممنوع،
+      // و«−» تحت الحد الأدنى يحذف الصنف.
+      final next = adjustQuantity(product, line.quantity, value,
+          hardMax: kMaxLineQuantity);
+      if (next == null) {
+        showAppSnack(context, maxQuantityMessage(product),
+            type: SnackType.error);
+        return;
+      }
       HapticFeedback.selectionClick();
       // تعديل الكمية لا يعتمد سعراً جديداً لم يوافق عليه العميل بعد.
-      notifier.setQuantity(line.product, value);
+      notifier.setQuantity(line.product, next);
     }
+
+    final rule = productQuantityRule(product);
 
     final note = switch (item.change) {
       CartLineChange.removed => 'لم يعد متوفراً في المحطة',
@@ -588,6 +667,16 @@ class _CartLineRow extends ConsumerWidget {
                         : AppColors.textSecondary,
                   ),
                 ),
+                if (rule.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    rule,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
                 if (note != null) ...[
                   const SizedBox(height: 3),
                   Text(

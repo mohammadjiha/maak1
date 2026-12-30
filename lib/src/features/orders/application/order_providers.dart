@@ -12,6 +12,7 @@ import '../../onboarding/application/onboarding_providers.dart';
 import '../../profile/application/profile_providers.dart';
 import '../../stations/application/cart_providers.dart';
 import '../../stations/application/station_providers.dart';
+import '../../stations/domain/order_limits.dart';
 import '../../stations/domain/product.dart';
 import '../../stations/domain/station.dart';
 import '../data/order_repository.dart';
@@ -213,6 +214,16 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       station = await _checkStationOnServer(
           station.id, lines, expectedDeliveryFee ?? station.deliveryFee);
       final current = await _checkCartAgainstStore(station.id, lines);
+      // حدود الطلب بقيم الخادم الآن (لكل منتج وللمحطة). لا نغيّر كمية العميل
+      // تلقائياً: يرى القاعدة ويصحّح بنفسه.
+      final violations = orderLimitViolations(station, [
+        for (final l in lines)
+          (product: current[l.product.id]!, quantity: l.quantity),
+      ]);
+      if (violations.isNotEmpty) {
+        throw Exception('${violations.first.message} عدّل السلة ثم أكّد '
+            'الطلب.');
+      }
       // رسوم الطابق مرة للطلب من منتجات المحطة الآن (نفس ما تعرضه السلة،
       // فالفحص فوق حدّث السلة إن تغيّرت رسوم الطابق).
       final wantsFloor = floorNumber != null && floorNumber.trim().isNotEmpty;
@@ -411,11 +422,8 @@ Future<Station> _checkStationOnServerImpl(
   if (!fresh.isOpenNow) {
     throw Exception('المحطة مغلقة الآن، لا يمكن الطلب حتى تفتح.');
   }
-  final count = lines.fold<int>(0, (n, l) => n + l.quantity);
-  if (fresh.minOrderGallons > 0 && count < fresh.minOrderGallons) {
-    throw Exception('صار الحد الأدنى للطلب ${fresh.minOrderGallons} قطع. '
-        'أضف ${fresh.minOrderGallons - count} بعد ثم أكّد الطلب.');
-  }
+  // حدود الطلب للمحطة (الوحدات وقيمة المنتجات) تُفحص بعد مطابقة المنتجات
+  // الحالية في submit، مع حدود كل منتج.
   if (fresh.deliveryFee != expectedDeliveryFee) {
     throw Exception('غيّرت المحطة رسوم التوصيل إلى '
         '${fresh.deliveryFee.toStringAsFixed(2)} د.أ. راجع المجموع وأكّد '

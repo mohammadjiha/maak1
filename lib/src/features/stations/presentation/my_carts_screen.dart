@@ -10,6 +10,7 @@ import '../../../core/ui/ds.dart';
 import '../../auth/application/auth_providers.dart';
 import '../application/cart_providers.dart';
 import '../application/station_providers.dart';
+import '../domain/order_limits.dart';
 import 'cart_screen.dart';
 import 'station_detail_screen.dart';
 import '../../../core/persistence/screen_journal.dart';
@@ -120,8 +121,9 @@ class _StationCartCard extends ConsumerWidget {
     }
 
     final open = station.isOpenNow;
-    final minimum = station.minOrderGallons;
-    final belowMinimum = minimum > 0 && cart.count < minimum;
+    // حدود الطلب (لكل منتج وللمحطة) بالقيم الحالية.
+    final violations =
+        cart.count == 0 ? const <LimitViolation>[] : cart.limitViolations(station);
     final goneCount = cart.lines.where((l) => !l.orderable).length;
 
     void openCart() => Navigator.of(context).push(MaterialPageRoute(
@@ -217,9 +219,7 @@ class _StationCartCard extends ConsumerWidget {
             _Warning(goneCount > 0
                 ? 'بعض الأصناف لم تعد متوفرة أو تغيّر سعرها. راجعها في سلة المحطة.'
                 : 'غيّرت المحطة بعض الأسعار. المجموع بالأسعار الحالية.'),
-          if (belowMinimum)
-            _Warning('الحد الأدنى لطلب هذه المحطة $minimum قطع. أضف '
-                '${minimum - cart.count} بعد.'),
+          for (final v in violations) _Warning(v.message),
           const SizedBox(height: 10),
           Row(
             children: [

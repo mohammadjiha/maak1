@@ -34,6 +34,8 @@ class Product {
     this.floorDeliveryAvailable = false,
     this.floorDeliveryFee = 0,
     this.published = true,
+    this.minQuantity = 1,
+    this.maxQuantity = 0,
   });
 
   final String id;
@@ -61,6 +63,13 @@ class Product {
   /// معروض على المتجر (true) أو محفوظ كمسودة/مخفي (false).
   final bool published;
 
+  /// أقل كمية من هذا المنتج في الطلب الواحد (بوحدة البيع: جالون/كرتونة...).
+  /// 1 = بلا حد أدنى خاص.
+  final int minQuantity;
+
+  /// أقصى كمية في الطلب الواحد. 0 = بلا حد خاص (يبقى الحد التقني 500).
+  final int maxQuantity;
+
   String get sizeLabel =>
       packageSize <= 0 ? '' : '${trimNum(packageSize)} $sizeUnit';
 
@@ -81,6 +90,8 @@ class Product {
     bool? floorDeliveryAvailable,
     double? floorDeliveryFee,
     bool? published,
+    int? minQuantity,
+    int? maxQuantity,
   }) {
     return Product(
       id: id,
@@ -97,23 +108,29 @@ class Product {
           floorDeliveryAvailable ?? this.floorDeliveryAvailable,
       floorDeliveryFee: floorDeliveryFee ?? this.floorDeliveryFee,
       published: published ?? this.published,
+      minQuantity: minQuantity ?? this.minQuantity,
+      maxQuantity: maxQuantity ?? this.maxQuantity,
     );
   }
 
   Map<String, dynamic> toMap() => {
-        'name': name,
-        'description': description,
-        'price': price,
-        'category': category.name,
-        'isAvailable': isAvailable,
-        'imageUrl': imageUrl,
-        'packageSize': packageSize,
-        'sizeUnit': sizeUnit,
-        'freeShipping': freeShipping,
-        'floorDeliveryAvailable': floorDeliveryAvailable,
-        'floorDeliveryFee': floorDeliveryFee,
-        'published': published,
-      };
+    'name': name,
+    'description': description,
+    'price': price,
+    'category': category.name,
+    'isAvailable': isAvailable,
+    'imageUrl': imageUrl,
+    'packageSize': packageSize,
+    'sizeUnit': sizeUnit,
+    'freeShipping': freeShipping,
+    'floorDeliveryAvailable': floorDeliveryAvailable,
+    'floorDeliveryFee': floorDeliveryFee,
+    'published': published,
+    'minQuantity': minQuantity,
+    // بلا حد أقصى خاص لا يُكتب الحقل: القواعد تعدّ غيابه «الحد التقني
+    // 500» (أرخص من فرع «صفر = بلا حد» في حد تعبيرات الطلب).
+    if (maxQuantity > 0) 'maxQuantity': maxQuantity,
+  };
 
   factory Product.fromMap(String id, Map<String, dynamic> map) {
     return Product(
@@ -130,6 +147,8 @@ class Product {
       floorDeliveryAvailable: map['floorDeliveryAvailable'] as bool? ?? false,
       floorDeliveryFee: (map['floorDeliveryFee'] as num?)?.toDouble() ?? 0,
       published: map['published'] as bool? ?? true,
+      minQuantity: ((map['minQuantity'] as num?)?.toInt() ?? 1).clamp(1, 500),
+      maxQuantity: ((map['maxQuantity'] as num?)?.toInt() ?? 0).clamp(0, 500),
     );
   }
 }
@@ -161,14 +180,14 @@ class Review {
   final String authorPhotoUrl;
 
   Map<String, dynamic> toMap() => {
-        'authorId': authorId,
-        'authorName': authorName,
-        'rating': rating,
-        'comment': comment,
-        'orderId': orderId,
-        'authorPhotoUrl': authorPhotoUrl,
-        'createdAt': (createdAt ?? DateTime.now().toUtc()).toIso8601String(),
-      };
+    'authorId': authorId,
+    'authorName': authorName,
+    'rating': rating,
+    'comment': comment,
+    'orderId': orderId,
+    'authorPhotoUrl': authorPhotoUrl,
+    'createdAt': (createdAt ?? DateTime.now().toUtc()).toIso8601String(),
+  };
 
   factory Review.fromMap(String id, Map<String, dynamic> map) {
     return Review(

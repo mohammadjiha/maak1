@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../onboarding/application/onboarding_providers.dart';
 import '../domain/product.dart';
+import '../domain/station.dart';
+import '../domain/order_limits.dart';
 import 'station_providers.dart';
 
 @immutable
@@ -315,6 +317,15 @@ class LiveCart {
 
   /// تغيّر شيء يجب أن يراه العميل ويوافق عليه قبل الطلب.
   bool get hasChanges => lines.any((l) => l.change != CartLineChange.none);
+
+  /// مخالفات حدود الطلب بقيم المحطة والمنتجات الحالية (لا لقطة السلة): إن
+  /// غيّر صاحب المحطة حدود منتج في السلة يرى العميل القاعدة ويصحّح الكمية
+  /// بنفسه قبل الإتمام، ولا نغيّر كميته تلقائياً.
+  List<LimitViolation> limitViolations(Station station) =>
+      orderLimitViolations(station, [
+        for (final l in lines)
+          if (l.orderable) (product: l.current, quantity: l.quantity),
+      ]);
 }
 
 final liveCartProvider =

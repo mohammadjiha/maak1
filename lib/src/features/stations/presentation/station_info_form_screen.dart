@@ -11,6 +11,7 @@ import '../../../core/storage/image_upload_field.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../addresses/data/geocoding_service.dart';
+import '../domain/order_limits.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../profile/domain/jordan_place_match.dart';
 import '../../profile/domain/jordan_places.dart';
@@ -48,6 +49,13 @@ class _StationInfoFormScreenState
   late final TextEditingController _phone;
   late final TextEditingController _deliveryFee;
   late final TextEditingController _minOrder;
+  late final TextEditingController _maxUnits;
+  late final TextEditingController _minSubtotal;
+  late final TextEditingController _maxSubtotal;
+
+  /// رقم آخر طلب «عنوان من الموقع»: ردّ متأخر لنقطة سابقة لا يكتب فوق
+  /// عنوان النقطة المختارة الآن.
+  int _geocodeSeq = 0;
   late final TextEditingController _etaFrom;
   late final TextEditingController _etaTo;
 
@@ -88,6 +96,16 @@ class _StationInfoFormScreenState
         text: s.deliveryFee == 0 ? '' : s.deliveryFee.toStringAsFixed(2));
     _minOrder = TextEditingController(
         text: s.minOrderGallons == 0 ? '' : '${s.minOrderGallons}');
+    _maxUnits = TextEditingController(
+        text: s.maxOrderUnits == 0 ? '' : '${s.maxOrderUnits}');
+    _minSubtotal = TextEditingController(
+        text: s.minOrderSubtotal == 0
+            ? ''
+            : s.minOrderSubtotal.toStringAsFixed(2));
+    _maxSubtotal = TextEditingController(
+        text: s.maxOrderSubtotal == 0
+            ? ''
+            : s.maxOrderSubtotal.toStringAsFixed(2));
     _etaFrom =
         TextEditingController(text: s.etaMinFrom == 0 ? '' : '${s.etaMinFrom}');
     _etaTo = TextEditingController(text: s.etaMinTo == 0 ? '' : '${s.etaMinTo}');
@@ -107,6 +125,9 @@ class _StationInfoFormScreenState
         _phone,
         _deliveryFee,
         _minOrder,
+        _maxUnits,
+        _minSubtotal,
+        _maxSubtotal,
         _etaFrom,
         _etaTo,
       ],
@@ -123,6 +144,9 @@ class _StationInfoFormScreenState
         'phone': s.phone,
         'deliveryFee': s.deliveryFee,
         'minOrder': s.minOrderGallons,
+        'maxUnits': s.maxOrderUnits,
+        'minSubtotal': s.minOrderSubtotal,
+        'maxSubtotal': s.maxOrderSubtotal,
         'etaFrom': s.etaMinFrom,
         'etaTo': s.etaMinTo,
         'opensAt': s.opensAt,
@@ -147,6 +171,9 @@ class _StationInfoFormScreenState
         'phone': _phone.text,
         'deliveryFee': _deliveryFee.text,
         'minOrder': _minOrder.text,
+        'maxUnits': _maxUnits.text,
+        'minSubtotal': _minSubtotal.text,
+        'maxSubtotal': _maxSubtotal.text,
         'etaFrom': _etaFrom.text,
         'etaTo': _etaTo.text,
         'opensAt': _opensAt,
@@ -171,6 +198,9 @@ class _StationInfoFormScreenState
     _phone.text = str('phone', _phone.text);
     _deliveryFee.text = str('deliveryFee', _deliveryFee.text);
     _minOrder.text = str('minOrder', _minOrder.text);
+    _maxUnits.text = str('maxUnits', _maxUnits.text);
+    _minSubtotal.text = str('minSubtotal', _minSubtotal.text);
+    _maxSubtotal.text = str('maxSubtotal', _maxSubtotal.text);
     _etaFrom.text = str('etaFrom', _etaFrom.text);
     _etaTo.text = str('etaTo', _etaTo.text);
     _opensAt = str('opensAt', _opensAt);
@@ -201,6 +231,9 @@ class _StationInfoFormScreenState
       _phone,
       _deliveryFee,
       _minOrder,
+      _maxUnits,
+      _minSubtotal,
+      _maxSubtotal,
       _etaFrom,
       _etaTo,
     ]) {
@@ -337,8 +370,52 @@ class _StationInfoFormScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _label('أقل طلب (عدد القطع)'),
-                    _field(_minOrder, hint: '0', number: true),
+                    _label('أقل عدد وحدات للطلب'),
+                    _field(_minOrder, hint: 'بلا حد', number: true),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _label('حدود الطلب (اختيارية)'),
+          const Text(
+            'الوحدة = وحدة البيع كما في منتجاتك (جالون، كرتونة...). القيمة '
+            'تُحسب على المنتجات فقط قبل رسوم التوصيل. اتركها فارغة بلا حد. '
+            'تظهر هذه الشروط للعميل قبل إتمام الطلب، ويفرضها الخادم أيضاً.',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('أقصى عدد وحدات'),
+                    _field(_maxUnits, hint: 'بلا حد', number: true),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('أقل قيمة منتجات'),
+                    _field(_minSubtotal,
+                        hint: 'بلا حد', suffix: 'د.أ', number: true),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('أقصى قيمة منتجات'),
+                    _field(_maxSubtotal,
+                        hint: 'بلا حد', suffix: 'د.أ', number: true),
                   ],
                 ),
               ),
@@ -571,6 +648,7 @@ class _StationInfoFormScreenState
   /// يضع دبوس المحطة ثم يجلب العنوان من الموقع ويعبّئ ما يطابق القوائم
   /// (نفس سلوك عنوان العميل)، دون أن يمسح ما كتبه صاحب المحطة.
   Future<void> _setLocation(LatLng point) async {
+    final seq = ++_geocodeSeq;
     setState(() {
       _lat = point.latitude;
       _lng = point.longitude;
@@ -579,7 +657,9 @@ class _StationInfoFormScreenState
     final result = await ref
         .read(geocodingServiceProvider)
         .reverse(point.latitude, point.longitude);
-    if (!mounted) return;
+    // اختار صاحب المحطة نقطة أخرى قبل وصول هذا الرد: نتجاهله، فلا تُكتب
+    // محافظة/منطقة النقطة القديمة على الموقع الجديد.
+    if (!mounted || seq != _geocodeSeq) return;
     setState(() {
       _geocoding = false;
       if (result == null) return;
@@ -666,6 +746,11 @@ class _StationInfoFormScreenState
     if (_phone.text.trim().isEmpty) missing.add('رقم الهاتف');
     if (_opensAt.isEmpty || _closesAt.isEmpty) missing.add('ساعات العمل');
     if (!_hasLocation) missing.add('موقع المحطة على الخريطة');
+    final limits = _readLimits();
+    if (limits.error != null) {
+      _snack(limits.error!);
+      return;
+    }
     final etaFrom = int.tryParse(_etaFrom.text.trim()) ?? 0;
     final etaTo = int.tryParse(_etaTo.text.trim()) ?? 0;
     if (etaFrom <= 0 || etaTo <= 0) missing.add('مدة التوصيل');
@@ -688,7 +773,10 @@ class _StationInfoFormScreenState
       longitude: _lng,
       phone: _phone.text.trim(),
       deliveryFee: double.tryParse(_deliveryFee.text.trim()) ?? 0,
-      minOrderGallons: int.tryParse(_minOrder.text.trim()) ?? 0,
+      minOrderGallons: limits.minUnits,
+      maxOrderUnits: limits.maxUnits,
+      minOrderSubtotal: limits.minSubtotal,
+      maxOrderSubtotal: limits.maxSubtotal,
       etaMinFrom: etaFrom,
       etaMinTo: etaTo,
       opensAt: _opensAt,
@@ -724,6 +812,58 @@ class _StationInfoFormScreenState
     } else {
       _snack('تعذّر الحفظ، حاول مجدداً');
     }
+  }
+
+  /// يقرأ حدود الطلب ويتحقق منها بنفس حدود الخادم (القواعد ترفض غيرها).
+  ({
+    int minUnits,
+    int maxUnits,
+    double minSubtotal,
+    double maxSubtotal,
+    String? error,
+  }) _readLimits() {
+    int? units(TextEditingController c) {
+      final t = c.text.trim();
+      if (t.isEmpty) return 0;
+      return int.tryParse(t);
+    }
+
+    double? money(TextEditingController c) {
+      final t = c.text.trim();
+      if (t.isEmpty) return 0;
+      return double.tryParse(t);
+    }
+
+    final minUnits = units(_minOrder);
+    final maxUnits = units(_maxUnits);
+    final minSub = money(_minSubtotal);
+    final maxSub = money(_maxSubtotal);
+    String? error;
+    if (minUnits == null || maxUnits == null) {
+      error = 'عدد الوحدات رقم صحيح بلا كسور.';
+    } else if (minSub == null || maxSub == null) {
+      error = 'أدخل قيمة الطلب بالدينار بشكل صحيح (مثل 4.50).';
+    } else if (minUnits > 500) {
+      error = 'أقل عدد وحدات لا يتجاوز 500.';
+    } else if (maxUnits > kMaxStationUnitsLimit) {
+      error = 'أقصى عدد وحدات لا يتجاوز $kMaxStationUnitsLimit.';
+    } else if (maxUnits > 0 && maxUnits < minUnits) {
+      error = 'أقصى عدد وحدات أقل من أقل عدد وحدات.';
+    } else if (minSub > 1000) {
+      error = 'أقل قيمة منتجات لا تتجاوز 1000 د.أ.';
+    } else if (maxSub > kMaxStationSubtotalLimit) {
+      error = 'أقصى قيمة منتجات لا تتجاوز '
+          '${kMaxStationSubtotalLimit.toStringAsFixed(0)} د.أ.';
+    } else if (maxSub > 0 && maxSub < minSub) {
+      error = 'أقصى قيمة منتجات أقل من أقل قيمة.';
+    }
+    return (
+      minUnits: minUnits ?? 0,
+      maxUnits: maxUnits ?? 0,
+      minSubtotal: minSub ?? 0,
+      maxSubtotal: maxSub ?? 0,
+      error: error,
+    );
   }
 
   void _snack(String message) {

@@ -169,6 +169,12 @@ class FirestoreStationRepository implements StationRepository {
       ..remove('blocked')
       ..remove('rating')
       ..remove('ratingCount');
+    // الحد الأقصى غير المضبوط يُحذف من الوثيقة (القواعد تعدّ غيابه «بلا
+    // حد»)، فالكتابة بالدمج لا تُبقي حداً قديماً ألغاه صاحب المحطة.
+    if (station.maxOrderUnits <= 0) data['maxOrderUnits'] = FieldValue.delete();
+    if (station.maxOrderSubtotal <= 0) {
+      data['maxOrderSubtotal'] = FieldValue.delete();
+    }
     return _firestore
         .collection('stations')
         .doc(station.id)

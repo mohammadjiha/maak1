@@ -34,6 +34,9 @@ class Station {
     this.ownerEmailVerified = false,
     this.district = '',
     this.address = '',
+    this.maxOrderUnits = 0,
+    this.minOrderSubtotal = 0,
+    this.maxOrderSubtotal = 0,
   });
 
   final String id;
@@ -57,7 +60,19 @@ class Station {
 
   /// رسوم التوصيل بالدينار؛ صفر يعني توصيل مجاني.
   final double deliveryFee;
+
+  /// أقل عدد وحدات (مجموع الكميات) في الطلب. الاسم قديم من زمن الجالونات،
+  /// ومعناه «أقل عدد وحدات بيع» أياً كان المنتج. 0 = بلا حد.
   final int minOrderGallons;
+
+  /// أقصى عدد وحدات في الطلب الواحد. 0 = بلا حد.
+  final int maxOrderUnits;
+
+  /// أقل قيمة منتجات (قبل التوصيل) للطلب بالدينار. 0 = بلا حد.
+  final double minOrderSubtotal;
+
+  /// أقصى قيمة منتجات (قبل التوصيل) للطلب بالدينار. 0 = بلا حد.
+  final double maxOrderSubtotal;
   final int etaMinFrom;
   final int etaMinTo;
   final bool isOpen;
@@ -160,6 +175,9 @@ class Station {
       ratingCount: (map['ratingCount'] as num?)?.toInt() ?? 0,
       deliveryFee: (map['deliveryFee'] as num?)?.toDouble() ?? 0,
       minOrderGallons: (map['minOrderGallons'] as num?)?.toInt() ?? 0,
+      maxOrderUnits: (map['maxOrderUnits'] as num?)?.toInt() ?? 0,
+      minOrderSubtotal: (map['minOrderSubtotal'] as num?)?.toDouble() ?? 0,
+      maxOrderSubtotal: (map['maxOrderSubtotal'] as num?)?.toDouble() ?? 0,
       etaMinFrom: (map['etaMinFrom'] as num?)?.toInt() ?? 0,
       etaMinTo: (map['etaMinTo'] as num?)?.toInt() ?? 0,
       isOpen: map['isOpen'] as bool? ?? false,
@@ -173,7 +191,8 @@ class Station {
       ownerId: map['ownerId'] as String? ?? '',
       // محطة صاحب حساب محذوف تبقى سجلاً مالياً فقط: تُعامل كمغلقة، فتختفي
       // من القوائم والخريطة والمفضلة ولا يُطلب منها.
-      blocked: (map['blocked'] as bool? ?? false) ||
+      blocked:
+          (map['blocked'] as bool? ?? false) ||
           (map['deleted'] as bool? ?? false),
       reviewStatus: map['reviewStatus'] as String? ?? '',
       reviewNote: map['reviewNote'] as String? ?? '',
@@ -183,29 +202,32 @@ class Station {
 
   /// خريطة للحفظ في Firestore (تُستخدم مع merge لتحديث بيانات المحطة).
   Map<String, dynamic> toMap() => {
-        'name': name,
-        'city': city,
-        'region': region,
-        'district': district,
-        'address': address,
-        'location': {'lat': latitude, 'lng': longitude},
-        'rating': rating,
-        'ratingCount': ratingCount,
-        'deliveryFee': deliveryFee,
-        'minOrderGallons': minOrderGallons,
-        'etaMinFrom': etaMinFrom,
-        'etaMinTo': etaMinTo,
-        'isOpen': isOpen,
-        'isVerified': isVerified,
-        'imageUrl': imageUrl,
-        'logoUrl': logoUrl,
-        'description': description,
-        'opensAt': opensAt,
-        'closesAt': closesAt,
-        'phone': phone,
-        'ownerId': ownerId,
-        'blocked': blocked,
-      };
+    'name': name,
+    'city': city,
+    'region': region,
+    'district': district,
+    'address': address,
+    'location': {'lat': latitude, 'lng': longitude},
+    'rating': rating,
+    'ratingCount': ratingCount,
+    'deliveryFee': deliveryFee,
+    'minOrderGallons': minOrderGallons,
+    'maxOrderUnits': maxOrderUnits,
+    'minOrderSubtotal': minOrderSubtotal,
+    'maxOrderSubtotal': maxOrderSubtotal,
+    'etaMinFrom': etaMinFrom,
+    'etaMinTo': etaMinTo,
+    'isOpen': isOpen,
+    'isVerified': isVerified,
+    'imageUrl': imageUrl,
+    'logoUrl': logoUrl,
+    'description': description,
+    'opensAt': opensAt,
+    'closesAt': closesAt,
+    'phone': phone,
+    'ownerId': ownerId,
+    'blocked': blocked,
+  };
 
   Station copyWith({
     String? name,
@@ -219,6 +241,9 @@ class Station {
     int? ratingCount,
     double? deliveryFee,
     int? minOrderGallons,
+    int? maxOrderUnits,
+    double? minOrderSubtotal,
+    double? maxOrderSubtotal,
     int? etaMinFrom,
     int? etaMinTo,
     bool? isOpen,
@@ -243,6 +268,9 @@ class Station {
       ratingCount: ratingCount ?? this.ratingCount,
       deliveryFee: deliveryFee ?? this.deliveryFee,
       minOrderGallons: minOrderGallons ?? this.minOrderGallons,
+      maxOrderUnits: maxOrderUnits ?? this.maxOrderUnits,
+      minOrderSubtotal: minOrderSubtotal ?? this.minOrderSubtotal,
+      maxOrderSubtotal: maxOrderSubtotal ?? this.maxOrderSubtotal,
       etaMinFrom: etaMinFrom ?? this.etaMinFrom,
       etaMinTo: etaMinTo ?? this.etaMinTo,
       isOpen: isOpen ?? this.isOpen,
@@ -268,7 +296,8 @@ class Station {
 
     final dLat = toRad(latitude - lat);
     final dLng = toRad(longitude - lng);
-    final a = math.pow(math.sin(dLat / 2), 2) +
+    final a =
+        math.pow(math.sin(dLat / 2), 2) +
         math.cos(toRad(lat)) *
             math.cos(toRad(latitude)) *
             math.pow(math.sin(dLng / 2), 2);
@@ -295,31 +324,36 @@ enum StationSort {
 /// - عند التساوي في كل ما سبق يتقدّم الأقرب، فلا يكون الترتيب عشوائياً
 ///   (مثلاً بين محطات كثيرة توصيلها مجاني).
 List<Station> sortStations(
-    Iterable<Station> stations, StationSort sort, double lat, double lng) {
+  Iterable<Station> stations,
+  StationSort sort,
+  double lat,
+  double lng,
+) {
   final dist = {for (final s in stations) s.id: s.distanceKmFrom(lat, lng)};
   int byDistance(Station a, Station b) => dist[a.id]!.compareTo(dist[b.id]!);
   final open = {for (final s in stations) s.id: s.isOpenNow};
 
   int byKey(Station a, Station b) => switch (sort) {
-        StationSort.nearest => 0,
-        StationSort.topRated => b.rating.compareTo(a.rating) != 0
-            ? b.rating.compareTo(a.rating)
-            : b.ratingCount.compareTo(a.ratingCount),
-        StationSort.cheapest => a.deliveryFee.compareTo(b.deliveryFee),
-      };
+    StationSort.nearest => 0,
+    StationSort.topRated =>
+      b.rating.compareTo(a.rating) != 0
+          ? b.rating.compareTo(a.rating)
+          : b.ratingCount.compareTo(a.ratingCount),
+    StationSort.cheapest => a.deliveryFee.compareTo(b.deliveryFee),
+  };
 
-  return stations.toList()
-    ..sort((a, b) {
-      if (open[a.id] != open[b.id]) return open[a.id]! ? -1 : 1;
-      final c = byKey(a, b);
-      return c != 0 ? c : byDistance(a, b);
-    });
+  return stations.toList()..sort((a, b) {
+    if (open[a.id] != open[b.id]) return open[a.id]! ? -1 : 1;
+    final c = byKey(a, b);
+    return c != 0 ? c : byDistance(a, b);
+  });
 }
 
 /// يوحّد نص البحث: الهمزات والتاء المربوطة والألف المقصورة والتشكيل وحالة
 /// الأحرف اللاتينية، فـ«محطه الامل» تجد «محطة الأمل».
-String _searchable(String s) =>
-    normalizeArabicPlace(s.toLowerCase()).replaceAll('ؤ', 'و').replaceAll('ئ', 'ي');
+String _searchable(String s) => normalizeArabicPlace(
+  s.toLowerCase(),
+).replaceAll('ؤ', 'و').replaceAll('ئ', 'ي');
 
 /// هل تطابق المحطة نص البحث؟ كل كلمة في [query] يجب أن تظهر في اسم المحطة
 /// أو عنوانها، بأي ترتيب («النقاء صويلح» تجد محطة النقاء في صويلح).

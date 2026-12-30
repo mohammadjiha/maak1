@@ -35,7 +35,9 @@ class DriverHomeScreen extends ConsumerWidget {
         actions: [
           PopupMenuButton<String>(
             onSelected: (v) async {
-              if (v == 'leave') {
+              if (v == 'customer') {
+                await ref.read(driverCustomerModeProvider.notifier).set(true);
+              } else if (v == 'leave') {
                 final ok = await confirmAction(
                   context,
                   title: 'ترك العمل كمندوب؟',
@@ -51,6 +53,8 @@ class DriverHomeScreen extends ConsumerWidget {
               }
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(
+                  value: 'customer', child: Text('التبديل لوضع العميل')),
               PopupMenuItem(value: 'leave', child: Text('ترك العمل كمندوب')),
               PopupMenuItem(value: 'logout', child: Text('تسجيل الخروج')),
             ],

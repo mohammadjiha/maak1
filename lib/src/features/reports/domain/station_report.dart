@@ -1,15 +1,21 @@
 import 'package:flutter/foundation.dart';
 
 /// الفترة الزمنية المختارة للتقرير.
+///
+/// الفترات متحركة تنتهي الآن (لا أسبوع ولا شهر تقويمي)، والعناوين تقول ذلك.
 enum ReportPeriod {
-  day('اليوم'),
-  week('الأسبوع'),
-  month('الشهر'),
-  year('السنة');
+  day('اليوم', 'اليوم منذ منتصف الليل'),
+  week('٧ أيام', 'آخر ٧ أيام مع اليوم'),
+  month('٣٠ يوماً', 'آخر ٣٠ يوماً مع اليوم'),
+  year('١٢ شهراً', 'آخر ١٢ شهراً مع الشهر الحالي');
 
-  const ReportPeriod(this.label);
+  const ReportPeriod(this.label, this.description);
 
+  /// عنوان قصير لأزرار الفترة.
   final String label;
+
+  /// تعريف الفترة كاملاً (بتوقيت عمّان).
+  final String description;
 
   static ReportPeriod fromId(String? id) =>
       values.firstWhere((p) => p.name == id, orElse: () => ReportPeriod.month);
@@ -50,29 +56,38 @@ class StatusBreakdown {
     this.completed = 0,
     this.inProgress = 0,
     this.cancelled = 0,
+    this.rejected = 0,
   });
 
   final int completed;
   final int inProgress;
+
+  /// أُلغي (من العميل أو الإدارة أو تلقائياً، أو من المحطة بعد قبوله).
   final int cancelled;
 
-  int get total => completed + inProgress + cancelled;
+  /// رفضته المحطة قبل قبوله.
+  final int rejected;
+
+  int get total => completed + inProgress + cancelled + rejected;
 
   double _pct(int v) => total == 0 ? 0 : v / total;
   double get completedPct => _pct(completed);
   double get inProgressPct => _pct(inProgress);
   double get cancelledPct => _pct(cancelled);
+  double get rejectedPct => _pct(rejected);
 
   Map<String, dynamic> toMap() => {
     'completed': completed,
     'inProgress': inProgress,
     'cancelled': cancelled,
+    'rejected': rejected,
   };
 
   factory StatusBreakdown.fromMap(Map<String, dynamic> m) => StatusBreakdown(
     completed: (m['completed'] as num?)?.toInt() ?? 0,
     inProgress: (m['inProgress'] as num?)?.toInt() ?? 0,
     cancelled: (m['cancelled'] as num?)?.toInt() ?? 0,
+    rejected: (m['rejected'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -82,6 +97,9 @@ class StationReport {
   const StationReport({
     required this.period,
     required this.totalSales,
+    this.productSales = 0,
+    this.deliveryFees = 0,
+    this.discounts = 0,
     required this.salesChangePct,
     required this.orderCount,
     required this.orderChangePct,
@@ -98,7 +116,15 @@ class StationReport {
   });
 
   final ReportPeriod period;
+
+  /// قيمة الطلبات المُسلَّمة (إجمالي الفاتورة: منتجات + توصيل + طابق − خصم).
+  /// ليست مبلغاً محصّلاً مؤكداً ولا صافي إيراد المحطة بعد العمولة.
   final double totalSales;
+
+  /// منها: قيمة المنتجات، ورسوم التوصيل والطابق، والخصومات.
+  final double productSales;
+  final double deliveryFees;
+  final double discounts;
 
   /// نسبة تغيّر المبيعات عن الفترة السابقة المماثلة (٪). null إذا لم يكن في
   /// الفترة السابقة ما يُقاس عليه.
@@ -137,6 +163,9 @@ class StationReport {
   Map<String, dynamic> toMap() => {
     'period': period.name,
     'totalSales': totalSales,
+    'productSales': productSales,
+    'deliveryFees': deliveryFees,
+    'discounts': discounts,
     'salesChangePct': salesChangePct,
     'orderCount': orderCount,
     'orderChangePct': orderChangePct,
@@ -161,6 +190,9 @@ class StationReport {
     return StationReport(
       period: ReportPeriod.fromId(m['period'] as String?),
       totalSales: (m['totalSales'] as num?)?.toDouble() ?? 0,
+      productSales: (m['productSales'] as num?)?.toDouble() ?? 0,
+      deliveryFees: (m['deliveryFees'] as num?)?.toDouble() ?? 0,
+      discounts: (m['discounts'] as num?)?.toDouble() ?? 0,
       salesChangePct: (m['salesChangePct'] as num?)?.toDouble(),
       orderCount: (m['orderCount'] as num?)?.toInt() ?? 0,
       orderChangePct: (m['orderChangePct'] as num?)?.toDouble(),

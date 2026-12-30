@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_providers.dart';
+import '../../onboarding/application/onboarding_providers.dart';
 import '../../orders/application/order_providers.dart';
 import '../../orders/domain/order.dart';
 import '../../profile/application/profile_providers.dart';
@@ -27,6 +28,41 @@ final myDriverStationIdProvider = Provider<String?>((ref) {
   return null;
 });
 
+/// المندوب حساب عميل عادي بقدرة توصيل إضافية: نفس الهوية ونفس العناوين
+/// والسلال والطلبات. هذا يحدّد الواجهة المعروضة له الآن: وضع التوصيل
+/// (الافتراضي) أو وضع العميل. يُحفظ على الجهاز لكل حساب، ولا يمنح أي صلاحية
+/// (الصلاحيات في القواعد بحسب وثيقة المندوب وحدها).
+final driverCustomerModeProvider =
+    NotifierProvider<DriverCustomerModeNotifier, bool>(
+      DriverCustomerModeNotifier.new,
+    );
+
+class DriverCustomerModeNotifier extends Notifier<bool> {
+  String? get _key {
+    final uid = ref.read(authStateProvider).value;
+    return uid == null ? null : 'driver_customer_mode_$uid';
+  }
+
+  @override
+  bool build() {
+    final uid = ref.watch(authStateProvider).value;
+    if (uid == null) return false;
+    return ref
+            .watch(sharedPreferencesProvider)
+            .getBool('driver_customer_mode_$uid') ??
+        false;
+  }
+
+  /// true = واجهة العميل، false = واجهة التوصيل.
+  Future<void> set(bool customerMode) async {
+    state = customerMode;
+    final key = _key;
+    if (key != null) {
+      await ref.read(sharedPreferencesProvider).setBool(key, customerMode);
+    }
+  }
+}
+
 /// وثيقة المندوب في محطته (حالة التفعيل)، لحسابه هو.
 final myDriverRecordProvider = StreamProvider<StationDriver?>((ref) {
   final stationId = ref.watch(myDriverStationIdProvider);
@@ -46,7 +82,12 @@ final myDriverOrdersProvider = StreamProvider<List<Order>>((ref) {
   return ref
       .watch(orderRepositoryProvider)
       .watchForDriver(stationId, uid)
-      .map((list) => [for (final o in list) if (!o.isTest) o]);
+      .map(
+        (list) => [
+          for (final o in list)
+            if (!o.isTest) o,
+        ],
+      );
 });
 
 /// طلبات شاشات التوصيل (الجولة): للمندوب طلباته المسندة، ولصاحب المحطة
@@ -77,7 +118,8 @@ final stationInvitesProvider = StreamProvider<List<DriverInvite>>((ref) {
 /// state ليعرضه المستدعي.
 final driverActionsProvider =
     AsyncNotifierProvider<DriverActionsController, void>(
-        DriverActionsController.new);
+      DriverActionsController.new,
+    );
 
 class DriverActionsController extends AsyncNotifier<void> {
   @override
@@ -96,11 +138,11 @@ class DriverActionsController extends AsyncNotifier<void> {
   DriverRepository get _repo => ref.read(driverRepositoryProvider);
 
   Future<String?> createInvite() => _run(() async {
-        final stationId = ref.read(ownerStationIdProvider);
-        final uid = ref.read(authStateProvider).value;
-        if (stationId == null || uid == null) throw Exception('غير متاح.');
-        return _repo.createInvite(stationId, uid);
-      });
+    final stationId = ref.read(ownerStationIdProvider);
+    final uid = ref.read(authStateProvider).value;
+    if (stationId == null || uid == null) throw Exception('غير متاح.');
+    return _repo.createInvite(stationId, uid);
+  });
 
   Future<bool> deleteInvite(String code) async =>
       await _run(() async {
@@ -142,6 +184,8 @@ class DriverActionsController extends AsyncNotifier<void> {
           phone: profile.phone,
         );
         ref.invalidate(myDriverStationIdProvider);
+        // انضم الآن: يبدأ بواجهة التوصيل (ويبدّل للعميل متى شاء).
+        await ref.read(driverCustomerModeProvider.notifier).set(false);
         return true;
       }) ??
       false;
@@ -164,7 +208,9 @@ class DriverActionsController extends AsyncNotifier<void> {
         if (driver != null && !driver.active) {
           throw Exception('المندوب موقوف. فعّله أولاً.');
         }
-        await ref.read(orderRepositoryProvider).assign(
+        await ref
+            .read(orderRepositoryProvider)
+            .assign(
               order.id,
               driverId: driver?.uid ?? '',
               driverName: driver?.name ?? '',
@@ -210,9 +256,9 @@ class DriverActionsController extends AsyncNotifier<void> {
 String orderArea(Order o) {
   final segments = o.addressSummary.split(' — ');
   final area = segments.length > 1 ? segments.last : '';
-  final first = area.split('،').map((p) => p.trim()).firstWhere(
-        (p) => p.isNotEmpty,
-        orElse: () => '',
-      );
+  final first = area
+      .split('،')
+      .map((p) => p.trim())
+      .firstWhere((p) => p.isNotEmpty, orElse: () => '');
   return first.isEmpty ? 'بدون منطقة' : first;
 }

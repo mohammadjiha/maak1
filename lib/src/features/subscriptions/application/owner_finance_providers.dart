@@ -109,7 +109,12 @@ class OwnerFinance {
     required this.rule,
     required this.threshold,
     this.lastSettlementAt,
+    this.complete = true,
   });
+
+  /// false = طلبات المحطة أو التسويات لم تُحمَّل من الخادم بعد أو تعذّر
+  /// تحميلها: الأرقام ناقصة، فلا يُعرض «لا مديونية» كأنه حقيقة.
+  final bool complete;
 
   final double sales;
   final double rate;
@@ -140,8 +145,14 @@ class OwnerFinance {
 }
 
 final ownerFinanceProvider = Provider<OwnerFinance>((ref) {
-  final orders = ref.watch(stationOrdersProvider).value ?? const <Order>[];
-  final settlements = ref.watch(mySettlementsProvider).value ?? const [];
+  final ordersAsync = ref.watch(stationOrdersProvider);
+  final settlementsAsync = ref.watch(mySettlementsProvider);
+  final complete = !ordersAsync.hasError &&
+      !settlementsAsync.hasError &&
+      ordersAsync.hasValue &&
+      settlementsAsync.hasValue;
+  final orders = ordersAsync.value ?? const <Order>[];
+  final settlements = settlementsAsync.value ?? const [];
   final config = ref.watch(commissionConfigProvider).value ?? const {};
 
   final sales = orders
@@ -163,5 +174,6 @@ final ownerFinanceProvider = Provider<OwnerFinance>((ref) {
     rule: config['rule'] as String? ?? 'monthly',
     threshold: (config['threshold'] as num?)?.toDouble() ?? 500,
     lastSettlementAt: settlements.isEmpty ? null : settlements.first.collectedAt,
+    complete: complete,
   );
 });
