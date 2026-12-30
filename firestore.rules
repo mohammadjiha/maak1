@@ -301,6 +301,7 @@ service cloud.firestore {
           && request.resource.data.rating <= 5
           && request.resource.data.orderId is string
           && reviewId == request.resource.data.orderId
+          && validReviewText(request.resource.data)
           && hasDeliveredOrder(request.resource.data.orderId, stationId)
           // صاحب المحطة لا يقيّم محطته، حتى بطلب قديم باسمه (GHA-03).
           && get(/databases/$(database)/documents/stations/$(stationId))
@@ -334,13 +335,11 @@ service cloud.firestore {
         // محادثة الطلب نفسه.
         allow create: if request.auth != null
           && request.auth.uid == customerId
-          && request.resource.data.lastText is string
-          && request.resource.data.lastText.size() <= 2000
+          && validChatSummary(request.resource.data)
           && isActiveAccount();
         allow update: if request.auth != null
           && (request.auth.uid == customerId || isStationOwner(stationId))
-          && request.resource.data.lastText is string
-          && request.resource.data.lastText.size() <= 2000
+          && validChatSummary(request.resource.data)
           && isActiveAccount();
         allow delete: if isAdmin()
           || (request.auth != null
@@ -631,6 +630,11 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if request.auth != null
         && request.resource.data.reporterId == request.auth.uid
+        && shortText(request.resource.data, 'type', 50)
+        && shortText(request.resource.data, 'targetId', 500)
+        && shortText(request.resource.data, 'targetName', 1000)
+        && shortText(request.resource.data, 'reason', 2000)
+        && request.resource.data.get('status', 'open') == 'open'
         && isActiveAccount();
       allow update, delete: if isAdmin();
     }
@@ -691,6 +695,7 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.resource.data.customerId == request.auth.uid
         && request.resource.data.get('lastSenderRole', 'customer') == 'customer'
+        && validTicketData(request.resource.data)
         && (request.resource.data.get('ownerId', '') == ''
           || (request.resource.data.get('stationId', '') != ''
             && isStationOwnerUid(request.resource.data.stationId,
@@ -710,6 +715,7 @@ service cloud.firestore {
             && (!request.resource.data.diff(resource.data).affectedKeys()
                 .hasAny(['lastSenderRole'])
               || request.resource.data.lastSenderRole == 'customer')
+            && validTicketData(request.resource.data)
             && isActiveAccount()
           )
           // صاحب المحطة المعنيّة: يرد ويغيّر الحالة إلى «قيد المعالجة» أو
@@ -726,6 +732,7 @@ service cloud.firestore {
             && (!request.resource.data.diff(resource.data).affectedKeys()
                 .hasAny(['status'])
               || request.resource.data.status in ['inProgress', 'waiting'])
+            && validTicketData(request.resource.data)
             && isActiveAccount()
           )
           || isAdmin()
@@ -747,6 +754,7 @@ service cloud.firestore {
           && request.resource.data.body is string
           && request.resource.data.body.size() > 0
           && request.resource.data.body.size() <= 4000
+          && shortText(request.resource.data, 'senderName', 200)
           && isTicketRole(ticketId, request.resource.data.get('role', 'customer'))
           && (isAdmin() || isActiveAccount());
         allow update: if false;
@@ -1015,9 +1023,11 @@ service cloud.firestore {
     // مجموع الأصناف بنفس ترتيب جمع التطبيق (Order.subtotal)، مكتوب مباشرة
     // بلا دوال مساعدة توفيراً من حد الألف تعبير للطلب الواحد.
     function itemsSubtotal(items) {
-      return (items.size() > 0 ? items[0].price * items[0].quantity : 0) + (items.size() > 1 ? items[1].price * items[1].quantity : 0) +
-        (items.size() > 2 ? items[2].price * items[2].quantity : 0) + (items.size() > 3 ? items[3].price * items[3].quantity : 0) +
-        (items.size() > 4 ? items[4].price * items[4].quantity : 0) + (items.size() > 5 ? items[5].price * items[5].quantity : 0);
+      let n = items.size();
+      return items[0].price * items[0].quantity
+        + (n > 1 ? items[1].price * items[1].quantity : 0) + (n > 2 ? items[2].price * items[2].quantity : 0)
+        + (n > 3 ? items[3].price * items[3].quantity : 0) + (n > 4 ? items[4].price * items[4].quantity : 0)
+        + (n > 5 ? items[5].price * items[5].quantity : 0);
     }
 
 
@@ -1046,9 +1056,9 @@ service cloud.firestore {
       let items = d.items;
       let sid = d.stationId;
       return items is list
-        && items.size() >= 1
         && items.size() <= maxOrderLines()
-        && validLine(items, 0, sid) && validLine(items, 1, sid)
+        // items[0] في قائمة فارغة خطأ = رفض، فلا حاجة لفحص الحد الأدنى.
+        && validLineItem(items[0], sid) && validLine(items, 1, sid)
         && validLine(items, 2, sid) && validLine(items, 3, sid)
         && validLine(items, 4, sid) && validLine(items, 5, sid)
         // قيمة غير رقمية في subtotal/total/deliveryFee تجعل الطرح خطأً = رفض،
@@ -1059,8 +1069,10 @@ service cloud.firestore {
         && validFloor(d)
         && math.abs(d.total - (d.subtotal + d.deliveryFee + d.get('floorFee', 0))) < 0.001
         && d.get('paymentMethod', 'cash') in ['cash', 'pos']
-        && d.get('note', '') is string
-        && d.get('note', '').size() <= 1000;
+        // نصوص الطلب (الملاحظة، اسم العميل، العنوان…) بحد أقصى للمجموع. جمع
+        // واحد بدل فحص كل حقل (حد التعبيرات): جمع قيمة غير نصية خطأ = رفض.
+        && (d.note + d.stationName + d.addressLabel + d.addressSummary + d.addressPhone
+          + d.get('customerName', '') + d.get('addressLandmark', '') + d.get('orderNumber', '')).size() <= 3000;
     }
 
     // التوصيل للطابق مرة واحدة للطلب: بلا طابق لا رسوم، ومع طابق رسوم منتج
@@ -1231,7 +1243,54 @@ service cloud.firestore {
 
     // نص رسالة المحادثة: نص غير فارغ بحد أقصى (مثل ملخّص المحادثة).
     function validChatText(m) {
-      return m.text is string && m.text.size() > 0 && m.text.size() <= 2000;
+      return m.text is string && m.text.size() > 0 && m.text.size() <= 2000
+        && shortText(m, 'role', 20) && textOrTime(m, 'createdAt');
+    }
+
+    // ـــــ أنواع الحقول في الوثائق التي يقرؤها أكثر من طرف ـــــ
+    // قائمة واحدة تجمع وثائق كل العملاء، فنوع خاطئ في وثيقة واحدة كان يُسقط
+    // القائمة كلها عند المحطة أو المشرف (نفس سبب GHA-01).
+
+    // حقل نصي اختياري بحد أقصى للطول.
+    function shortText(d, field, limit) {
+      return d.get(field, '') is string && d.get(field, '').size() <= limit;
+    }
+
+    // وقت اختياري: نص ISO قصير أو Timestamp.
+    function textOrTime(d, field) {
+      return d.get(field, request.time) is timestamp || shortText(d, field, 40);
+    }
+
+    function validReviewText(d) {
+      return shortText(d, 'authorName', 200)
+        && shortText(d, 'comment', 4000)
+        && shortText(d, 'authorPhotoUrl', 2000)
+        && textOrTime(d, 'createdAt');
+    }
+
+    function validChatSummary(d) {
+      return d.lastText is string && d.lastText.size() <= 2000
+        && shortText(d, 'customerName', 200)
+        && shortText(d, 'lastRole', 20)
+        && textOrTime(d, 'lastAt');
+    }
+
+    function validTicketData(d) {
+      return shortText(d, 'number', 40)
+        && shortText(d, 'customerName', 200)
+        && shortText(d, 'customerPhone', 40)
+        && shortText(d, 'stationId', 200)
+        && shortText(d, 'stationName', 200)
+        && shortText(d, 'department', 200)
+        && shortText(d, 'subject', 500)
+        && shortText(d, 'body', 4000)
+        && shortText(d, 'priority', 20)
+        && shortText(d, 'status', 20)
+        && shortText(d, 'orderId', 200)
+        && shortText(d, 'requesterType', 40)
+        && shortText(d, 'lastMessage', 4000)
+        && d.get('customerUnread', false) is bool
+        && d.get('supportUnread', false) is bool;
     }
 
     // هل الطالب مشرف عام؟ (وجود وثيقة admins/{uid}).
@@ -1345,7 +1404,9 @@ service cloud.firestore {
       && data.fullName.size() >= 3
       && data.fullName.size() <= 80
       && data.accountType in ['customer', 'station_owner']
-      && data.city is string
-      && data.region is string;
+      && data.city is string && data.city.size() <= 100
+      && data.region is string && data.region.size() <= 100
+      && data.get('district', '') is string
+      && data.get('district', '').size() <= 100;
   }
 }

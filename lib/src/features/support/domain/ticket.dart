@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import '../../../core/data/safe_read.dart';
 
 /// أولوية التذكرة.
 enum TicketPriority {
@@ -118,32 +119,32 @@ class Ticket {
   DateTime? get activityAt => lastMessageAt ?? createdAt;
 
   factory Ticket.fromMap(String id, Map<String, dynamic> m) {
-    final body = m['body'] as String? ?? '';
+    final body = readAs<String>(m['body']) ?? '';
     return Ticket(
       id: id,
-      number: m['number'] as String? ??
+      number: readAs<String>(m['number']) ??
           (id.length > 4 ? id.substring(0, 4) : id).toUpperCase(),
-      customerId: m['customerId'] as String? ?? '',
-      customerName: m['customerName'] as String? ?? 'عميل',
-      customerPhone: m['customerPhone'] as String? ?? '',
-      stationId: m['stationId'] as String? ?? '',
-      stationName: m['stationName'] as String? ?? '',
-      ownerId: m['ownerId'] as String? ?? '',
-      department: m['department'] as String? ?? 'أخرى',
-      subject: m['subject'] as String? ?? '',
+      customerId: readAs<String>(m['customerId']) ?? '',
+      customerName: readAs<String>(m['customerName']) ?? 'عميل',
+      customerPhone: readAs<String>(m['customerPhone']) ?? '',
+      stationId: readAs<String>(m['stationId']) ?? '',
+      stationName: readAs<String>(m['stationName']) ?? '',
+      ownerId: readAs<String>(m['ownerId']) ?? '',
+      department: readAs<String>(m['department']) ?? 'أخرى',
+      subject: readAs<String>(m['subject']) ?? '',
       body: body,
-      priority: TicketPriority.from(m['priority'] as String?),
-      status: TicketStatus.from(m['status'] as String?),
-      orderId: m['orderId'] as String? ?? '',
+      priority: TicketPriority.from(readAs<String>(m['priority'])),
+      status: TicketStatus.from(readAs<String>(m['status'])),
+      orderId: readAs<String>(m['orderId']) ?? '',
       createdAt: _time(m['createdAt']),
-      requesterType: m['requesterType'] as String? ?? 'customer',
-      lastMessage: m['lastMessage'] as String? ?? body,
-      lastSenderRole: TicketRole.from(m['lastSenderRole'] as String?),
+      requesterType: readAs<String>(m['requesterType']) ?? 'customer',
+      lastMessage: readAs<String>(m['lastMessage']) ?? body,
+      lastSenderRole: TicketRole.from(readAs<String>(m['lastSenderRole'])),
       lastMessageAt: _time(m['lastMessageAt']),
-      customerUnread: m['customerUnread'] as bool? ?? false,
+      customerUnread: readAs<bool>(m['customerUnread']) ?? false,
       // تذاكر قديمة بلا الحقل: المفتوحة تعتبر بانتظار الدعم.
-      supportUnread: m['supportUnread'] as bool? ??
-          (TicketStatus.from(m['status'] as String?) == TicketStatus.open),
+      supportUnread: readAs<bool>(m['supportUnread']) ??
+          (TicketStatus.from(readAs<String>(m['status'])) == TicketStatus.open),
     );
   }
 
@@ -191,12 +192,12 @@ class TicketMessage {
   final DateTime? createdAt;
 
   factory TicketMessage.fromMap(Map<String, dynamic> m) {
-    final name = m['senderName'] as String? ?? '';
-    final rawRole = m['role'] as String?;
+    final name = readAs<String>(m['senderName']) ?? '';
+    final rawRole = readAs<String>(m['role']);
     return TicketMessage(
-      senderId: m['senderId'] as String? ?? '',
+      senderId: readAs<String>(m['senderId']) ?? '',
       senderName: name,
-      body: m['body'] as String? ?? '',
+      body: readAs<String>(m['body']) ?? '',
       // رسائل قديمة بلا دور: ردود الدعم كانت باسم «الدعم الفني».
       role: rawRole != null
           ? TicketRole.from(rawRole)

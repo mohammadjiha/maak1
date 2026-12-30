@@ -281,6 +281,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _notesController,
+                  inputFormatters: [LengthLimitingTextInputFormatter(500)],
                   maxLines: 3,
                   minLines: 1,
                   textInputAction: TextInputAction.done,

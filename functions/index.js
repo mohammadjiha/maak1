@@ -16,6 +16,7 @@ const {getMessaging} = require("firebase-admin/messaging");
 const {getAuth} = require("firebase-admin/auth");
 const {createHash} = require("crypto");
 const commission = require("./commission");
+const {stationSnapshotPatch} = require("./order_snapshot");
 
 initializeApp();
 
@@ -158,7 +159,9 @@ exports.onNewOrder = onDocumentCreated("orders/{orderId}", async (event) => {
   const order = event.data && event.data.data();
   if (!order || !order.stationId || order.isTest) return;
   const {orderId} = event.params;
-  const ownerId = await stationOwner(order.stationId);
+  const station = await db.collection("stations").doc(order.stationId).get();
+  const ownerId = station.get("ownerId") || null;
+  await restoreStationSnapshot(event.data.ref, order, station);
   if (ownerId && order.customerId === ownerId) {
     await cancelSelfOrder(event.data.ref);
     return;
@@ -171,6 +174,22 @@ exports.onNewOrder = onDocumentCreated("orders/{orderId}", async (event) => {
       `طلب ${num(order)}${who} بقيمة ${total} د.أ — بانتظار قبولك`,
       orderData(orderId), `order_${orderId}_new`);
 });
+
+/**
+ * اسم المحطة وموقعها على الطلب نسخة يكتبها تطبيق العميل، والقواعد لا
+ * تطابقهما بالمحطة (حد التعبيرات). نصححهما من وثيقة المحطة إن اختلفا، فلا
+ * يُضلَّل المندوب أو المشرف بموقع أو اسم مزوّر.
+ */
+async function restoreStationSnapshot(ref, order, station) {
+  if (!station.exists) return;
+  const patch = stationSnapshotPatch(order, station.data());
+  if (!patch) return;
+  try {
+    await ref.update(patch);
+  } catch (error) {
+    console.error("تعذّر تصحيح بيانات المحطة على الطلب", error);
+  }
+}
 
 /**
  * يلغي الطلب الجديد إن تخطى العميل حد الطلبات المفتوحة أو حد الطلبات

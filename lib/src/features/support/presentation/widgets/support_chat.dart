@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
@@ -265,6 +266,7 @@ class SupportReplyBar extends StatelessWidget {
                 Expanded(
                   child: TextField(
                     controller: controller,
+                    inputFormatters: [LengthLimitingTextInputFormatter(4000)],
                     minLines: 1,
                     maxLines: 5,
                     textInputAction: TextInputAction.newline,

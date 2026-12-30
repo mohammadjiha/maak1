@@ -61,7 +61,7 @@ const order = (over = {}) => {
     orderNumber: 'GH-1', customerId: 'custA', customerName: 'A', stationId: 'stA', stationName: 'S',
     items, statusHistory: [{status: 'pending', at: '2026-12-29T10:00:00.000Z'}],
     deliveryFee, subtotal, total: subtotal + deliveryFee, status: 'pending',
-    addressLabel: 'home', addressSummary: 'Amman', addressPhone: '0790000000',
+    addressLabel: 'home', addressSummary: 'Amman', addressPhone: '0790000000', addressLandmark: 'near mosque',
     location: {lat: 31.95, lng: 35.91}, discount: 0, note: '', paymentMethod: 'cash',
     createdAt: '2026-12-29T10:00:00.000Z', serverCreatedAt: serverTimestamp(),
     driverName: 'مندوب S', driverPhone: '0791111111', driverCarType: 'مركبة توصيل', driverRating: 0,
@@ -123,7 +123,7 @@ await t('floor fee without a floor number is rejected', assertFails((() => { con
 const sixF = [line('m0f', 1, 1), ...Array.from({length: 5}, (_, i) => line(`m${i}`, 1, 1))];
 await t('6 lines + floor delivery stays within the rule budget', assertSucceeds(place(custA, {...order({items: sixF}), floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: 6.5 + 0.25})));
 await t('customer cannot seed a courier location at create', assertFails(place(custA, order({driverLocation: {lat: 31.9, lng: 35.9}}))));
-await t('known gap: forged station location passes the rules (app copies it from the station)', assertSucceeds(place(custA, order({stationLocation: {lat: 30, lng: 35}}))));
+await t('forged station location passes the rules; onNewOrder corrects it (test:server)', assertSucceeds(place(custA, order({stationLocation: {lat: 30, lng: 35}}))));
 const noLoc = order(); delete noLoc.location;
 await t('order without delivery location is rejected', assertFails(place(custA, noLoc)));
 await t('invalid latitude is rejected', assertFails(place(custA, order({location: {lat: 123, lng: 35}}))));

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import '../../../core/data/safe_read.dart';
 
 /// مندوب توصيل لمحطة: حساب مستقل انضم بدعوة من صاحب المحطة.
 ///
@@ -25,9 +26,9 @@ class StationDriver {
   factory StationDriver.fromMap(String uid, Map<String, dynamic> m) =>
       StationDriver(
         uid: uid,
-        name: m['name'] as String? ?? '',
-        phone: m['phone'] as String? ?? '',
-        active: m['active'] as bool? ?? false,
+        name: readAs<String>(m['name']) ?? '',
+        phone: readAs<String>(m['phone']) ?? '',
+        active: readAs<bool>(m['active']) ?? false,
         joinedAt: _time(m['joinedAt']),
       );
 
@@ -62,9 +63,9 @@ class DriverInvite {
   factory DriverInvite.fromMap(String code, Map<String, dynamic> m) =>
       DriverInvite(
         code: code,
-        stationId: m['stationId'] as String? ?? '',
+        stationId: readAs<String>(m['stationId']) ?? '',
         expiresAt: _time(m['expiresAt']),
-        usedBy: m['usedBy'] as String? ?? '',
+        usedBy: readAs<String>(m['usedBy']) ?? '',
       );
 }
 

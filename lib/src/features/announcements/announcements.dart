@@ -8,6 +8,7 @@ import '../../core/ui/paged_list.dart';
 import '../account_type/domain/account_type.dart';
 import '../auth/application/auth_providers.dart';
 import '../profile/application/profile_providers.dart';
+import '../../core/data/safe_read.dart';
 
 class Announcement {
   Announcement({
@@ -28,9 +29,9 @@ class Announcement {
     final t = m['createdAt'];
     return Announcement(
       id: id,
-      title: m['title'] as String? ?? '',
-      body: m['body'] as String? ?? '',
-      audience: m['audience'] as String? ?? 'all',
+      title: readAs<String>(m['title']) ?? '',
+      body: readAs<String>(m['body']) ?? '',
+      audience: readAs<String>(m['audience']) ?? 'all',
       createdAt: t is Timestamp ? t.toDate() : null,
     );
   }

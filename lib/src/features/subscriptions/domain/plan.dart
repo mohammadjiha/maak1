@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import '../../../core/data/safe_read.dart';
 
 /// باقة اشتراك تُعرّفها الإدارة، ويشترك بها صاحب المحطة.
 @immutable
@@ -28,15 +29,15 @@ class Plan {
 
   factory Plan.fromMap(String id, Map<String, dynamic> m) => Plan(
         id: id,
-        name: m['name'] as String? ?? 'باقة',
-        description: m['description'] as String? ?? '',
-        price: (m['price'] as num?)?.toDouble() ?? 0,
-        durationMonths: (m['durationMonths'] as num?)?.toInt() ?? 1,
-        graceDays: (m['graceDays'] as num?)?.toInt() ?? 0,
-        autoRenew: m['autoRenew'] as bool? ?? false,
+        name: readAs<String>(m['name']) ?? 'باقة',
+        description: readAs<String>(m['description']) ?? '',
+        price: readNum(m['price'])?.toDouble() ?? 0,
+        durationMonths: readNum(m['durationMonths'])?.toInt() ?? 1,
+        graceDays: readNum(m['graceDays'])?.toInt() ?? 0,
+        autoRenew: readAs<bool>(m['autoRenew']) ?? false,
         features:
-            (m['features'] as List?)?.map((e) => e.toString()).toList() ?? const [],
-        active: m['active'] as bool? ?? true,
+            (readAs<List<dynamic>>(m['features']))?.map((e) => e.toString()).toList() ?? const [],
+        active: readAs<bool>(m['active']) ?? true,
       );
 }
 
@@ -87,14 +88,14 @@ class Subscription {
     final cr = m['createdAt'];
     return Subscription(
       id: id,
-      ownerId: m['ownerId'] as String? ?? '',
-      stationId: m['stationId'] as String? ?? '',
-      stationName: m['stationName'] as String? ?? '',
-      planId: m['planId'] as String? ?? '',
-      planName: m['planName'] as String? ?? '',
-      price: (m['price'] as num?)?.toDouble() ?? 0,
-      status: m['status'] as String? ?? 'active',
-      isTrial: m['isTrial'] as bool? ?? false,
+      ownerId: readAs<String>(m['ownerId']) ?? '',
+      stationId: readAs<String>(m['stationId']) ?? '',
+      stationName: readAs<String>(m['stationName']) ?? '',
+      planId: readAs<String>(m['planId']) ?? '',
+      planName: readAs<String>(m['planName']) ?? '',
+      price: readNum(m['price'])?.toDouble() ?? 0,
+      status: readAs<String>(m['status']) ?? 'active',
+      isTrial: readAs<bool>(m['isTrial']) ?? false,
       expiresAt: exp is Timestamp ? exp.toDate() : null,
       createdAt: cr is Timestamp ? cr.toDate() : null,
     );

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:maak/src/core/persistence/local_store.dart';
 import 'package:maak/src/features/auth/application/auth_providers.dart';
 import 'package:maak/src/features/chat/application/chat_providers.dart';
 import 'package:maak/src/features/chat/domain/chat_message.dart';

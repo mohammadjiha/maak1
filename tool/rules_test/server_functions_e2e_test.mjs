@@ -136,6 +136,15 @@ ok('GHA-03 طلب صاحب المحطة من محطته أُلغي تلقائي�
 await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'orders/normal1'),
   {...order('normal1', 10), status: 'pending', statusHistory: [{status: 'pending'}]}));
 await new Promise(r => setTimeout(r, 2500));
+// ـــ موقع محطة أو اسم مزوّر على الطلب (القواعد لا تطابقهما) يصححه الخادم ـــ
+await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'stations/stC'), {location: {lat: 31.9, lng: 35.9}}));
+await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'orders/forged1'),
+  {...order('forged1', 10), status: 'pending', statusHistory: [{status: 'pending'}],
+    stationName: 'محطة أخرى', stationLocation: {lat: 30, lng: 35}}));
+const forged = await waitFor('forged1', d => d.stationName === 'C');
+ok('اسم المحطة وموقعها المزوّران صُحّحا من وثيقة المحطة', forged.stationName === 'C'
+  && forged.stationLocation.lat === 31.9 && forged.stationLocation.lng === 35.9
+  && forged.status === 'pending' && forged.total === 10, JSON.stringify(forged));
 ok('طلب عميل عادي لا يُلغى', (await read('normal1')).status === 'pending');
 
 // ـــ GHA-14: إيقاف المندوب أو حذفه يعيد طلباته المفتوحة للمحطة بلا مندوب ـــ

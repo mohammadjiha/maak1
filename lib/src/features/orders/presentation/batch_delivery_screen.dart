@@ -15,6 +15,7 @@ import '../../../core/ui/app_snack.dart';
 import '../../drivers/application/driver_providers.dart';
 import '../application/live_location.dart';
 import '../application/order_providers.dart';
+import '../data/order_repository.dart';
 import '../domain/order.dart';
 
 /// جولة توصيل مجمّعة: مندوب واحد يوصّل عدة طلبات في رحلة واحدة.
@@ -56,9 +57,16 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
   /// أُغلقت الشاشة أو بدأ إنهاؤها — لا نكرّر الإغلاق من إطارات لاحقة.
   bool _ending = false;
 
+  // يُحفظان عند الفتح: `ref` لا يجوز استعماله داخل dispose (يرمي استثناءً
+  // فتبقى طلبات الجولة محجوزة ولا تُغلق الخريطة).
+  late final OrderRepository _repo = ref.read(orderRepositoryProvider);
+  late final String _deviceId = ref.read(deviceIdProvider);
+
   @override
   void initState() {
     super.initState();
+    _repo;
+    _deviceId;
     _ids = [...widget.orderIds];
     WidgetsBinding.instance.addPostFrameCallback((_) => _startTrip());
   }
@@ -84,8 +92,6 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
 
   /// حجز كل الطلبات، وإخراج الجاهزة منها للتوصيل، ثم بدء بثّ الموقع.
   Future<void> _startTrip() async {
-    final repo = ref.read(orderRepositoryProvider);
-    final deviceId = ref.read(deviceIdProvider);
     final actions = ref.read(orderActionsProvider.notifier);
 
     // نستبعد ما لا نستطيع حجزه (يوصّله مندوب آخر من جهازه) أو ما تغيّرت
@@ -93,10 +99,11 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     // عليه زر «وصلت».
     var skipped = 0;
     for (final o in _liveOrders()) {
+      if (!mounted) break; // خرج المندوب أثناء البدء: لا نُخرج بقية الطلبات.
       final ok = (o.status == OrderStatus.ready ||
               o.status == OrderStatus.onTheWay) &&
-          !o.lockedByOther(deviceId) &&
-          await repo.claimDelivery(o.id, deviceId);
+          !o.lockedByOther(_deviceId) &&
+          await _repo.claimDelivery(o.id, _deviceId);
       if (!ok) {
         skipped++;
         continue;
@@ -105,11 +112,14 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
       // الجاهز يُخرج للتوصيل (في الطريق)؛ إن سبقنا أحد إليه نتركه.
       if (o.status == OrderStatus.ready && !await actions.dispatch(o.id)) {
         _locked.remove(o.id);
-        await repo.releaseDelivery(o.id, deviceId);
+        await _repo.releaseDelivery(o.id, _deviceId);
         skipped++;
       }
     }
-    if (!mounted) return;
+    if (!mounted) {
+      _releaseAll(); // حجوزات تمّت بعد إغلاق الشاشة.
+      return;
+    }
     setState(() {
       _ids.removeWhere((id) => !_locked.contains(id));
       _started = true;
@@ -125,9 +135,8 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
     }
     if (_locked.isEmpty) return; // تُغلق الشاشة من build.
     _heartbeat = Timer.periodic(const Duration(minutes: 1), (_) {
-      final repo = ref.read(orderRepositoryProvider);
       for (final id in _locked) {
-        repo.heartbeat(id);
+        _repo.heartbeat(id);
       }
     });
     _startSharing();
@@ -136,13 +145,12 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
   /// يكتب لكل عميل كم توصيلة قبله حسب الترتيب اليدوي الحالي، فيرى في
   /// التتبّع «قبلك N توصيلات» بدل وقت وصول مضلِّل.
   void _syncTripPositions(List<Order> orders) {
-    final repo = ref.read(orderRepositoryProvider);
     var before = 0;
     for (final o in orders) {
       if (o.status != OrderStatus.onTheWay || !_locked.contains(o.id)) continue;
       if (_sentPositions[o.id] != before) {
         _sentPositions[o.id] = before;
-        repo.updateTripPosition(o.id, before);
+        _repo.updateTripPosition(o.id, before);
       }
       before++;
     }
@@ -150,9 +158,8 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
 
   /// عند مغادرة الجولة: لا نترك عند العملاء ترتيباً قديماً.
   void _resetPositions() {
-    final repo = ref.read(orderRepositoryProvider);
     for (final e in _sentPositions.entries) {
-      if (e.value != 0) repo.updateTripPosition(e.key, 0);
+      if (e.value != 0) _repo.updateTripPosition(e.key, 0);
     }
     _sentPositions.clear();
   }
@@ -210,10 +217,8 @@ class _BatchDeliveryScreenState extends ConsumerState<BatchDeliveryScreen> {
       );
 
   void _releaseAll() {
-    final repo = ref.read(orderRepositoryProvider);
-    final deviceId = ref.read(deviceIdProvider);
     for (final id in _locked) {
-      repo.releaseDelivery(id, deviceId);
+      _repo.releaseDelivery(id, _deviceId);
     }
     _locked.clear();
   }

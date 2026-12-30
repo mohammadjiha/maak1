@@ -231,8 +231,9 @@ class _LastScreenRestorerState extends ConsumerState<LastScreenRestorer> {
     if (saved == null) return;
     // مهلة قصيرة تسمح لإشعار فُتح منه التطبيق بأن يسبق.
     await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted) return;
     final nav = Navigator.maybeOf(context, rootNavigator: true);
-    if (!mounted || nav == null) return;
+    if (nav == null) return;
     if (StartupIntent.deepLinkOpened || nav.canPop()) return;
 
     final plan = await planRestore(ref.read, widget.role, saved);

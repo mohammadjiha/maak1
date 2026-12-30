@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/time/station_clock.dart';
 import '../../profile/domain/jordan_place_match.dart';
 
 @immutable
@@ -123,7 +124,8 @@ class Station {
   }
 
   /// مفتوحة الآن فعلاً (المفتاح اليدوي + ساعات العمل) — ما يراه العميل.
-  bool get isOpenNow => isOpenAt(DateTime.now());
+  /// الساعات بتوقيت الأردن لا بمنطقة الجهاز.
+  bool get isOpenNow => isOpenAt(stationWallTime(DateTime.now()));
 
   /// أغلقها صاحبها يدوياً (لا بسبب ساعات العمل)، فلا نعرف متى تفتح.
   bool get closedManually => !isOpen;

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../domain/wallet_account.dart';
 import '../domain/wallet_transaction.dart';
+import '../../../core/data/safe_read.dart';
 
 abstract class WalletRepository {
   /// يتابع محفظة المستخدم لحظياً؛ يُصدر null إذا لم تُنشأ بعد.
@@ -148,9 +149,9 @@ class WalletRequest {
   factory WalletRequest.fromMap(String id, Map<String, dynamic> map) =>
       WalletRequest(
         id: id,
-        type: TxType.fromId(map['type'] as String?),
-        amount: (map['amount'] as num?)?.toDouble() ?? 0,
-        status: map['status'] as String? ?? 'pending',
+        type: TxType.fromId(readAs<String>(map['type'])),
+        amount: readNum(map['amount'])?.toDouble() ?? 0,
+        status: readAs<String>(map['status']) ?? 'pending',
       );
 }
 

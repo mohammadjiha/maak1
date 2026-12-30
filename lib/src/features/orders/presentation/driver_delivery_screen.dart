@@ -19,6 +19,7 @@ import '../../drivers/application/driver_providers.dart';
 import '../../drivers/domain/station_driver.dart';
 import '../application/live_location.dart';
 import '../application/order_providers.dart';
+import '../data/order_repository.dart';
 import '../domain/order.dart';
 import 'widgets/cancel_reason_sheet.dart';
 
@@ -87,12 +88,19 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
 
   Order get order => widget.order;
 
+  // يُحفظان عند الفتح: `ref` لا يجوز استعماله داخل dispose (يرمي استثناءً
+  // فيبقى الطلب محجوزاً ولا تُغلق الخريطة).
+  late final OrderRepository _repo = ref.read(orderRepositoryProvider);
+  late final String _deviceId = ref.read(deviceIdProvider);
+
   LatLng get _customer =>
       LatLng(order.latitude ?? 31.9539, order.longitude ?? 35.9106);
 
   @override
   void initState() {
     super.initState();
+    _repo;
+    _deviceId;
     WidgetsBinding.instance.addPostFrameCallback((_) => _claimThenShare());
   }
 
@@ -102,9 +110,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     _sub?.cancel();
     // نحرّر قفل التوصيل عند الخروج ليستطيع جهاز آخر متابعة الطلب لاحقاً.
     if (_hasLock) {
-      ref
-          .read(orderRepositoryProvider)
-          .releaseDelivery(order.id, ref.read(deviceIdProvider));
+      _repo.releaseDelivery(order.id, _deviceId);
     }
     _map.dispose();
     super.dispose();
@@ -120,22 +126,23 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     // ولا نعرض تنبيه «جهاز آخر»؛ المستمع أدناه يحجز حين تتغيّر الحالة.
     if (status != OrderStatus.onTheWay) return;
     _claiming = true;
-    final deviceId = ref.read(deviceIdProvider);
-    final ok =
-        await ref.read(orderRepositoryProvider).claimDelivery(order.id, deviceId);
+    final ok = await _repo.claimDelivery(order.id, _deviceId);
     _claiming = false;
-    if (!mounted) return;
+    if (!mounted) {
+      // أُغلقت الشاشة أثناء الحجز: لا نتركه معلّقاً على هذا الجهاز.
+      if (ok) _repo.releaseDelivery(order.id, _deviceId);
+      return;
+    }
     setState(() {
       _hasLock = ok;
       _lockChecked = true;
     });
     if (ok) {
-      final repo = ref.read(orderRepositoryProvider);
       // توصيل منفرد: لا توصيلات قبل هذا العميل (يمسح ترتيب جولة سابقة).
-      repo.updateTripPosition(order.id, 0);
+      _repo.updateTripPosition(order.id, 0);
       _heartbeat?.cancel();
       _heartbeat = Timer.periodic(
-          const Duration(minutes: 1), (_) => repo.heartbeat(order.id));
+          const Duration(minutes: 1), (_) => _repo.heartbeat(order.id));
       _startSharing();
     }
   }
@@ -146,9 +153,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     _heartbeat?.cancel();
     _stopSharing();
     if (_hasLock) {
-      ref
-          .read(orderRepositoryProvider)
-          .releaseDelivery(order.id, ref.read(deviceIdProvider));
+      _repo.releaseDelivery(order.id, _deviceId);
       _hasLock = false;
     }
   }

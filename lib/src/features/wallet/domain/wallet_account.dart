@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../../core/data/safe_read.dart';
 
 /// عملة التطبيق الموحّدة (الدينار الأردني).
 const kCurrencySymbol = 'د.أ';
@@ -45,10 +46,10 @@ class SavedPaymentMethod {
   factory SavedPaymentMethod.fromMap(String id, Map<String, dynamic> map) =>
       SavedPaymentMethod(
         id: id,
-        title: map['title'] as String? ?? '',
-        subtitle: map['subtitle'] as String? ?? '',
-        kind: PaymentMethodKind.fromId(map['kind'] as String?),
-        isDefault: map['isDefault'] as bool? ?? false,
+        title: readAs<String>(map['title']) ?? '',
+        subtitle: readAs<String>(map['subtitle']) ?? '',
+        kind: PaymentMethodKind.fromId(readAs<String>(map['kind'])),
+        isDefault: readAs<bool>(map['isDefault']) ?? false,
       );
 }
 
@@ -84,10 +85,10 @@ class Subscription {
       };
 
   factory Subscription.fromMap(Map<String, dynamic> map) => Subscription(
-        planName: map['planName'] as String? ?? '',
-        monthlyPrice: (map['monthlyPrice'] as num?)?.toDouble() ?? 0,
-        expiresAt: DateTime.tryParse(map['expiresAt'] as String? ?? ''),
-        autoRenew: map['autoRenew'] as bool? ?? true,
+        planName: readAs<String>(map['planName']) ?? '',
+        monthlyPrice: readNum(map['monthlyPrice'])?.toDouble() ?? 0,
+        expiresAt: DateTime.tryParse(readAs<String>(map['expiresAt']) ?? ''),
+        autoRenew: readAs<bool>(map['autoRenew']) ?? true,
       );
 }
 
@@ -117,10 +118,10 @@ class Dues {
       };
 
   factory Dues.fromMap(Map<String, dynamic> map) => Dues(
-        currentDebt: (map['currentDebt'] as num?)?.toDouble() ?? 0,
-        suspensionLimit: (map['suspensionLimit'] as num?)?.toDouble() ?? 0,
+        currentDebt: readNum(map['currentDebt'])?.toDouble() ?? 0,
+        suspensionLimit: readNum(map['suspensionLimit'])?.toDouble() ?? 0,
         nextSettlementAt:
-            DateTime.tryParse(map['nextSettlementAt'] as String? ?? ''),
+            DateTime.tryParse(readAs<String>(map['nextSettlementAt']) ?? ''),
       );
 }
 
@@ -176,23 +177,23 @@ class WalletAccount {
       };
 
   factory WalletAccount.fromMap(String id, Map<String, dynamic> map) {
-    final rawSub = map['subscription'] as Map<String, dynamic>?;
-    final rawDues = map['dues'] as Map<String, dynamic>?;
-    final rawMethods = map['paymentMethods'] as List<dynamic>? ?? const [];
+    final rawSub = readMap(map['subscription']);
+    final rawDues = readMap(map['dues']);
+    final rawMethods = readMaps(map['paymentMethods']);
 
     return WalletAccount(
-      publicId: map['publicId'] as String? ?? id,
-      balance: (map['balance'] as num?)?.toDouble() ?? 0,
-      pendingBalance: (map['pendingBalance'] as num?)?.toDouble() ?? 0,
+      publicId: readAs<String>(map['publicId']) ?? id,
+      balance: readNum(map['balance'])?.toDouble() ?? 0,
+      pendingBalance: readNum(map['pendingBalance'])?.toDouble() ?? 0,
       lastTransactionAmount:
-          (map['lastTransactionAmount'] as num?)?.toDouble() ?? 0,
+          readNum(map['lastTransactionAmount'])?.toDouble() ?? 0,
       subscription: rawSub == null ? null : Subscription.fromMap(rawSub),
       dues: rawDues == null ? const Dues() : Dues.fromMap(rawDues),
       paymentMethods: [
         for (var i = 0; i < rawMethods.length; i++)
           SavedPaymentMethod.fromMap(
             '$i',
-            rawMethods[i] as Map<String, dynamic>,
+            rawMethods[i],
           ),
       ],
     );
