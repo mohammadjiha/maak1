@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/responsive/responsive.dart';
@@ -6,7 +7,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/app_snack.dart';
 import '../../../core/ui/app_errors.dart';
 import '../../../core/ui/skeletons.dart';
-import '../../addresses/application/address_providers.dart';
 import '../../addresses/domain/address.dart';
 import '../../addresses/presentation/address_list_screen.dart';
 import '../../stations/application/cart_providers.dart';
@@ -32,7 +32,9 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
   late final TextEditingController _notesController;
   late List<OrderItem> _items;
   late PaymentMethod _selectedPayment;
-  bool _addressChanged = false;
+
+  /// العنوان الذي أكّده العميل من «عناويني»؛ null = عنوان الطلب كما هو.
+  Address? _newAddress;
 
   @override
   void initState() {
@@ -49,6 +51,29 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
     _floorController.dispose();
     _notesController.dispose();
     super.dispose();
+  }
+
+  /// يفتح «عناويني» ويأخذ العنوان المؤكَّد فقط: الرجوع بلا تأكيد لا يغيّر
+  /// عنوان الطلب.
+  Future<void> _pickAddress() async {
+    final picked = await Navigator.of(context).push<Address>(
+      MaterialPageRoute(builder: (_) => const AddressListScreen()),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _newAddress = picked);
+  }
+
+  /// صنف في الطلب حذفته المحطة أو أخفته: يُحذف من الطلب، ولا تُغيَّر كميته.
+  void _setLineQuantity(OrderItem item, Product? product, int quantity) {
+    if (product != null) return _setQuantity(product, quantity);
+    if (quantity == 0) {
+      setState(
+          () => _items.removeWhere((i) => i.productId == item.productId));
+      return;
+    }
+    showAppSnack(context,
+        '«${item.name}» لم يعد متوفراً في المحطة. احذفه من الطلب.',
+        type: SnackType.error);
   }
 
   void _setQuantity(Product product, int quantity) {
@@ -97,7 +122,6 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
   @override
   Widget build(BuildContext context) {
     final productsAsync = ref.watch(stationProductsProvider(widget.order.stationId));
-    final newAddress = ref.watch(selectedAddressProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -133,8 +157,9 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
                       isAvailable: true,
                     ),
                   ),
-                  onQuantityChanged: (q) => _setQuantity(
-                    products.firstWhere((p) => p.id == item.productId),
+                  onQuantityChanged: (q) => _setLineQuantity(
+                    item,
+                    products.where((p) => p.id == item.productId).firstOrNull,
                     q,
                   ),
                 ),
@@ -146,7 +171,7 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
-                  children: products.where((p) => !_items.any((i) => i.productId == p.id)).map((product) {
+                  children: products.where((p) => p.isAvailable && !_items.any((i) => i.productId == p.id)).map((product) {
                     return Padding(
                       padding: const EdgeInsets.only(left: 10),
                       child: ActionChip(
@@ -164,13 +189,8 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
               SizedBox(height: context.scale(10)),
               _AddressCard(
                 order: widget.order,
-                newAddress: _addressChanged ? newAddress : null,
-                onTap: () {
-                  setState(() => _addressChanged = true);
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const AddressListScreen()),
-                  );
-                },
+                newAddress: _newAddress,
+                onTap: _pickAddress,
               ),
               SizedBox(height: context.scale(10)),
               _DeliveryOptionsCard(
@@ -186,6 +206,7 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
               TextField(
                 controller: _notesController,
                 maxLines: 3,
+                inputFormatters: [LengthLimitingTextInputFormatter(500)],
                 decoration: InputDecoration(
                   hintText: 'أضف تعليمات خاصة للسائق...',
                   filled: true,
@@ -230,9 +251,10 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
       bottomNavigationBar: _ConfirmBar(
         order: widget.order,
         items: _items,
-        newAddress: _addressChanged ? newAddress : null,
-        floorNumber: _isFloorDelivery ? _floorController.text : null,
-        notes: _notesController.text,
+        newAddress: _newAddress,
+        isFloorDelivery: _isFloorDelivery,
+        floorController: _floorController,
+        notesController: _notesController,
         paymentMethod: _selectedPayment,
       ),
     );
@@ -693,19 +715,31 @@ class _ConfirmBar extends ConsumerWidget {
     required this.order,
     required this.items,
     this.newAddress,
-    required this.floorNumber,
-    required this.notes,
+    required this.isFloorDelivery,
+    required this.floorController,
+    required this.notesController,
     required this.paymentMethod,
   });
 
   final Order order;
   final List<OrderItem> items;
   final Address? newAddress;
-  final String? floorNumber;
-  final String notes;
+  final bool isFloorDelivery;
+
+  // المتحكّمات لا نصوصها: الكتابة في الحقل لا تعيد بناء الشاشة، فالنص الممرَّر
+  // وقت البناء كان يحفظ الطلب بالملاحظة والطابق القديمين.
+  final TextEditingController floorController;
+  final TextEditingController notesController;
   final PaymentMethod paymentMethod;
 
   Future<void> _submit(BuildContext context, WidgetRef ref) async {
+    final floorNumber = floorController.text.trim();
+    final notes = notesController.text;
+    if (isFloorDelivery && floorNumber.isEmpty) {
+      showAppSnack(context, 'اكتب رقم الطابق أو ألغِ التوصيل للطوابق.',
+          type: SnackType.error);
+      return;
+    }
     if (items.isEmpty) {
       showAppSnack(context, 'الطلب فارغ، أضف منتجات قبل الحفظ.', type: SnackType.error);
       return;
@@ -783,7 +817,7 @@ class _ConfirmBar extends ConsumerWidget {
       }
     }
     // التوصيل للطابق مرة للطلب بأعلى رسوم بين أصناف الطلب الآن.
-    final wantsFloor = floorNumber != null && floorNumber!.trim().isNotEmpty;
+    final wantsFloor = isFloorDelivery;
     final floor = floorQuote([
       for (final item in repriced) byId[item.productId]!,
     ]);
@@ -800,7 +834,8 @@ class _ConfirmBar extends ConsumerWidget {
     if (changes.isNotEmpty) {
       final newTotal = repriced.fold<double>(0, (s, i) => s + i.total) +
           order.deliveryFee +
-          floorFee;
+          floorFee -
+          order.discount;
       final ok = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -826,7 +861,7 @@ class _ConfirmBar extends ConsumerWidget {
     final updatedOrder = order.copyWith(
       items: repriced,
       // '' (لا null) حتى يُحذف الطابق فعلاً إن أُلغي توصيل الطابق.
-      floorNumber: wantsFloor ? floorNumber!.trim() : '',
+      floorNumber: wantsFloor ? floorNumber : '',
       floorFee: floorFee,
       floorFeeProductId: wantsFloor ? floor!.productId : '',
       note: notes,

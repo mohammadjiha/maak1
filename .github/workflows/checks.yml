@@ -106,4 +106,6 @@ jobs:
           aapt=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           "$aapt" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -E "^package|targetSdk|sdkVersion|uses-permission"
           "$aapt" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -q "targetSdkVersion:'3[6-9]'"
+          # مكتبات native بصفحات 16KB: شرط Google Play لأندرويد 15+.
+          "$(dirname "$aapt")/zipalign" -c -P 16 4 build/app/outputs/flutter-apk/app-release.apk
           ls -l build/app/outputs/bundle/release/app-release.aab

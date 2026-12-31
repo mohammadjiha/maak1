@@ -349,7 +349,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       !missingPin &&
                       !missingPhone,
               floorNumber: floorOn ? _floorController.text.trim() : null,
-              notes: _notesController.text,
+              notesController: _notesController,
               paymentMethod: _selectedPayment,
               hint: offline
                   ? 'لا يوجد اتصال — نحتاجه لنتأكد من الأسعار الحالية'
@@ -1249,7 +1249,7 @@ class _ConfirmBar extends ConsumerWidget {
     required this.total,
     required this.enabled,
     required this.floorNumber,
-    required this.notes,
+    required this.notesController,
     required this.paymentMethod,
     required this.expectedDeliveryFee,
     this.hint,
@@ -1262,7 +1262,10 @@ class _ConfirmBar extends ConsumerWidget {
   final double total;
   final bool enabled;
   final String? floorNumber;
-  final String notes;
+
+  // المتحكّم لا نصّه: الكتابة في الحقل لا تعيد بناء الشاشة، فالنص الممرَّر وقت
+  // البناء كان يُرسل الطلب بلا الملاحظة.
+  final TextEditingController notesController;
   final PaymentMethod paymentMethod;
   final String? hint;
 
@@ -1271,7 +1274,7 @@ class _ConfirmBar extends ConsumerWidget {
           station: station,
           address: address!,
           floorNumber: floorNumber,
-          note: notes,
+          note: notesController.text,
           discount: 0.0,
           paymentMethod: paymentMethod,
           expectedDeliveryFee: expectedDeliveryFee,
