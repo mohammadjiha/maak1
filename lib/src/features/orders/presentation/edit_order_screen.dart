@@ -17,6 +17,16 @@ import '../../stations/domain/station.dart';
 import '../application/order_providers.dart';
 import '../domain/order.dart';
 
+/// رسوم توصيل الطلب بعد تعديله (نفس orderEditFitsStation في القواعد): مجانية
+/// إن كانت كل أصنافه كذلك، وإلا فالرسوم المتفق عليها وقت الطلب. طلب بدأ بلا
+/// رسوم وأُضيف إليه صنف بلا توصيل مجاني يأخذ رسوم المحطة الآن.
+double editedDeliveryFee(
+    Order order, Station? station, Iterable<Product> products) {
+  if (products.isNotEmpty && products.every((p) => p.freeShipping)) return 0;
+  if (order.deliveryFee > 0) return order.deliveryFee;
+  return station?.deliveryFee ?? 0;
+}
+
 class EditOrderScreen extends ConsumerStatefulWidget {
   const EditOrderScreen({super.key, required this.order});
 
@@ -74,6 +84,16 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
     showAppSnack(context,
         '«${item.name}» لم يعد متوفراً في المحطة. احذفه من الطلب.',
         type: SnackType.error);
+  }
+
+  /// رسوم التوصيل بعد التعديل، للعرض فقط: الحفظ يعيد حسابها بقيم الخادم.
+  double _deliveryFee(List<Product> products) {
+    final station =
+        ref.watch(stationProvider(widget.order.stationId)).value;
+    return editedDeliveryFee(widget.order, station, [
+      for (final i in _items)
+        ...products.where((p) => p.id == i.productId).take(1),
+    ]);
   }
 
   void _setQuantity(Product product, int quantity) {
@@ -233,7 +253,7 @@ class _EditOrderScreenState extends ConsumerState<EditOrderScreen> {
               SizedBox(height: context.scale(10)),
               _Totals(
                 subtotal: subtotal,
-                deliveryFee: widget.order.deliveryFee,
+                deliveryFee: _deliveryFee(products),
                 discount: widget.order.discount,
                 floorFee: _isFloorDelivery
                     ? floorQuote([
@@ -831,9 +851,15 @@ class _ConfirmBar extends ConsumerWidget {
     if (floorFee != (wantsFloor ? order.floorFee : 0.0)) {
       changes.add('التوصيل للطابق: ${floorFee.toStringAsFixed(2)} د.أ');
     }
+    final deliveryFee = editedDeliveryFee(order, station,
+        [for (final item in repriced) byId[item.productId]!]);
+    if (deliveryFee != order.deliveryFee) {
+      changes.add('رسوم التوصيل: ${order.deliveryFee.toStringAsFixed(2)} ← '
+          '${deliveryFee.toStringAsFixed(2)} د.أ');
+    }
     if (changes.isNotEmpty) {
       final newTotal = repriced.fold<double>(0, (s, i) => s + i.total) +
-          order.deliveryFee +
+          deliveryFee +
           floorFee -
           order.discount;
       final ok = await showDialog<bool>(
@@ -860,6 +886,7 @@ class _ConfirmBar extends ConsumerWidget {
 
     final updatedOrder = order.copyWith(
       items: repriced,
+      deliveryFee: deliveryFee,
       // '' (لا null) حتى يُحذف الطابق فعلاً إن أُلغي توصيل الطابق.
       floorNumber: wantsFloor ? floorNumber : '',
       floorFee: floorFee,

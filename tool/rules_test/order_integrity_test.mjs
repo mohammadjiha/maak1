@@ -250,8 +250,8 @@ const withLimits = async (station, products, fn) => {
   await setStation(station);
   for (const [id, data] of Object.entries(products)) await setProduct(id, data);
   try { return await fn(); } finally {
-    await setStation({minOrderGallons: 2, maxOrderUnits: deleteField(), minOrderSubtotal: deleteField(), maxOrderSubtotal: deleteField()});
-    for (const id of Object.keys(products)) await setProduct(id, {minQuantity: deleteField(), maxQuantity: deleteField()});
+    await setStation({minOrderGallons: 2, deliveryFee: 0.5, maxOrderUnits: deleteField(), minOrderSubtotal: deleteField(), maxOrderSubtotal: deleteField()});
+    for (const id of Object.keys(products)) await setProduct(id, {minQuantity: deleteField(), maxQuantity: deleteField(), freeShipping: deleteField()});
   }
 };
 await t('product minimum 2: quantity 2 accepted', assertSucceeds(withLimits({}, {p1: {minQuantity: 2}},
@@ -292,6 +292,73 @@ await t('worst case 6-line edit with every limit stays within the rule budget', 
   for (const [pid, data] of Object.entries(prodLimits)) await setProduct(pid, data);
   await updateDoc(doc(custA, `orders/${id}`), {items: sixLim, subtotal: 12, total: 12.5, note: 'x', editedAt: 'e2'});
 })));
+console.log('— توصيل مجاني حسب المحطة —');
+const free = (...ids) => Object.fromEntries(ids.map(id => [id, {freeShipping: true}]));
+await t('all items free delivery: 0 fee accepted', assertSucceeds(withLimits({}, free('p1', 'p2'),
+  () => place(custA, order({deliveryFee: 0})))));
+await t('one item without free delivery keeps the fee: 0 rejected', denied(withLimits({}, free('p1'),
+  () => place(custA, order({deliveryFee: 0})))));
+await t('free delivery does not waive the floor fee', denied(withLimits({}, free('p1', 'p2'),
+  () => { const o = order({deliveryFee: 0}); return place(custA, {...o, floorNumber: '3', floorFee: 0, floorFeeProductId: 'p2'}); })));
+await t('an arbitrary lower fee is rejected even when all items are free', denied(withLimits({}, free('p1', 'p2'),
+  () => place(custA, order({deliveryFee: 0.1})))));
+const sixFree = free('m0f', 'm0', 'm1', 'm2', 'm3', 'm4');
+const bothProd = Object.fromEntries(Object.keys(prodLimits).map(id => [id, {...prodLimits[id], ...sixFree[id]}]));
+await t('worst case: 6 free-delivery lines + floor + every limit stays within the rule budget',
+  assertSucceeds(withLimits(allLimits, bothProd,
+    () => place(custA, {...order({items: sixLim, deliveryFee: 0}), floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: 12.25}))));
+await t('worst case: 6 lines, last one not free, is a real denial',
+  denied(withLimits(allLimits, {...bothProd, m4: prodLimits.m4},
+    () => place(custA, {...order({items: sixLim, deliveryFee: 0}), floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', total: 12.25}))));
+await t('worst case 6-line free-delivery edit stays within the rule budget', assertSucceeds(withLimits({}, sixFree, async () => {
+  await place(custA, order({items: sixLim, deliveryFee: 0}));
+  const id = `t${n - 1}`;
+  await setStation(allLimits);
+  for (const [pid, data] of Object.entries(bothProd)) await setProduct(pid, data);
+  await updateDoc(doc(custA, `orders/${id}`), {items: sixLim, subtotal: 12, total: 12.25, floorNumber: '2', floorFee: 0.25, floorFeeProductId: 'm0f', editedAt: 'e4'});
+})));
+await t('edit: adding a paid-delivery item to a free order without the fee is rejected', denied(withLimits({}, free('p1'), async () => {
+  await place(custA, order({items: [line('p1', 0.35, 4)], deliveryFee: 0}));
+  await updateDoc(doc(custA, `orders/t${n - 1}`), {items: SAMPLE, subtotal: sum(SAMPLE), total: sum(SAMPLE), editedAt: 'e5'});
+})));
+await t('edit: same change with the station fee is accepted', assertSucceeds(withLimits({}, free('p1'), async () => {
+  await place(custA, order({items: [line('p1', 0.35, 4)], deliveryFee: 0}));
+  await updateDoc(doc(custA, `orders/t${n - 1}`), {items: SAMPLE, subtotal: sum(SAMPLE), deliveryFee: 0.5, total: sum(SAMPLE) + 0.5, editedAt: 'e6'});
+})));
+await t('edit: customer cannot drop a paid fee', denied((async () => {
+  await place(custA, order());
+  await updateDoc(doc(custA, `orders/t${n - 1}`), {deliveryFee: 0, total: sum(SAMPLE), editedAt: 'e7'});
+})()));
+await t('edit: fee agreed at order time survives a later station fee change', assertSucceeds(withLimits({}, {}, async () => {
+  await place(custA, order());
+  await setStation({deliveryFee: 2});
+  await updateDoc(doc(custA, `orders/t${n - 1}`), {note: 'x', editedAt: 'e8'});
+})));
+
+console.log('— تأكيد استلام النقد —');
+await env.withSecurityRulesDisabled(async c => {
+  await setDoc(doc(c.firestore(), 'stations/stA/drivers/custB'), {active: true, name: 'D'});
+});
+const cashSeed = async (id, over = {}) => seed(id, {...order(), serverCreatedAt: new Date(), status: 'arrived', assignedDriverId: 'custB', ...over});
+const hist = {statusHistory: [{status: 'pending', at: '2026-12-29T10:00:00.000Z'}, {status: 'delivered', at: 'x'}]};
+const deliver = (db, id, by, cash = by) => updateDoc(doc(db, `orders/${id}`), {status: 'delivered', deliveredBy: by, ...hist, ...(cash ? {cashConfirmedBy: cash, cashConfirmedAt: serverTimestamp()} : {})});
+const confirmCash = (db, id, by, at = serverTimestamp()) => updateDoc(doc(db, `orders/${id}`), {cashConfirmedBy: by, cashConfirmedAt: at});
+await cashSeed('c1'); await t('driver delivers and confirms the cash together', assertSucceeds(deliver(custB, 'c1', 'driver')));
+await t('cash confirmation cannot be changed afterwards', assertFails(confirmCash(ownA, 'c1', 'station')));
+await cashSeed('c2'); await t('station delivers and confirms the cash together', assertSucceeds(deliver(ownA, 'c2', 'station')));
+await cashSeed('c3'); await t('delivery without a cash confirmation still works', assertSucceeds(deliver(custB, 'c3', 'driver', null)));
+await t('station confirms the cash later', assertSucceeds(confirmCash(ownA, 'c3', 'station')));
+await cashSeed('c4', {status: 'delivered', deliveredBy: 'customer'});
+await t('customer cannot confirm the cash', assertFails(confirmCash(custA, 'c4', 'station')));
+await t('another station owner cannot confirm the cash', assertFails(confirmCash(ownB, 'c4', 'station')));
+await t('driver cannot sign as the station', assertFails(confirmCash(custB, 'c4', 'station')));
+await t('confirmation time is the server time', assertFails(confirmCash(custB, 'c4', 'driver', new Date(0))));
+await t('driver confirms the cash after the customer confirmed delivery', assertSucceeds(confirmCash(custB, 'c4', 'driver')));
+await cashSeed('c5'); await t('cash cannot be confirmed before delivery', assertFails(confirmCash(ownA, 'c5', 'station')));
+await cashSeed('c6', {status: 'delivered', deliveredBy: 'driver', paymentMethod: 'pos'});
+await t('no cash confirmation on a card-terminal order', assertFails(confirmCash(ownA, 'c6', 'station')));
+await t('customer cannot create an order with cash already confirmed', assertFails(place(custA, order({cashConfirmedBy: 'station'}))));
+
 await t('edit cannot drop the order under the station minimum', denied(withLimits({}, {}, async () => {
   await place(custA, order({items: [line('p1', 0.35, 4), line('p2', 2.5, 2)]}));
   const id = `t${n - 1}`;

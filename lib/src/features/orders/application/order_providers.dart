@@ -211,9 +211,17 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
       if (lines.length > kMaxOrderLines) throw Exception(kMaxOrderLinesMessage);
       // قد تبقى السلة مفتوحة طويلاً: نتحقق لحظة الإرسال من الخادم نفسه، لا
       // من نسخة الشاشة ولا من كاش الجهاز.
-      station = await _checkStationOnServer(
-          station.id, lines, expectedDeliveryFee ?? station.deliveryFee);
+      final expectedFee = expectedDeliveryFee ??
+          orderDeliveryFee(station, lines.map((l) => l.product));
+      station = await _checkStationOnServer(station.id);
       final current = await _checkCartAgainstStore(station.id, lines);
+      final deliveryFee = orderDeliveryFee(
+          station, lines.map((l) => current[l.product.id]!));
+      if (deliveryFee != expectedFee) {
+        throw Exception('غيّرت المحطة رسوم التوصيل إلى '
+            '${deliveryFee.toStringAsFixed(2)} د.أ. راجع المجموع وأكّد '
+            'الطلب من جديد.');
+      }
       // حدود الطلب بقيم الخادم الآن (لكل منتج وللمحطة). لا نغيّر كمية العميل
       // تلقائياً: يرى القاعدة ويصحّح بنفسه.
       final violations = orderLimitViolations(station, [
@@ -295,7 +303,7 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
               quantity: line.quantity,
             ),
         ],
-        deliveryFee: station.deliveryFee,
+        deliveryFee: deliveryFee,
         status: OrderStatus.pending,
         statusHistory: [OrderStatusEvent(status: OrderStatus.pending, at: now)],
         createdAt: now,
@@ -356,9 +364,8 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
     return result.value;
   }
 
-  Future<Station> _checkStationOnServer(
-          String stationId, List<CartLine> lines, double expectedFee) =>
-      _checkStationOnServerImpl(ref, stationId, lines, expectedFee);
+  Future<Station> _checkStationOnServer(String stationId) =>
+      _checkStationOnServerImpl(ref, stationId);
 
   /// يطابق السلة مع منتجات المحطة الحالية قبل الإرسال: سعر الطلب يُثبَّت من
   /// السلة، فلو غيّر صاحب المحطة السعر أو أخفى منتجاً أو نفد بعد إضافته
@@ -392,6 +399,10 @@ class PlaceOrderController extends AsyncNotifier<Order?> {
         throw Exception('غيّرت المحطة رسوم التوصيل للطابق وحدّثناها في '
             'السلة. راجع المجموع وأكّد الطلب من جديد.');
       }
+      // يُحدَّث بلا إيقاف: submit يقارن رسوم الطلب كله بما رآه العميل.
+      if (now.freeShipping != line.product.freeShipping) {
+        cart.setQuantity(now, line.quantity);
+      }
     }
     return current;
   }
@@ -401,13 +412,11 @@ const _offlineMessage = 'لا يوجد اتصال بالإنترنت. نحتاج
     'أسعار المحطة الحالية قبل إرسال الطلب.';
 
 /// يقرأ المحطة من الخادم لحظة الإرسال ويتأكد أن ما وافق عليه العميل ما زال
-/// صحيحاً: المحطة ظاهرة ومفتوحة، والحد الأدنى مستوفى، ورسوم التوصيل هي التي
-/// رآها. يعيد نسخة الخادم لتُبنى منها لقطة الطلب.
+/// صحيحاً: المحطة ظاهرة ومفتوحة (الحدود ورسوم التوصيل تُفحص في submit بعد
+/// قراءة المنتجات). يعيد نسخة الخادم لتُبنى منها لقطة الطلب.
 Future<Station> _checkStationOnServerImpl(
   Ref ref,
   String stationId,
-  List<CartLine> lines,
-  double expectedDeliveryFee,
 ) async {
   final Station? fresh;
   try {
@@ -424,11 +433,6 @@ Future<Station> _checkStationOnServerImpl(
   }
   // حدود الطلب للمحطة (الوحدات وقيمة المنتجات) تُفحص بعد مطابقة المنتجات
   // الحالية في submit، مع حدود كل منتج.
-  if (fresh.deliveryFee != expectedDeliveryFee) {
-    throw Exception('غيّرت المحطة رسوم التوصيل إلى '
-        '${fresh.deliveryFee.toStringAsFixed(2)} د.أ. راجع المجموع وأكّد '
-        'الطلب من جديد.');
-  }
   return fresh;
 }
 
@@ -492,8 +496,15 @@ class OrderActionsController extends AsyncNotifier<void> {
       ref.read(orderRepositoryProvider).markDelivered(orderId, by: 'customer'));
 
   /// صاحب المحطة يؤكّد التسليم بنفسه حين لا يؤكّده العميل (طلب عالق على «وصل»).
-  Future<bool> markDeliveredByStation(String orderId) => _run(() =>
-      ref.read(orderRepositoryProvider).markDelivered(orderId, by: 'station'));
+  /// [cashReceived]: استلمت المحطة المبلغ نقداً.
+  Future<bool> markDeliveredByStation(String orderId,
+          {bool cashReceived = false}) =>
+      _run(() => ref.read(orderRepositoryProvider).markDelivered(orderId,
+          by: 'station', cashReceived: cashReceived));
+
+  /// تأكيد استلام النقد بعد التسليم. [by]: station أو driver.
+  Future<bool> confirmCash(String orderId, {required String by}) => _run(
+      () => ref.read(orderRepositoryProvider).confirmCash(orderId, by: by));
 }
 
 final updateOrderProvider =

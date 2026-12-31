@@ -72,6 +72,7 @@ const kOrderEditableFields = <String>[
   'items',
   'subtotal',
   'total',
+  'deliveryFee',
   'addressLabel',
   'addressSummary',
   'addressPhone',
@@ -250,6 +251,7 @@ class Order {
     this.cancelReason,
     this.cancelledBy,
     this.deliveredBy,
+    this.cashConfirmedBy,
     this.driverLocationAt,
     this.tripStopsBefore = 0,
     this.driverDeviceId = '',
@@ -352,6 +354,15 @@ class Order {
   /// driver (المندوب المسند) أو admin.
   final String? deliveredBy;
 
+  /// من أكّد استلام النقد: driver أو station (null = لم يؤكَّد بعد).
+  final String? cashConfirmedBy;
+
+  /// طلب نقدي سُلّم ولم يؤكّد أحد استلام ثمنه.
+  bool get cashPending =>
+      status == OrderStatus.delivered &&
+      paymentMethod == PaymentMethod.cash &&
+      cashConfirmedBy == null;
+
   /// وقت آخر تحديث لموقع المندوب (من الخادم) — لكشف انقطاع إشارته.
   final DateTime? driverLocationAt;
 
@@ -425,6 +436,7 @@ class Order {
     String? cancelReason,
     String? cancelledBy,
     String? deliveredBy,
+    String? cashConfirmedBy,
     DateTime? driverLocationAt,
     int? tripStopsBefore,
     DateTime? editedAt,
@@ -470,6 +482,7 @@ class Order {
       cancelReason: cancelReason ?? this.cancelReason,
       cancelledBy: cancelledBy ?? this.cancelledBy,
       deliveredBy: deliveredBy ?? this.deliveredBy,
+      cashConfirmedBy: cashConfirmedBy ?? this.cashConfirmedBy,
       driverLocationAt: driverLocationAt ?? this.driverLocationAt,
       tripStopsBefore: tripStopsBefore ?? this.tripStopsBefore,
       driverDeviceId: driverDeviceId,
@@ -540,6 +553,7 @@ class Order {
         if (cancelReason != null) 'cancelReason': cancelReason,
         if (cancelledBy != null) 'cancelledBy': cancelledBy,
         if (deliveredBy != null) 'deliveredBy': deliveredBy,
+        if (cashConfirmedBy != null) 'cashConfirmedBy': cashConfirmedBy,
         if (editedAt != null) 'editedAt': editedAt!.toUtc().toIso8601String(),
       };
 
@@ -592,6 +606,7 @@ class Order {
       cancelReason: readAs<String>(map['cancelReason']),
       cancelledBy: readAs<String>(map['cancelledBy']),
       deliveredBy: readAs<String>(map['deliveredBy']),
+      cashConfirmedBy: readAs<String>(map['cashConfirmedBy']),
       driverLocationAt: _readTime(map['driverLocationAt']),
       tripStopsBefore: readNum(map['tripStopsBefore'])?.toInt() ?? 0,
       driverDeviceId: readAs<String>(map['driverDeviceId']) ?? '',

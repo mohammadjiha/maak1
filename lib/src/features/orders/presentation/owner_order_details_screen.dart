@@ -22,6 +22,7 @@ import '../domain/order.dart';
 import 'chat_screen.dart';
 import 'driver_delivery_screen.dart';
 import 'widgets/cancel_reason_sheet.dart';
+import 'widgets/cash_confirm.dart';
 import 'widgets/live_driver_map.dart';
 import 'widgets/order_ui.dart';
 import '../../../core/persistence/screen_journal.dart';
@@ -845,6 +846,7 @@ class _BillCard extends StatelessWidget {
               ],
             ),
           ),
+          CashStatus(order: order, by: 'station'),
         ],
       ),
     );
@@ -1036,6 +1038,16 @@ class _ActionBar extends ConsumerWidget {
 
     // تأكيد التسليم من المحطة حين لا يؤكّده العميل.
     Future<void> deliveredFlow() async {
+      if (order.paymentMethod == PaymentMethod.cash) {
+        final cash = await askCashReceived(context, order);
+        if (cash == null) return;
+        await run(
+            () => actions.markDeliveredByStation(order.id, cashReceived: cash),
+            cash
+                ? 'سُجّل التسليم واستلام النقد'
+                : 'سُجّل التسليم، والنقد بانتظار التأكيد');
+        return;
+      }
       final sure = await confirmAction(
         context,
         title: 'تأكيد التسليم؟',

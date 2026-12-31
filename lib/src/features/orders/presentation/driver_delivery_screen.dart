@@ -22,6 +22,7 @@ import '../application/order_providers.dart';
 import '../data/order_repository.dart';
 import '../domain/order.dart';
 import 'widgets/cancel_reason_sheet.dart';
+import 'widgets/cash_confirm.dart';
 
 /// شاشة صاحب المحطة أثناء التوصيل: تبثّ موقع الجهاز لحظياً إلى وثيقة الطلب،
 /// فيراه العميل يتحرّك على الخريطة، وفيها زر تأكيد الوصول.
@@ -501,9 +502,15 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
 
   /// المندوب يسلّم الطلب بيده ويؤكد (قد لا يؤكد العميل من تطبيقه).
   Future<void> _confirmDelivered(Order order) async {
+    var cash = false;
+    if (order.paymentMethod == PaymentMethod.cash) {
+      final answer = await askCashReceived(context, order);
+      if (answer == null || !mounted) return;
+      cash = answer;
+    }
     final ok = await ref
         .read(driverActionsProvider.notifier)
-        .confirmDelivered(order.id);
+        .confirmDelivered(order.id, cashReceived: cash);
     if (!mounted) return;
     showAppSnack(context, ok ? 'تم تسليم الطلب' : 'تعذّر التأكيد، حاول مجدداً',
         type: ok ? SnackType.success : SnackType.error);

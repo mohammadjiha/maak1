@@ -416,16 +416,16 @@ service cloud.firestore {
                 && statusChangeOnly(['deliveredBy', 'driverLocation'])
                 && clearsDriverLocationOnly())
               // تعديل الطلب قبل قبوله (العنوان/الأصناف/الدفع) مع بقائه معلّقاً.
-              // الأصناف بأسعار اليوم، ورسوم التوصيل كما كانت وقت الطلب، ولا
+              // الأصناف بأسعار اليوم، ورسوم التوصيل كما كانت وقت الطلب (أو
+              // رسوم المحطة الآن، أو مجانية إن كانت كل الأصناف كذلك)، ولا
               // يمسّ حالة الطلب ولا أطرافه ولا بيانات التوصيل.
               || (resource.data.status == 'pending'
                 && request.resource.data.diff(resource.data).affectedKeys()
                   .hasOnly(orderEditKeys())
-                && validOrderContent(request.resource.data)
                 && validLocation(request.resource.data.location)
                 // حدود المحطة تبقى سارية بعد التعديل (لا يُنقص طلب تحت الحد
                 // الأدنى بعد قبول إنشائه).
-                && stationLimitsMet(request.resource.data,
+                && orderEditFitsStation(request.resource.data,
                   get(/databases/$(database)/documents/stations/$(resource.data.stationId)).data))
             )
           )
@@ -453,8 +453,10 @@ service cloud.firestore {
                 && assignmentOk())
               // أو انتقال صحيح في دورة الحياة. الطلب المنتهي (موصَّل/ملغى) لا
               // يتحرّك: يمنع جهازاً بقائمة قديمة من «قبول» طلب ألغاه العميل.
+              || cashConfirmOnly('station')
               || (ownerTransition(resource.data.status, request.resource.data)
                 && clearsDriverLocationOnly()
+                && cashOk('station')
                 && assignmentOk())
             )
           )
@@ -468,17 +470,20 @@ service cloud.firestore {
               .hasOnly(['status', 'statusUpdatedAt', 'statusHistory',
                 'deliveredBy', 'deliveryIssue', 'driverLocation',
                 'driverLocationAt', 'driverDeviceId', 'driverDeviceAt',
-                'tripStopsBefore'])
+                'tripStopsBefore', 'cashConfirmedBy', 'cashConfirmedAt'])
             && request.resource.data.get('statusHistory', [])
               .hasAll(resource.data.get('statusHistory', []))
             && (
               (request.resource.data.status == resource.data.status
                 && !request.resource.data.diff(resource.data).affectedKeys()
-                  .hasAny(['deliveredBy', 'deliveryIssue'])
+                  .hasAny(['deliveredBy', 'deliveryIssue', 'cashConfirmedBy',
+                    'cashConfirmedAt'])
                 && resource.data.status in ['ready', 'onTheWay', 'arrived']
                 && driverLocationWriteOk())
+              || cashConfirmOnly('driver')
               || (driverTransition(resource.data.status, request.resource.data)
-                && clearsDriverLocationOnly())
+                && clearsDriverLocationOnly()
+                && cashOk('driver'))
             )
           )
           // حذف حساب العميل: الطلب المنتهي يبقى سجلاً مالياً (المبلغ والأصناف
@@ -831,12 +836,27 @@ service cloud.firestore {
     // محطة يمكن الطلب منها: موجودة ومعتمدة وغير مغلقة.
     // إنشاء الطلب: وثيقة المحطة تُقرأ مرة (حد الألف تعبير)، ومنها حالتها
     // ورسوم توصيلها وحدّها الأدنى (بالقطع، مجموع الكميات كما في التطبيق).
-    function stationAcceptsOrder(d) {
-      let st = get(/databases/$(database)/documents/stations/$(d.stationId)).data;
+    //
+    // رسوم التوصيل: رسوم المحطة، أو صفر حين يفعّل صاحبها «توصيل مجاني» لكل
+    // أصناف الطلب (صنف واحد بلا التفعيل يُبقي الرسوم). فحص الأصناف داخل
+    // validLinePrice لأن المنتج مقروء هناك أصلاً (حد التعبيرات).
+    function stationAcceptsOrder(d, st) {
+      let paid = d.deliveryFee == st.get('deliveryFee', 0);
       return orderableStationData(st)
-        && d.deliveryFee == st.get('deliveryFee', 0)
+        && (paid || d.deliveryFee == 0)
+        && validOrderContent(d, paid)
         // موقع المحطة في الطلب لا يُطابَق هنا: المقارنة تتجاوز حد الألف تعبير
         // لطلب بستة أصناف. التطبيق ينسخه من وثيقة المحطة (فجوة معروفة، مختبرة).
+        && stationLimitsMet(d, st);
+    }
+
+    // تعديل الطلب: رسوم مدفوعة لم تتغيّر تبقى مقبولة. أما الصفر فيُعاد فحصه،
+    // كي لا يبدأ الطلب بأصناف مجانية التوصيل ثم تُضاف إليه غيرها بلا رسوم.
+    function orderEditFitsStation(d, st) {
+      let paid = d.deliveryFee == st.get('deliveryFee', 0)
+        || (d.deliveryFee > 0 && d.deliveryFee == resource.data.deliveryFee);
+      return (paid || d.deliveryFee == 0)
+        && validOrderContent(d, paid)
         && stationLimitsMet(d, st);
     }
 
@@ -851,15 +871,15 @@ service cloud.firestore {
         && request.auth.token.email_verified
         // الطلب يذهب لمحطة معتمدة وغير مغلقة فقط، كما في قائمة العميل،
         // برسوم توصيلها هي وحدها الأدنى لها هي (لا لمحطة أخرى)، وضمن حدودها.
-        && stationAcceptsOrder(d)
+        && stationAcceptsOrder(d,
+          get(/databases/$(database)/documents/stations/$(d.stationId)).data)
         && d.keys().hasOnly(orderCreateKeys())
         && d.serverCreatedAt == request.time
         // size() على غير القائمة خطأ = رفض.
         && d.statusHistory.size() == 1
         && d.statusHistory[0].status == 'pending'
         // وجهة التوصيل إلزامية (قراءة location غير الموجود خطأ = رفض).
-        && validLocation(d.location)
-        && validOrderContent(d);
+        && validLocation(d.location);
     }
 
     // حدود المحطة على الطلب كله: عدد الوحدات (أدنى minOrderGallons وأقصى
@@ -929,7 +949,7 @@ service cloud.firestore {
 
     // ما يعدّله العميل في طلبه المعلّق.
     function orderEditKeys() {
-      return ['items', 'subtotal', 'total', 'addressLabel', 'addressSummary',
+      return ['items', 'subtotal', 'total', 'deliveryFee', 'addressLabel', 'addressSummary',
         'addressPhone', 'addressLandmark', 'location', 'floorNumber',
         'floorFee', 'floorFeeProductId', 'note', 'paymentMethod', 'editedAt'];
     }
@@ -940,7 +960,30 @@ service cloud.firestore {
         'cancelReason', 'deliveredBy', 'driverLocation', 'driverLocationAt',
         'driverDeviceId', 'driverDeviceAt', 'tripStopsBefore', 'deliveryIssue',
         'assignedDriverId', 'assignedDriverName', 'assignedAt', 'driverName',
-        'driverPhone'];
+        'driverPhone', 'cashConfirmedBy', 'cashConfirmedAt'];
+    }
+
+    // تأكيد استلام النقد: يسجّله المندوب المسند أو صاحب المحطة ([role])، مرة
+    // واحدة لا تُعدَّل، على طلب نقدي سُلّم (أو يُسلَّم في نفس الكتابة).
+    function cashOk(role) {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['cashConfirmedBy', 'cashConfirmedAt'])
+        || cashConfirmed(role);
+    }
+
+    function cashConfirmed(role) {
+      return !('cashConfirmedBy' in resource.data)
+        && request.resource.data.cashConfirmedBy == role
+        && request.resource.data.cashConfirmedAt == request.time
+        && request.resource.data.status == 'delivered'
+        && request.resource.data.get('paymentMethod', 'cash') == 'cash';
+    }
+
+    // تأكيد النقد وحده بعد التسليم (مثلاً حين أكّد العميل الاستلام أولاً).
+    function cashConfirmOnly(role) {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['cashConfirmedBy', 'cashConfirmedAt'])
+        && cashConfirmed(role);
     }
 
     // موقع المندوب الحيّ: يُكتب فقط والطلب «في الطريق» وهو التوصيلة التالية
@@ -994,26 +1037,24 @@ service cloud.firestore {
     }
 
     // صنف واحد: منتج منشور ومتوفّر في محطة الطلب، بسعره الحالي، وكمية
-    // صحيحة موجبة. [i] خارج القائمة = لا صنف (صحيح). منتج غير موجود (أو
+    // صحيحة موجبة. منتج غير موجود (أو
     // معرّف فارغ) يجعل القراءة خطأً فيُرفض الطلب. اسم الصنف لقطة للعرض فقط
     // ولا يدخل في أي حساب، فلا نفحصه (توفيراً من حد التعبيرات).
-    function validLine(items, i, stationId) {
-      return items.size() <= i || validLineItem(items[i], stationId);
-    }
-
-    function validLineItem(it, stationId) {
+    function validLineItem(it, stationId, paid) {
       return it.quantity is int
         && validLinePrice(it,
-          get(/databases/$(database)/documents/stations/$(stationId)/products/$(it.productId)).data);
+          get(/databases/$(database)/documents/stations/$(stationId)/products/$(it.productId)).data, paid);
     }
 
     // السعر الحالي، والمنتج منشور ومتوفّر، والكمية ضمن حدود المنتج (أدنى
     // minQuantity، وأقصى maxQuantity إن لم يكن صفراً).
-    function validLinePrice(it, product) {
+    function validLinePrice(it, product, paid) {
       // published/isAvailable قيم منطقية (validProductData)، فتُقرأ مباشرة.
       // حدود الكمية تحلّ محل الحد التقني 1..500: minQuantity >= 1 دائماً،
       // وmaxQuantity <= 500 دائماً، وبلا حد أقصى خاص لا يُكتب الحقل (500).
+      // freeShipping غير موجود = خطأ = رفض (التطبيق يكتبه مع كل منتج).
       return it.price == product.price
+        && (paid || product.freeShipping)
         && product.get('published', true)
         && product.get('isAvailable', true)
         && it.quantity >= product.get('minQuantity', 1)
@@ -1036,15 +1077,16 @@ service cloud.firestore {
       return units >= minimum && units <= maximum;
     }
 
-    // عدد الوحدات في الطلب (مجموع الكميات) حتى 6 أصناف، مجموعاً حسب العدد
-    // مباشرة بلا شرط لكل صنف، توفيراً من حد الألف تعبير.
+    // عدد الوحدات في الطلب (مجموع الكميات) حتى 6 أصناف. الأكبر أولاً: الطلب
+    // بستة أصناف هو الأقرب لحد الألف تعبير، فيصل لفرعه بمقارنة واحدة.
     function itemsQuantity(items) {
-      return items.size() == 1 ? items[0].quantity
-        : items.size() == 2 ? items[0].quantity + items[1].quantity
-        : items.size() == 3 ? items[0].quantity + items[1].quantity + items[2].quantity
-        : items.size() == 4 ? items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity
-        : items.size() == 5 ? items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity + items[4].quantity
-        : items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity + items[4].quantity + items[5].quantity;
+      let n = items.size();
+      return n == 6 ? items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity + items[4].quantity + items[5].quantity
+        : n == 5 ? items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity + items[4].quantity
+        : n == 4 ? items[0].quantity + items[1].quantity + items[2].quantity + items[3].quantity
+        : n == 3 ? items[0].quantity + items[1].quantity + items[2].quantity
+        : n == 2 ? items[0].quantity + items[1].quantity
+        : items[0].quantity;
     }
 
 
@@ -1052,18 +1094,22 @@ service cloud.firestore {
     // فاتورة الطلب كما يحسبها التطبيق: أصناف صحيحة، مجموعها = subtotal،
     // والإجمالي = المجموع + التوصيل (لا خصومات بعد: لا نظام كوبونات)،
     // والدفع نقداً أو POS عند الاستلام فقط (المحفظة والبطاقة غير مفعّلتين).
-    function validOrderContent(d) {
+    // [paid]: الطلب يدفع رسوم التوصيل، وإلا فكل صنف يجب أن يكون مجاني التوصيل.
+    function validOrderContent(d, paid) {
       let items = d.items;
       let sid = d.stationId;
+      let n = items.size();
       return items is list
-        && items.size() <= maxOrderLines()
+        && n <= maxOrderLines()
         // items[0] في قائمة فارغة خطأ = رفض، فلا حاجة لفحص الحد الأدنى.
-        && validLineItem(items[0], sid) && validLine(items, 1, sid)
-        && validLine(items, 2, sid) && validLine(items, 3, sid)
-        && validLine(items, 4, sid) && validLine(items, 5, sid)
+        && validLineItem(items[0], sid, paid)
+        && (n < 2 || validLineItem(items[1], sid, paid))
+        && (n < 3 || validLineItem(items[2], sid, paid))
+        && (n < 4 || validLineItem(items[3], sid, paid))
+        && (n < 5 || validLineItem(items[4], sid, paid))
+        && (n < 6 || validLineItem(items[5], sid, paid))
         // قيمة غير رقمية في subtotal/total/deliveryFee تجعل الطرح خطأً = رفض،
-        // ورسوم التوصيل تُطابَق برسوم المحطة عند الإنشاء ولا تُعدَّل بعده
-        // (ليست من orderEditKeys)، فلا نكرّر فحص النوع (حد التعبيرات).
+        // ورسوم التوصيل تُطابَق في stationAcceptsOrder وorderEditFitsStation عند الإنشاء والتعديل، فلا نكرّر فحص النوع (حد التعبيرات).
         && math.abs(d.subtotal - itemsSubtotal(items)) < 0.001
         && d.get('discount', 0) == 0
         && validFloor(d)

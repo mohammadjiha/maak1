@@ -259,6 +259,9 @@ enum CartLineChange {
   /// غيّر صاحب المحطة التوصيل للطابق أو رسومه.
   floor,
 
+  /// فعّل صاحب المحطة «توصيل مجاني» للمنتج أو أوقفه.
+  delivery,
+
   /// صار «غير متوفر».
   unavailable,
 
@@ -360,7 +363,9 @@ LiveCartLine _compare(CartLine line, Product? now) {
           : (now.floorDeliveryAvailable != was.floorDeliveryAvailable ||
                   now.floorDeliveryFee != was.floorDeliveryFee)
               ? CartLineChange.floor
-              : CartLineChange.none;
+              : now.freeShipping != was.freeShipping
+                  ? CartLineChange.delivery
+                  : CartLineChange.none;
   return LiveCartLine(line: line, current: now, change: change);
 }
 
