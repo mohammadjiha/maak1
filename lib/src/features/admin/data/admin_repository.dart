@@ -54,11 +54,11 @@ class AdminRepository {
       .snapshots()
       .map((s) => s.docs.map((d) => Order.fromMap(d.id, d.data())).toList());
 
-  /// طلبات عميل معيّن (فلتر مساواة واحد فلا يحتاج فهرساً مركّباً).
+  /// طلبات عميل معيّن (فلتر مساواة واحد فلا يحتاج فهرساً مركّباً). بلا حد:
+  /// حدّ بلا ترتيب كان يعيد طلبات عشوائية ويُنقص إنفاق العميل ومبيعات المحطة.
   Stream<List<Order>> watchCustomerOrders(String uid) => _db
       .collection('orders')
       .where('customerId', isEqualTo: uid)
-      .limit(100)
       .snapshots()
       .map(_sortOrders);
 
@@ -66,7 +66,6 @@ class AdminRepository {
   Stream<List<Order>> watchStationOrders(String stationId) => _db
       .collection('orders')
       .where('stationId', isEqualTo: stationId)
-      .limit(300)
       .snapshots()
       .map(_sortOrders);
 

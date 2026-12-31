@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 
 import '../domain/order.dart';
+import '../../../core/data/safe_read.dart';
 
 abstract class OrderRepository {
   /// ينشئ الطلب ويعيد معرّفه بعد تأكيد الخادم فقط.
@@ -66,7 +67,12 @@ abstract class OrderRepository {
   Future<void> cancel(String orderId, {required String by, String? reason});
 
   /// ينهي الطلب كـ«تم التوصيل» مع تسجيل من أكّد: customer أو station.
-  Future<void> markDelivered(String orderId, {required String by});
+  /// [cashReceived]: أكّد المندوب أو المحطة استلام المبلغ نقداً مع التسليم.
+  Future<void> markDelivered(String orderId,
+      {required String by, bool cashReceived = false});
+
+  /// يسجّل استلام النقد لطلب سُلّم فعلاً. [by]: driver أو station.
+  Future<void> confirmCash(String orderId, {required String by});
 
   Future<void> update(String orderId, Order order);
 
@@ -138,7 +144,7 @@ class FirestoreOrderRepository implements OrderRepository {
     return _firestore.runTransaction((tx) async {
       final snap = await tx.get(ref);
       if (!snap.exists) throw Exception('الطلب غير موجود أو تم حذفه.');
-      final current = OrderStatus.fromId(snap.data()?['status'] as String?);
+      final current = OrderStatus.fromId(readAs<String>(snap.data()?['status']));
       checkTransition(current, status, from: from);
       final nowIso = DateTime.now().toUtc().toIso8601String();
       tx.update(ref, {
@@ -208,8 +214,8 @@ class FirestoreOrderRepository implements OrderRepository {
     return _firestore.runTransaction((tx) async {
       final snap = await tx.get(ref);
       if (!snap.exists) throw Exception('الطلب غير موجود أو تم حذفه.');
-      checkAssignable(OrderStatus.fromId(snap.data()?['status'] as String?));
-      if ((snap.data()?['assignedDriverId'] as String? ?? '') == driverId) {
+      checkAssignable(OrderStatus.fromId(readAs<String>(snap.data()?['status'])));
+      if ((readAs<String>(snap.data()?['assignedDriverId']) ?? '') == driverId) {
         return; // نفس المندوب: لا شيء يتغيّر.
       }
       tx.update(ref, {
@@ -264,8 +270,8 @@ class FirestoreOrderRepository implements OrderRepository {
     return _firestore.runTransaction<bool>((tx) async {
       final snap = await tx.get(ref);
       final data = snap.data() ?? const <String, dynamic>{};
-      final current = (data['driverDeviceId'] as String?) ?? '';
-      final at = (data['driverDeviceAt'] as Timestamp?)?.toDate();
+      final current = readAs<String>(data['driverDeviceId']) ?? '';
+      final at = readAs<Timestamp>(data['driverDeviceAt'])?.toDate();
       // الحجز ساري فقط إن كان من جهاز آخر وتلقّى نبضاً مؤخراً.
       final stale =
           at == null || DateTime.now().difference(at) > kDeliveryLockTtl;
@@ -304,7 +310,7 @@ class FirestoreOrderRepository implements OrderRepository {
     final ref = _orders.doc(orderId);
     return _firestore.runTransaction((tx) async {
       final snap = await tx.get(ref);
-      final current = (snap.data()?['driverDeviceId'] as String?) ?? '';
+      final current = readAs<String>(snap.data()?['driverDeviceId']) ?? '';
       if (current == deviceId) {
         tx.set(ref, {'driverDeviceId': ''}, SetOptions(merge: true));
       }
@@ -326,10 +332,22 @@ class FirestoreOrderRepository implements OrderRepository {
   }
 
   @override
-  Future<void> markDelivered(String orderId, {required String by}) {
-    return _changeStatus(
-        orderId, OrderStatus.delivered, {'deliveredBy': by});
+  Future<void> markDelivered(String orderId,
+      {required String by, bool cashReceived = false}) {
+    return _changeStatus(orderId, OrderStatus.delivered, {
+      'deliveredBy': by,
+      if (cashReceived) ..._cashFields(by),
+    });
   }
+
+  @override
+  Future<void> confirmCash(String orderId, {required String by}) =>
+      _orders.doc(orderId).update(_cashFields(by));
+
+  Map<String, Object> _cashFields(String by) => {
+        'cashConfirmedBy': by,
+        'cashConfirmedAt': FieldValue.serverTimestamp(),
+      };
 
   @override
   Future<void> update(String orderId, Order order) {
@@ -532,7 +550,17 @@ class DevOrderRepository implements OrderRepository {
   }
 
   @override
-  Future<void> markDelivered(String orderId, {required String by}) async {
+  Future<void> confirmCash(String orderId, {required String by}) async {
+    final index = _orders.indexWhere((o) => o.id == orderId);
+    if (index == -1) return;
+    if (!_orders[index].cashPending) throw Exception('لا نقد بانتظار التأكيد.');
+    _orders[index] = _orders[index].copyWith(cashConfirmedBy: by);
+    _emit();
+  }
+
+  @override
+  Future<void> markDelivered(String orderId,
+      {required String by, bool cashReceived = false}) async {
     final index = _orders.indexWhere((o) => o.id == orderId);
     if (index == -1) return;
     final current = _orders[index];
@@ -540,6 +568,7 @@ class DevOrderRepository implements OrderRepository {
     _orders[index] = current.copyWith(
       status: OrderStatus.delivered,
       deliveredBy: by,
+      cashConfirmedBy: cashReceived ? by : null,
       statusHistory: [
         ...current.statusHistory,
         OrderStatusEvent(status: OrderStatus.delivered, at: DateTime.now()),

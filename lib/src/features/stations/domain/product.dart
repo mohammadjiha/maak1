@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../../core/data/safe_read.dart';
 
 /// تصنيف المنتج داخل المحطة.
 enum ProductCategory {
@@ -201,13 +202,13 @@ class Review {
   factory Review.fromMap(String id, Map<String, dynamic> map) {
     return Review(
       id: id,
-      authorId: map['authorId'] as String? ?? '',
-      authorName: map['authorName'] as String? ?? '',
-      rating: (map['rating'] as num?)?.toDouble() ?? 0,
-      comment: map['comment'] as String? ?? '',
-      orderId: map['orderId'] as String? ?? '',
-      authorPhotoUrl: map['authorPhotoUrl'] as String? ?? '',
-      createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
+      authorId: readAs<String>(map['authorId']) ?? '',
+      authorName: readAs<String>(map['authorName']) ?? '',
+      rating: readNum(map['rating'])?.toDouble() ?? 0,
+      comment: readAs<String>(map['comment']) ?? '',
+      orderId: readAs<String>(map['orderId']) ?? '',
+      authorPhotoUrl: readAs<String>(map['authorPhotoUrl']) ?? '',
+      createdAt: DateTime.tryParse(readAs<String>(map['createdAt']) ?? ''),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../profile/domain/jordan_place_match.dart';
+import '../../../core/data/safe_read.dart';
 
 /// عنوان توصيل يحفظه العميل.
 @immutable
@@ -98,22 +99,22 @@ class Address {
       };
 
   factory Address.fromMap(String id, Map<String, dynamic> map) {
-    final location = map['location'] as Map<String, dynamic>?;
+    final location = readMap(map['location']);
     return Address(
       id: id,
-      label: map['label'] as String? ?? '',
-      city: map['city'] as String? ?? '',
-      district: map['district'] as String? ?? '',
-      region: map['region'] as String? ?? '',
-      street: map['street'] as String? ?? '',
-      building: map['building'] as String? ?? '',
-      floor: map['floor'] as String? ?? '',
-      apartment: map['apartment'] as String? ?? '',
-      landmark: map['landmark'] as String? ?? '',
-      phone: map['phone'] as String? ?? '',
-      latitude: (location?['lat'] as num?)?.toDouble(),
-      longitude: (location?['lng'] as num?)?.toDouble(),
-      isDefault: map['isDefault'] as bool? ?? false,
+      label: readAs<String>(map['label']) ?? '',
+      city: readAs<String>(map['city']) ?? '',
+      district: readAs<String>(map['district']) ?? '',
+      region: readAs<String>(map['region']) ?? '',
+      street: readAs<String>(map['street']) ?? '',
+      building: readAs<String>(map['building']) ?? '',
+      floor: readAs<String>(map['floor']) ?? '',
+      apartment: readAs<String>(map['apartment']) ?? '',
+      landmark: readAs<String>(map['landmark']) ?? '',
+      phone: readAs<String>(map['phone']) ?? '',
+      latitude: readNum(location?['lat'])?.toDouble(),
+      longitude: readNum(location?['lng'])?.toDouble(),
+      isDefault: readAs<bool>(map['isDefault']) ?? false,
     );
   }
 }

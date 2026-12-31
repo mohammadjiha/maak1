@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../../core/data/safe_read.dart';
 
 /// نوع التنبيه لتحديد الأيقونة واللون.
 enum AlertKind {
@@ -74,15 +75,15 @@ class AppAlert {
       };
 
   factory AppAlert.fromMap(Map<String, dynamic> m) => AppAlert(
-        id: m['id'] as String? ?? '',
-        kind: AlertKind.fromId(m['kind'] as String?),
-        title: m['title'] as String? ?? '',
-        body: m['body'] as String? ?? '',
+        id: readAs<String>(m['id']) ?? '',
+        kind: AlertKind.fromId(readAs<String>(m['kind'])),
+        title: readAs<String>(m['title']) ?? '',
+        body: readAs<String>(m['body']) ?? '',
         createdAt:
-            DateTime.tryParse(m['createdAt'] as String? ?? '') ?? DateTime.now(),
-        orderId: m['orderId'] as String?,
-        target: m['target'] as String?,
-        read: m['read'] as bool? ?? false,
+            DateTime.tryParse(readAs<String>(m['createdAt']) ?? '') ?? DateTime.now(),
+        orderId: readAs<String>(m['orderId']),
+        target: readAs<String>(m['target']),
+        read: readAs<bool>(m['read']) ?? false,
       );
 
   /// معرّف رقمي ثابت للإشعار المحلي مشتق من [id].

@@ -245,10 +245,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
           const SizedBox(height: 8),
           _switchTile(
             icon: Icons.local_shipping_outlined,
-            label: 'شحن مجاني',
+            label: 'توصيل مجاني',
             value: _freeShipping,
             onChanged: (v) => setState(() => _freeShipping = v),
           ),
+          if (_freeShipping)
+            const Text(
+              'طلب كل أصنافه «توصيل مجاني» يصل للعميل بلا رسوم توصيل. صنف واحد '
+              'بلا هذا الخيار يُبقي رسوم محطتك على الطلب.',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 10),
+            ),
           _switchTile(
             icon: Icons.stairs_outlined,
             label: 'متاح للتوصيل للطوابق',

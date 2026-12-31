@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/time/station_clock.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../orders/domain/order.dart';
 import '../../stations/domain/station.dart';
@@ -209,6 +210,59 @@ class AdminStats {
   double get cancelledPct => _pct(cancelled);
 }
 
+/// أرقام الطلبات في لوحة القيادة.
+///
+/// [recent] آخر الطلبات (عيّنة محدودة)، و[delivered] كل الطلبات الموصَّلة.
+/// حجم التداول والإيراد من [delivered] كاملة (العيّنة وحدها كانت تُنقصهما
+/// كلما زادت الطلبات)، يُضاف لحجم التداول ما هو جارٍ. إيراد اليوم = ما سُلّم
+/// اليوم، بتوقيت الأردن، كما في تقارير المحطة. توزيع الحالات من [recent].
+({
+  int ordersToday,
+  double revenueToday,
+  double volume,
+  int completed,
+  int inProgress,
+  int cancelled,
+}) adminOrderStats(List<Order> recent, List<Order> delivered, DateTime now) {
+  final wall = stationWallTime(now);
+  bool isToday(DateTime? t) {
+    if (t == null) return false;
+    final w = stationWallTime(t);
+    return w.year == wall.year && w.month == wall.month && w.day == wall.day;
+  }
+
+  final today = <String>{};
+  var revenueToday = 0.0, volume = 0.0;
+  var completed = 0, inProgress = 0, cancelled = 0;
+  for (final o in delivered) {
+    if (o.isTest) continue; // التجريبية لا تدخل إحصاءات المنصّة.
+    volume += o.total;
+    if (isToday(o.finishedAt)) revenueToday += o.total;
+    if (isToday(o.createdAt)) today.add(o.id);
+  }
+  for (final o in recent) {
+    if (o.isTest) continue;
+    if (isToday(o.createdAt)) today.add(o.id);
+    switch (o.status) {
+      case OrderStatus.delivered:
+        completed++;
+      case OrderStatus.cancelled:
+        cancelled++;
+      default:
+        inProgress++;
+        volume += o.total;
+    }
+  }
+  return (
+    ordersToday: today.length,
+    revenueToday: revenueToday,
+    volume: volume,
+    completed: completed,
+    inProgress: inProgress,
+    cancelled: cancelled,
+  );
+}
+
 final adminStatsProvider = Provider.autoDispose<AdminStats>((ref) {
   final stations = ref.watch(adminStationsProvider).value ?? const <Station>[];
   final orders = ref.watch(adminRecentOrdersProvider).value ?? const <Order>[];
@@ -218,45 +272,22 @@ final adminStatsProvider = Provider.autoDispose<AdminStats>((ref) {
       .values
       .fold<double>(0, (s, c) => s + c.commission);
 
-  final now = DateTime.now();
-  final startOfDay = DateTime(now.year, now.month, now.day);
-
-  var ordersToday = 0;
-  var revenueToday = 0.0;
-  var volume = 0.0;
-  var completed = 0, inProgress = 0, cancelled = 0;
-
-  for (final o in orders) {
-    // الطلبات التجريبية لا تدخل إحصاءات المنصّة.
-    if (o.isTest) continue;
-    final t = o.createdAt;
-    final today = t != null && !t.isBefore(startOfDay);
-    if (today) ordersToday++;
-    switch (o.status) {
-      case OrderStatus.delivered:
-        completed++;
-        volume += o.total;
-        if (today) revenueToday += o.total;
-      case OrderStatus.cancelled:
-        cancelled++;
-      default:
-        inProgress++;
-        volume += o.total;
-    }
-  }
+  final delivered =
+      ref.watch(adminDeliveredOrdersProvider).value ?? const <Order>[];
+  final o = adminOrderStats(orders, delivered, DateTime.now());
 
   return AdminStats(
     totalStations: stations.length,
     verifiedStations: stations.where((s) => s.isVerified && !s.blocked).length,
     pendingStations: stations.where((s) => !s.isVerified && !s.blocked).length,
     blockedStations: stations.where((s) => s.blocked).length,
-    ordersToday: ordersToday,
-    revenueToday: revenueToday,
-    tradingVolume: volume,
+    ordersToday: o.ordersToday,
+    revenueToday: o.revenueToday,
+    tradingVolume: o.volume,
     commissions: commissions,
-    completed: completed,
-    inProgress: inProgress,
-    cancelled: cancelled,
+    completed: o.completed,
+    inProgress: o.inProgress,
+    cancelled: o.cancelled,
   );
 });
 

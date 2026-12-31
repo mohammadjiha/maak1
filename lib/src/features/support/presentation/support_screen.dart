@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/prefs/hidden_items.dart';
@@ -511,6 +512,7 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
           _label('موضوع الشكوى'),
           TextField(
             controller: _subject,
+            inputFormatters: [LengthLimitingTextInputFormatter(200)],
             decoration: _dec('عنوان مختصر للمشكلة'),
           ),
           const SizedBox(height: 14),
@@ -573,6 +575,7 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
           _label('تفاصيل الشكوى'),
           TextField(
             controller: _body,
+            inputFormatters: [LengthLimitingTextInputFormatter(4000)],
             maxLines: 5,
             decoration: _dec('اشرح المشكلة بالتفصيل…'),
           ),

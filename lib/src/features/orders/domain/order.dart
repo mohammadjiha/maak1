@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../../stations/domain/product.dart';
+import '../../../core/data/safe_read.dart';
 
 /// مراحل الطلب كما يراها العميل وصاحب المحطة.
 enum OrderStatus {
@@ -71,6 +72,7 @@ const kOrderEditableFields = <String>[
   'items',
   'subtotal',
   'total',
+  'deliveryFee',
   'addressLabel',
   'addressSummary',
   'addressPhone',
@@ -149,8 +151,8 @@ class OrderStatusEvent {
 
   factory OrderStatusEvent.fromMap(Map<String, dynamic> map) =>
       OrderStatusEvent(
-        status: OrderStatus.fromId(map['status'] as String?),
-        at: DateTime.tryParse(map['at'] as String? ?? ''),
+        status: OrderStatus.fromId(readAs<String>(map['status'])),
+        at: DateTime.tryParse(readAs<String>(map['at']) ?? ''),
       );
 }
 
@@ -201,10 +203,10 @@ class OrderItem {
       };
 
   factory OrderItem.fromMap(Map<String, dynamic> map) => OrderItem(
-        productId: map['productId'] as String? ?? '',
-        name: map['name'] as String? ?? '',
-        price: (map['price'] as num?)?.toDouble() ?? 0,
-        quantity: (map['quantity'] as num?)?.toInt() ?? 0,
+        productId: readAs<String>(map['productId']) ?? '',
+        name: readAs<String>(map['name']) ?? '',
+        price: readNum(map['price'])?.toDouble() ?? 0,
+        quantity: readNum(map['quantity'])?.toInt() ?? 0,
       );
 }
 
@@ -249,6 +251,7 @@ class Order {
     this.cancelReason,
     this.cancelledBy,
     this.deliveredBy,
+    this.cashConfirmedBy,
     this.driverLocationAt,
     this.tripStopsBefore = 0,
     this.driverDeviceId = '',
@@ -351,6 +354,15 @@ class Order {
   /// driver (المندوب المسند) أو admin.
   final String? deliveredBy;
 
+  /// من أكّد استلام النقد: driver أو station (null = لم يؤكَّد بعد).
+  final String? cashConfirmedBy;
+
+  /// طلب نقدي سُلّم ولم يؤكّد أحد استلام ثمنه.
+  bool get cashPending =>
+      status == OrderStatus.delivered &&
+      paymentMethod == PaymentMethod.cash &&
+      cashConfirmedBy == null;
+
   /// وقت آخر تحديث لموقع المندوب (من الخادم) — لكشف انقطاع إشارته.
   final DateTime? driverLocationAt;
 
@@ -424,6 +436,7 @@ class Order {
     String? cancelReason,
     String? cancelledBy,
     String? deliveredBy,
+    String? cashConfirmedBy,
     DateTime? driverLocationAt,
     int? tripStopsBefore,
     DateTime? editedAt,
@@ -469,6 +482,7 @@ class Order {
       cancelReason: cancelReason ?? this.cancelReason,
       cancelledBy: cancelledBy ?? this.cancelledBy,
       deliveredBy: deliveredBy ?? this.deliveredBy,
+      cashConfirmedBy: cashConfirmedBy ?? this.cashConfirmedBy,
       driverLocationAt: driverLocationAt ?? this.driverLocationAt,
       tripStopsBefore: tripStopsBefore ?? this.tripStopsBefore,
       driverDeviceId: driverDeviceId,
@@ -539,70 +553,68 @@ class Order {
         if (cancelReason != null) 'cancelReason': cancelReason,
         if (cancelledBy != null) 'cancelledBy': cancelledBy,
         if (deliveredBy != null) 'deliveredBy': deliveredBy,
+        if (cashConfirmedBy != null) 'cashConfirmedBy': cashConfirmedBy,
         if (editedAt != null) 'editedAt': editedAt!.toUtc().toIso8601String(),
       };
 
   factory Order.fromMap(String id, Map<String, dynamic> map) {
-    final location = map['location'] as Map<String, dynamic>?;
-    final rawItems = map['items'] as List<dynamic>? ?? const [];
+    final location = readMap(map['location']);
+    final rawItems = readMaps(map['items']);
 
-    final rawHistory = map['statusHistory'] as List<dynamic>? ?? const [];
+    final rawHistory = readMaps(map['statusHistory']);
 
     return Order(
       id: id,
-      orderNumber: map['orderNumber'] as String? ?? '',
-      customerId: map['customerId'] as String? ?? '',
-      customerName: map['customerName'] as String? ?? '',
-      stationId: map['stationId'] as String? ?? '',
-      stationName: map['stationName'] as String? ?? '',
-      items: rawItems
-          .map((item) => OrderItem.fromMap(item as Map<String, dynamic>))
-          .toList(),
-      statusHistory: rawHistory
-          .map((e) => OrderStatusEvent.fromMap(e as Map<String, dynamic>))
-          .toList(),
-      deliveryFee: (map['deliveryFee'] as num?)?.toDouble() ?? 0,
-      status: OrderStatus.fromId(map['status'] as String?),
-      addressLabel: map['addressLabel'] as String? ?? '',
-      addressSummary: map['addressSummary'] as String? ?? '',
-      addressPhone: map['addressPhone'] as String? ?? '',
-      addressLandmark: map['addressLandmark'] as String? ?? '',
-      latitude: (location?['lat'] as num?)?.toDouble(),
-      longitude: (location?['lng'] as num?)?.toDouble(),
-      floorNumber: map['floorNumber'] as String?,
-      floorFee: (map['floorFee'] as num?)?.toDouble() ?? 0.0,
-      floorFeeProductId: map['floorFeeProductId'] as String? ?? '',
-      discount: (map['discount'] as num?)?.toDouble() ?? 0.0,
-      note: map['note'] as String? ?? '',
-      isTest: map['isTest'] as bool? ?? false,
-      paymentMethod: PaymentMethod.fromId(map['paymentMethod'] as String?),
+      orderNumber: readAs<String>(map['orderNumber']) ?? '',
+      customerId: readAs<String>(map['customerId']) ?? '',
+      customerName: readAs<String>(map['customerName']) ?? '',
+      stationId: readAs<String>(map['stationId']) ?? '',
+      stationName: readAs<String>(map['stationName']) ?? '',
+      items: rawItems.map(OrderItem.fromMap).toList(),
+      statusHistory: rawHistory.map(OrderStatusEvent.fromMap).toList(),
+      deliveryFee: readNum(map['deliveryFee'])?.toDouble() ?? 0,
+      status: OrderStatus.fromId(readAs<String>(map['status'])),
+      addressLabel: readAs<String>(map['addressLabel']) ?? '',
+      addressSummary: readAs<String>(map['addressSummary']) ?? '',
+      addressPhone: readAs<String>(map['addressPhone']) ?? '',
+      addressLandmark: readAs<String>(map['addressLandmark']) ?? '',
+      latitude: readNum(location?['lat'])?.toDouble(),
+      longitude: readNum(location?['lng'])?.toDouble(),
+      floorNumber: readAs<String>(map['floorNumber']),
+      floorFee: readNum(map['floorFee'])?.toDouble() ?? 0.0,
+      floorFeeProductId: readAs<String>(map['floorFeeProductId']) ?? '',
+      discount: readNum(map['discount'])?.toDouble() ?? 0.0,
+      note: readAs<String>(map['note']) ?? '',
+      isTest: readAs<bool>(map['isTest']) ?? false,
+      paymentMethod: PaymentMethod.fromId(readAs<String>(map['paymentMethod'])),
       // وقت الخادم أدقّ من ساعة جهاز العميل؛ نرجع لنص الجهاز للطلبات القديمة.
       createdAt: _readTime(map['serverCreatedAt']) ??
           _readTime(map['createdAt']),
-      driverName: map['driverName'] as String?,
-      driverPhone: map['driverPhone'] as String?,
-      driverCarType: map['driverCarType'] as String?,
-      driverRating: (map['driverRating'] as num?)?.toDouble(),
-      driverImageUrl: map['driverImageUrl'] as String?,
-      driverLat: ((map['driverLocation'] as Map?)?['lat'] as num?)?.toDouble(),
-      driverLng: ((map['driverLocation'] as Map?)?['lng'] as num?)?.toDouble(),
+      driverName: readAs<String>(map['driverName']),
+      driverPhone: readAs<String>(map['driverPhone']),
+      driverCarType: readAs<String>(map['driverCarType']),
+      driverRating: readNum(map['driverRating'])?.toDouble(),
+      driverImageUrl: readAs<String>(map['driverImageUrl']),
+      driverLat: readNum(readMap(map['driverLocation'])?['lat'])?.toDouble(),
+      driverLng: readNum(readMap(map['driverLocation'])?['lng'])?.toDouble(),
       driverSpeed:
-          ((map['driverLocation'] as Map?)?['speed'] as num?)?.toDouble(),
+          readNum(readMap(map['driverLocation'])?['speed'])?.toDouble(),
       driverHeading:
-          ((map['driverLocation'] as Map?)?['heading'] as num?)?.toDouble(),
-      stationLat: ((map['stationLocation'] as Map?)?['lat'] as num?)?.toDouble(),
-      stationLng: ((map['stationLocation'] as Map?)?['lng'] as num?)?.toDouble(),
-      cancelReason: map['cancelReason'] as String?,
-      cancelledBy: map['cancelledBy'] as String?,
-      deliveredBy: map['deliveredBy'] as String?,
+          readNum(readMap(map['driverLocation'])?['heading'])?.toDouble(),
+      stationLat: readNum(readMap(map['stationLocation'])?['lat'])?.toDouble(),
+      stationLng: readNum(readMap(map['stationLocation'])?['lng'])?.toDouble(),
+      cancelReason: readAs<String>(map['cancelReason']),
+      cancelledBy: readAs<String>(map['cancelledBy']),
+      deliveredBy: readAs<String>(map['deliveredBy']),
+      cashConfirmedBy: readAs<String>(map['cashConfirmedBy']),
       driverLocationAt: _readTime(map['driverLocationAt']),
-      tripStopsBefore: (map['tripStopsBefore'] as num?)?.toInt() ?? 0,
-      driverDeviceId: map['driverDeviceId'] as String? ?? '',
+      tripStopsBefore: readNum(map['tripStopsBefore'])?.toInt() ?? 0,
+      driverDeviceId: readAs<String>(map['driverDeviceId']) ?? '',
       driverDeviceAt: _readTime(map['driverDeviceAt']),
       editedAt: _readTime(map['editedAt']),
-      assignedDriverId: map['assignedDriverId'] as String? ?? '',
-      assignedDriverName: map['assignedDriverName'] as String? ?? '',
-      deliveryIssue: map['deliveryIssue'] as String? ?? '',
+      assignedDriverId: readAs<String>(map['assignedDriverId']) ?? '',
+      assignedDriverName: readAs<String>(map['assignedDriverName']) ?? '',
+      deliveryIssue: readAs<String>(map['deliveryIssue']) ?? '',
       commissionRate: _readFiniteNumber(map['commissionRate']),
       commissionAmount: _readFiniteNumber(map['commissionAmount']),
     );

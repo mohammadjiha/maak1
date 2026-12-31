@@ -19,8 +19,10 @@ import '../../drivers/application/driver_providers.dart';
 import '../../drivers/domain/station_driver.dart';
 import '../application/live_location.dart';
 import '../application/order_providers.dart';
+import '../data/order_repository.dart';
 import '../domain/order.dart';
 import 'widgets/cancel_reason_sheet.dart';
+import 'widgets/cash_confirm.dart';
 
 /// شاشة صاحب المحطة أثناء التوصيل: تبثّ موقع الجهاز لحظياً إلى وثيقة الطلب،
 /// فيراه العميل يتحرّك على الخريطة، وفيها زر تأكيد الوصول.
@@ -87,12 +89,19 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
 
   Order get order => widget.order;
 
+  // يُحفظان عند الفتح: `ref` لا يجوز استعماله داخل dispose (يرمي استثناءً
+  // فيبقى الطلب محجوزاً ولا تُغلق الخريطة).
+  late final OrderRepository _repo = ref.read(orderRepositoryProvider);
+  late final String _deviceId = ref.read(deviceIdProvider);
+
   LatLng get _customer =>
       LatLng(order.latitude ?? 31.9539, order.longitude ?? 35.9106);
 
   @override
   void initState() {
     super.initState();
+    _repo;
+    _deviceId;
     WidgetsBinding.instance.addPostFrameCallback((_) => _claimThenShare());
   }
 
@@ -102,9 +111,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     _sub?.cancel();
     // نحرّر قفل التوصيل عند الخروج ليستطيع جهاز آخر متابعة الطلب لاحقاً.
     if (_hasLock) {
-      ref
-          .read(orderRepositoryProvider)
-          .releaseDelivery(order.id, ref.read(deviceIdProvider));
+      _repo.releaseDelivery(order.id, _deviceId);
     }
     _map.dispose();
     super.dispose();
@@ -120,22 +127,23 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     // ولا نعرض تنبيه «جهاز آخر»؛ المستمع أدناه يحجز حين تتغيّر الحالة.
     if (status != OrderStatus.onTheWay) return;
     _claiming = true;
-    final deviceId = ref.read(deviceIdProvider);
-    final ok =
-        await ref.read(orderRepositoryProvider).claimDelivery(order.id, deviceId);
+    final ok = await _repo.claimDelivery(order.id, _deviceId);
     _claiming = false;
-    if (!mounted) return;
+    if (!mounted) {
+      // أُغلقت الشاشة أثناء الحجز: لا نتركه معلّقاً على هذا الجهاز.
+      if (ok) _repo.releaseDelivery(order.id, _deviceId);
+      return;
+    }
     setState(() {
       _hasLock = ok;
       _lockChecked = true;
     });
     if (ok) {
-      final repo = ref.read(orderRepositoryProvider);
       // توصيل منفرد: لا توصيلات قبل هذا العميل (يمسح ترتيب جولة سابقة).
-      repo.updateTripPosition(order.id, 0);
+      _repo.updateTripPosition(order.id, 0);
       _heartbeat?.cancel();
       _heartbeat = Timer.periodic(
-          const Duration(minutes: 1), (_) => repo.heartbeat(order.id));
+          const Duration(minutes: 1), (_) => _repo.heartbeat(order.id));
       _startSharing();
     }
   }
@@ -146,9 +154,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     _heartbeat?.cancel();
     _stopSharing();
     if (_hasLock) {
-      ref
-          .read(orderRepositoryProvider)
-          .releaseDelivery(order.id, ref.read(deviceIdProvider));
+      _repo.releaseDelivery(order.id, _deviceId);
       _hasLock = false;
     }
   }
@@ -164,6 +170,7 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
     }
 
     setState(() => _sharing = true);
+    _sub?.cancel();
     _sub = Geolocator.getPositionStream(
       locationSettings: _locationSettings(),
     ).listen((pos) {
@@ -185,7 +192,18 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
         HapticFeedback.heavyImpact();
       }
       if (mounted) setState(() {});
-    });
+    }, onError: (Object _) => _onLocationLost());
+  }
+
+  /// انقطع الموقع أثناء التوصيل (أُغلق GPS أو سُحب الإذن): نقول ذلك للمندوب
+  /// بدل أن تبقى الشاشة تدّعي البثّ، وزر «تشغيل» يعيده.
+  void _onLocationLost() {
+    _sub?.cancel();
+    _sub = null;
+    if (!mounted) return;
+    setState(() => _sharing = false);
+    showAppSnack(context, 'توقّف الموقع. فعّله من إعدادات الجهاز ثم اضغط «تشغيل».',
+        type: SnackType.error);
   }
 
   LocationSettings _locationSettings() => LiveLocationPolicy.settings(
@@ -365,13 +383,22 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
                 Text(_sharing ? 'يتم بثّ موقعك للعميل' : 'الموقع متوقّف',
                     style: const TextStyle(
                         fontSize: 12, color: AppColors.textSecondary)),
-                const Spacer(),
-                if (dist != null)
-                  Text('يبعد ${dist.toStringAsFixed(1)} كم عن العميل',
-                      style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.navy,
-                          fontWeight: FontWeight.bold)),
+                if (!_sharing && _hasLock)
+                  TextButton(
+                    onPressed: _startSharing,
+                    child: const Text('تشغيل'),
+                  ),
+                Expanded(
+                  child: dist == null
+                      ? const SizedBox()
+                      : Text('يبعد ${dist.toStringAsFixed(1)} كم عن العميل',
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.navy,
+                              fontWeight: FontWeight.bold)),
+                ),
               ],
             ),
             const SizedBox(height: 14),
@@ -475,9 +502,15 @@ class _DriverDeliveryScreenState extends ConsumerState<DriverDeliveryScreen> {
 
   /// المندوب يسلّم الطلب بيده ويؤكد (قد لا يؤكد العميل من تطبيقه).
   Future<void> _confirmDelivered(Order order) async {
+    var cash = false;
+    if (order.paymentMethod == PaymentMethod.cash) {
+      final answer = await askCashReceived(context, order);
+      if (answer == null || !mounted) return;
+      cash = answer;
+    }
     final ok = await ref
         .read(driverActionsProvider.notifier)
-        .confirmDelivered(order.id);
+        .confirmDelivered(order.id, cashReceived: cash);
     if (!mounted) return;
     showAppSnack(context, ok ? 'تم تسليم الطلب' : 'تعذّر التأكيد، حاول مجدداً',
         type: ok ? SnackType.success : SnackType.error);

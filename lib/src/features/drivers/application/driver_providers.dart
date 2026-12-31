@@ -241,11 +241,12 @@ class DriverActionsController extends AsyncNotifier<void> {
       false;
 
   /// المندوب يؤكد تسليم الطلب بعد الوصول.
-  Future<bool> confirmDelivered(String orderId) async =>
+  Future<bool> confirmDelivered(String orderId,
+          {bool cashReceived = false}) async =>
       await _run(() async {
         await ref
             .read(orderRepositoryProvider)
-            .markDelivered(orderId, by: 'driver');
+            .markDelivered(orderId, by: 'driver', cashReceived: cashReceived);
         return true;
       }) ??
       false;

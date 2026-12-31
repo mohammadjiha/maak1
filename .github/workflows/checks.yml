@@ -43,6 +43,7 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npm test
+      - run: npm run test:admin
 
   # تدفّق المصادقة كاملاً على المحاكي: تأكيد البريد، تغيير كلمة
   # المرور، والتأكد أن القديمة تُرفض والجديدة تعمل بكل الواجهات.
@@ -81,3 +82,30 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter test
+
+  # نسخة إصدار أندرويد كاملة (R8 والموارد والمانيفست) بإعدادات Firebase وهمية.
+  # موقّعة بمفتاح debug ولا تُنشر: الهدف التأكد أن البناء ينجح وأن targetSdk
+  # يطابق متطلبات Google Play.
+  android-release-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: bash tool/ci/placeholder_firebase.sh
+      - run: flutter build appbundle --release
+      - run: flutter build apk --release
+      - name: Check target SDK and permissions
+        run: |
+          aapt=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -E "^package|targetSdk|sdkVersion|uses-permission"
+          "$aapt" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -q "targetSdkVersion:'3[6-9]'"
+          # مكتبات native بصفحات 16KB: شرط Google Play لأندرويد 15+.
+          "$(dirname "$aapt")/zipalign" -c -P 16 4 build/app/outputs/flutter-apk/app-release.apk
+          ls -l build/app/outputs/bundle/release/app-release.aab

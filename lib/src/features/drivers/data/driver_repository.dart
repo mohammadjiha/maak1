@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../domain/station_driver.dart';
+import '../../../core/data/safe_read.dart';
 
 /// مندوبو المحطة ودعواتهم.
 abstract class DriverRepository {
@@ -79,7 +80,7 @@ class FirestoreDriverRepository implements DriverRepository {
       .snapshots()
       .map((s) => [
             for (final d in s.docs)
-              if ((d.data()['usedBy'] as String? ?? '').isEmpty)
+              if ((readAs<String>(d.data()['usedBy']) ?? '').isEmpty)
                 DriverInvite.fromMap(d.id, d.data()),
           ]);
 

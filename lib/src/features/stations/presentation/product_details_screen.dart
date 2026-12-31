@@ -141,6 +141,17 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
               ),
             ),
           ],
+          if (product.freeShipping) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'توصيل مجاني إن كانت كل أصناف طلبك بتوصيل مجاني',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.successInk,
+              ),
+            ),
+          ],
           SizedBox(height: context.scale(24)),
           Row(
             children: [

@@ -1,3 +1,4 @@
+import '../../../core/time/station_clock.dart';
 import '../../orders/domain/order.dart';
 import '../domain/station_report.dart';
 
@@ -52,16 +53,6 @@ bool _isInProgress(Order o) =>
     o.status == OrderStatus.ready ||
     o.status == OrderStatus.onTheWay ||
     o.status == OrderStatus.arrived;
-
-/// فرق توقيت الأردن عن UTC. منذ أكتوبر ٢٠٢٢ يعتمد الأردن UTC+3 طوال السنة
-/// (بلا توقيت صيفي/شتوي)، فالإزاحة الثابتة هي توقيت Asia/Amman بدقة لكل طلب
-/// في التطبيق، ولا تعتمد على منطقة جهاز صاحب المحطة (مسافر أو جهاز بمنطقة
-/// خاطئة كان يرى «اليوم» وأوقات الذروة منزاحة).
-const kStationUtcOffset = Duration(hours: 3);
-
-/// «ساعة الحائط» في عمّان للحظة [t]، كقيمة UTC (حساب الأيام والأشهر عليها
-/// لا يتأثر بمنطقة الجهاز ولا بتوقيت صيفي).
-DateTime stationWallTime(DateTime t) => t.toUtc().add(kStationUtcOffset);
 
 /// وقت إنشاء الطلب بتوقيت المحطة (الخادم أولاً، ثم ساعة جهاز العميل للطلبات
 /// القديمة؛ النص ISO يُقرأ UTC).

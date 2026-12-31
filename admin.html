@@ -367,6 +367,16 @@ document.querySelectorAll('.nav a').forEach(a => a.onclick = () => {
 });
 
 // ---------- حسابات مساعدة ----------
+// الوقت كتاريخ، سواء خُزّن Timestamp أو نص ISO (التطبيق يكتب createdAt للطلب
+// والتقييم نصاً)، وإلا null.
+const toDate = v => {
+  const d = v && v.toDate ? v.toDate() : (typeof v==='string' ? new Date(v) : null);
+  return d && !isNaN(d) ? d : null;
+};
+// وقت الطلب: ساعة الخادم أولاً، ثم ساعة جهاز العميل للطلبات القديمة.
+const orderTime = o => toDate(o.serverCreatedAt) || toDate(o.createdAt);
+// كل الطلبات الموصَّلة الحقيقية (لا عيّنة آخر 300): أساس أي مبلغ مبيعات.
+const deliveredReal = () => DELIVERED.filter(o => !o.isTest);
 const ordersOf = id => ORDERS.filter(o => o.stationId === id);
 const isDelivered = o => o.status === 'delivered';
 const resolveRate = (stationRate, platformPct) =>
@@ -402,13 +412,13 @@ function renderDash(){
   const pending = STATIONS.filter(s=>!s.isVerified).length;
   const blocked = STATIONS.filter(s=>s.blocked).length;
   const today = new Date(); today.setHours(0,0,0,0);
-  let ordersToday=0, volume=0, done=0, prog=0, canc=0;
+  let ordersToday=0, volume=deliveredReal().reduce((x,o)=>x+(Number(o.total)||0),0), done=0, prog=0, canc=0;
   const comm = STATIONS.reduce((s,st)=>s+stationCommission(st.id),0);
   ORDERS.forEach(o=>{
-    const t = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate() : null;
-    if(t && t>=today) ordersToday++;
+    const t = orderTime(o);
     if(o.isTest) return;
-    if(o.status==='delivered'){done++;volume+=Number(o.total)||0;}
+    if(t && t>=today) ordersToday++;
+    if(o.status==='delivered'){done++;}
     else if(o.status==='cancelled'){canc++;}
     else {prog++;volume+=Number(o.total)||0;}
   });
@@ -458,7 +468,7 @@ function renderStations(){
     return `<tr>
       <td><b style="color:var(--primary);cursor:pointer" onclick="openStation(${jsq(s.id)})">${esc(s.name||'—')}</b></td>
       <td>${esc(s.city||'—')}</td>
-      <td><span class="badge ${st.c}">${st.t}</span></td>
+      <td><span class="badge ${st.c}">${esc(st.t)}</span></td>
       <td>${os.length}</td>
       <td>⭐ ${(s.rating||0).toFixed(1)}</td>
       <td>${money(stationCommission(s.id))}</td>
@@ -492,7 +502,7 @@ window.setFilter = v => { stationFilter=v; renderStations(); };
 function renderOrders(){
   const rows = ORDERS.slice(0,LIMITS.orders).map(o=>{
     const st = STATIONS.find(s=>s.id===o.stationId);
-    const t = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate().toLocaleString('ar-JO') : '—';
+    const t = (d=>d?d.toLocaleString('ar-JO'):'—')(orderTime(o));
     const cls = o.status==='delivered'?'b-green':o.status==='cancelled'?'b-red':'b-amber';
     return `<tr>
       <td><b style="color:var(--primary);cursor:pointer" onclick="openOrder(${jsq(o.id)})">#${esc(o.orderNumber||o.id.slice(0,6))}</b></td>
@@ -538,12 +548,12 @@ function drawReportCharts(){
     const d=new Date(today); d.setDate(today.getDate()-i);
     const next=new Date(d); next.setDate(d.getDate()+1);
     let sum=0,cnt=0;
-    ORDERS.forEach(o=>{const t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null;
+    ORDERS.forEach(o=>{const t=orderTime(o);
       if(t&&t>=d&&t<next){cnt++; if(o.status==='delivered')sum+=Number(o.total)||0;}});
     days.push(`${d.getMonth()+1}/${d.getDate()}`); salesByDay.push(sum); countByDay.push(cnt);
   }
   const statusCounts={}; ORDERS.forEach(o=>{const k=AR_STATUS[o.status]||o.status||'—'; statusCounts[k]=(statusCounts[k]||0)+1;});
-  const topSt = STATIONS.map(s=>({n:s.name, v:ordersOf(s.id).filter(isDelivered).reduce((x,o)=>x+(Number(o.total)||0),0)}))
+  const topSt = STATIONS.map(s=>({n:s.name, v:deliveredReal().filter(o=>o.stationId===s.id).reduce((x,o)=>x+(Number(o.total)||0),0)}))
     .filter(x=>x.v>0).sort((a,b)=>b.v-a.v).slice(0,6);
   const C='#1e88e5';
   const mk=(id,cfg)=>{ if(_charts[id])_charts[id].destroy(); const c=document.getElementById(id); if(c) _charts[id]=new Chart(c,cfg); };
@@ -618,7 +628,7 @@ function renderReviews(){
   const low = REVIEWS.filter(r=>(Number(r.rating)||0)<=2).length;
   const kpi=(v,l,ic,bg)=>`<div class="kpi"><div class="ic" style="background:${bg}22;color:${bg}">${ic}</div><div class="v">${v}</div><div class="l">${l}</div></div>`;
   const rows = REVIEWS.slice().sort((a,b)=>{
-    const x=a.createdAt&&a.createdAt.toDate?a.createdAt.toDate():0, y=b.createdAt&&b.createdAt.toDate?b.createdAt.toDate():0; return y-x;
+    const x=(toDate(a.createdAt)||0), y=(toDate(b.createdAt)||0); return y-x;
   }).slice(0,LIMITS.reviews).map(r=>{
     const st=STATIONS.find(s=>s.id===r.stationId);
     return `<tr>
@@ -653,7 +663,7 @@ window.delReview = async (stationId,id) => {
 const AUD_LABEL = {all:'الجميع', customers:'العملاء', owners:'أصحاب المحطات'};
 function renderAnnounce(){
   const rows = ANNOUNCEMENTS.slice().sort((a,b)=>{
-    const x=a.createdAt&&a.createdAt.toDate?a.createdAt.toDate():0, y=b.createdAt&&b.createdAt.toDate?b.createdAt.toDate():0; return y-x;
+    const x=(toDate(a.createdAt)||0), y=(toDate(b.createdAt)||0); return y-x;
   }).map(a=>`
     <div class="d-order" style="flex-direction:column;align-items:stretch">
       <div style="display:flex;justify-content:space-between">
@@ -700,7 +710,7 @@ function renderOrderDetail(){
   if(!openOrderId) return;
   const o = ORDERS.find(x=>x.id===openOrderId); if(!o){ closeOrder(); return; }
   const st = STATIONS.find(s=>s.id===o.stationId);
-  const items = (o.items||[]).map(it=>`<div class="d-row"><span class="k">${esc(it.name||'منتج')} ×${it.quantity||it.qty||1}</span><span>${money((it.price||0)*(it.quantity||it.qty||1))}</span></div>`).join('') || '<span style="color:var(--muted)">لا تفاصيل أصناف</span>';
+  const items = (o.items||[]).map(it=>`<div class="d-row"><span class="k">${esc(it.name||'منتج')} ×${esc(it.quantity||it.qty||1)}</span><span>${money((it.price||0)*(it.quantity||it.qty||1))}</span></div>`).join('') || '<span style="color:var(--muted)">لا تفاصيل أصناف</span>';
   const hist = (o.statusHistory||[]).map(h=>{
     const t=h.at&&h.at.toDate?h.at.toDate().toLocaleString('ar-JO'):'';
     return `<div class="d-row"><span class="k">${esc(AR_STATUS[h.status]||h.status)}</span><span style="color:var(--muted);font-size:12px">${t}</span></div>`;
@@ -790,7 +800,7 @@ function renderPayments(){
   const reqRows = pendingReqs.map(r=>{
     const u=USERS[r.uid]||{};
     const isW = r.type==='withdraw';
-    const when = r.createdAt&&r.createdAt.toDate ? r.createdAt.toDate().toLocaleString('ar-JO') : '—';
+    const when = (d=>d?d.toLocaleString('ar-JO'):'—')(toDate(r.createdAt));
     return `<tr>
       <td><b>${esc(u.fullName||(r.uid||'').slice(0,6))}</b><div style="color:var(--muted);font-size:12px">${esc(u.phone||'')}</div></td>
       <td style="color:${isW?'var(--red)':'#2e9e5b'}"><b>${isW?'سحب':'إيداع'}</b></td>
@@ -918,7 +928,7 @@ function renderFin(){
       <td><b>${money(f.commission)}</b><div style="color:var(--muted);font-size:12px">${Math.round(f.rate*100)}%</div></td>
       <td style="color:${f.debt>0?'var(--red)':'var(--muted)'}"><b>${money(f.debt)}</b></td>
       <td><span class="badge b-gray">${RULE_LABEL[commissionConfig.rule]||'—'}</span></td>
-      <td><span class="badge ${st.c}">${st.t}</span></td>
+      <td><span class="badge ${st.c}">${esc(st.t)}</span></td>
       <td><button class="act" onclick="settleStation(${jsq(s.id)})" ${f.debt<=0?'disabled':''}>تحصيل</button></td>
     </tr>`;
   }).join('') || '<tr><td colspan=7 class=loading>لا بيانات مالية بعد</td></tr>';
@@ -996,8 +1006,8 @@ function renderSupport(){
   const kpi=(v,l,ic,bg)=>`<div class="kpi"><div class="ic" style="background:${bg}22;color:${bg}">${ic}</div><div class="v">${v}</div><div class="l">${l}</div></div>`;
 
   const rows = TICKETS.slice().sort((a,b)=>{
-    const x=a.createdAt&&a.createdAt.toDate?a.createdAt.toDate():0;
-    const y=b.createdAt&&b.createdAt.toDate?b.createdAt.toDate():0; return y-x;
+    const x=(toDate(a.createdAt)||0);
+    const y=(toDate(b.createdAt)||0); return y-x;
   }).slice(0,LIMITS.support).map(t=>{
     const st=TK_STATUS[tkStatus(t)]||{t:tkStatus(t),c:'b-gray'};
     const pr=TK_PRIO[tkPrio(t)]||{t:tkPrio(t),c:'b-gray'};
@@ -1007,8 +1017,8 @@ function renderSupport(){
       <td>${esc(t.customerName||'—')}</td>
       <td>${esc(target)}</td>
       <td>${esc(t.department||'—')}</td>
-      <td><span class="badge ${pr.c}">${pr.t}</span></td>
-      <td><span class="badge ${st.c}">${st.t}</span></td>
+      <td><span class="badge ${pr.c}">${esc(pr.t)}</span></td>
+      <td><span class="badge ${st.c}">${esc(st.t)}</span></td>
       <td style="color:var(--muted);font-size:13px">${fmtDate(t.createdAt)}</td>
     </tr>`;
   }).join('') || '<tr><td colspan=7 class=loading>لا توجد تذاكر</td></tr>';
@@ -1052,7 +1062,7 @@ function renderTicketDetail(){
   const pr=TK_PRIO[tkPrio(t)]||{t:tkPrio(t),c:'b-gray'};
   const msgs = TK_MSGS[openTicketId]||[];
   const thread = msgs.map(m=>{
-    const time = m.createdAt&&m.createdAt.toDate?m.createdAt.toDate().toLocaleString('ar-JO'):'';
+    const time = (d=>d?d.toLocaleString('ar-JO'):'')(toDate(m.createdAt));
     return `<div class="d-order" style="flex-direction:column;align-items:stretch">
       <div style="display:flex;justify-content:space-between"><b>${esc(m.senderName||'مستخدم')}</b>
         <span style="color:var(--muted);font-size:11px">${time}</span></div>
@@ -1064,7 +1074,7 @@ function renderTicketDetail(){
     <div class="d-head">
       <button class="x" onclick="closeTicket()">✕</button>
       <div class="info"><b>تذكرة #${esc(t.number||t.id.slice(0,4))}</b>
-        <small>${esc(t.department||'')} · <span class="badge ${st.c}">${st.t}</span> <span class="badge ${pr.c}">${pr.t}</span></small></div>
+        <small>${esc(t.department||'')} · <span class="badge ${st.c}">${esc(st.t)}</span> <span class="badge ${pr.c}">${esc(pr.t)}</span></small></div>
     </div>
     <div class="d-sec"><div class="t">👤 معلومات العميل</div>
       ${row('الاسم', `<b>${esc(t.customerName||'—')}</b>`)}
@@ -1118,10 +1128,10 @@ const isCustomer = u => (u.accountType||'customer') !== 'station_owner';
 const userStatus = u => u.blocked ? 'blocked' : (u.disabled ? 'disabled' : 'active');
 const USER_ST = {active:{t:'نشط',c:'b-green'}, disabled:{t:'معطّل',c:'b-gray'}, blocked:{t:'محظور',c:'b-red'}};
 const userOrders = uid => ORDERS.filter(o=>o.customerId===uid);
-const userSpend = uid => userOrders(uid).filter(o=>o.status==='delivered').reduce((s,o)=>s+(Number(o.total)||0),0);
+const userSpend = uid => deliveredReal().filter(o=>o.customerId===uid).reduce((s,o)=>s+(Number(o.total)||0),0);
 function userLastActivity(uid){
   const os=userOrders(uid); let m=null;
-  os.forEach(o=>{const t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null; if(t&&(!m||t>m))m=t;});
+  os.forEach(o=>{const t=orderTime(o); if(t&&(!m||t>m))m=t;});
   if(!m) return '—';
   const days=Math.floor((new Date()-m)/86400000);
   if(days<=0) return 'اليوم'; if(days===1) return 'أمس';
@@ -1173,7 +1183,7 @@ function renderUsers(){
   const list = filteredUsers();
   const owners = userTab==='owners';
   const cityOpts = ['<option value="all">الكل</option>']
-    .concat(userCities().map(c=>`<option value="${c}" ${userFilters.city===c?'selected':''}>${c}</option>`)).join('');
+    .concat(userCities().map(c=>`<option value="${esc(c)}" ${userFilters.city===c?'selected':''}>${esc(c)}</option>`)).join('');
   const rows = list.slice(0,LIMITS.users).map(u=>{
     const stt=USER_ST[userStatus(u)];
     return `<tr>
@@ -1530,11 +1540,11 @@ function renderSubs(){
   const planRows = PLANS.map(p=>{
     const stations = SUBS.filter(s=>s.planId===p.id).length;
     const on = p.active!==false;
-    const feats = (p.features||[]).slice(0,2).map(f=>`<span class="badge b-gray" style="margin:2px">${f}</span>`).join('')||'—';
+    const feats = (p.features||[]).slice(0,2).map(f=>`<span class="badge b-gray" style="margin:2px">${esc(f)}</span>`).join('')||'—';
     return `<tr>
       <td><b style="color:var(--primary);cursor:pointer" onclick="editPlan(${jsq(p.id)})">${esc(p.name||'—')}</b></td>
       <td>${money(p.price)}</td>
-      <td>${p.durationMonths||1} شهر</td>
+      <td>${esc(p.durationMonths||1)} شهر</td>
       <td>${feats}</td>
       <td>${stations}</td>
       <td><span class="badge ${on?'b-green':'b-gray'}">${on?'نشط':'موقوف'}</span></td>
@@ -1901,7 +1911,7 @@ function last7Sales(orders){
     const next=new Date(d); next.setDate(d.getDate()+1);
     let sum=0;
     orders.forEach(o=>{
-      const t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate():null;
+      const t=orderTime(o);
       if(t&&t>=d&&t<next&&o.status==='delivered') sum+=Number(o.total)||0;
     });
     out.push({label:days[d.getDay()], val:sum});
@@ -1926,13 +1936,13 @@ function renderDetail(){
   if(!contact.length) contact.push(`<div class="d-row"><span class="k">لا تتوفر بيانات مالك مسجّلة</span></div>`);
 
   // أداء المبيعات
-  const sales = last7Sales(os);
+  const sales = last7Sales(deliveredReal().filter(o=>o.stationId===s.id));
   const max = Math.max(1, ...sales.map(x=>x.val));
   const spark = sales.map(x=>`<div class="col"><div class="bar" style="height:${Math.round(x.val/max*100)}%"></div><small>${esc(x.label)}</small></div>`).join('');
 
   // آخر الطلبات
   const recent = os.slice(0,5).map(o=>{
-    const t=o.createdAt&&o.createdAt.toDate?o.createdAt.toDate().toLocaleString('ar-JO'):'';
+    const t=(d=>d?d.toLocaleString('ar-JO'):'')(orderTime(o));
     return `<div class="d-order"><div><b>طلب #${esc(o.orderNumber||o.id.slice(0,4))}</b>
       <div style="color:var(--muted);font-size:12px">${esc(AR_STATUS[o.status]||o.status||'')} · ${t}</div></div>
       <div class="amt">${money(o.total)}</div></div>`;
@@ -1943,7 +1953,7 @@ function renderDetail(){
   const header = `
     <div class="d-head">
       <button class="x" onclick="closeStation()">✕</button>
-      <div class="info"><b>${esc(s.name||'—')}</b><small>${esc(s.city||'')} <span class="badge ${st.c}">${st.t}</span></small></div>
+      <div class="info"><b>${esc(s.name||'—')}</b><small>${esc(s.city||'')} <span class="badge ${st.c}">${esc(st.t)}</span></small></div>
       ${logo}
     </div>`;
 

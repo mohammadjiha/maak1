@@ -13,6 +13,7 @@ import '../../orders/domain/order.dart';
 import '../../orders/presentation/batch_delivery_screen.dart';
 import '../../orders/presentation/chat_screen.dart';
 import '../../orders/presentation/driver_delivery_screen.dart';
+import '../../orders/presentation/widgets/cash_confirm.dart';
 import '../../stations/application/station_providers.dart';
 import '../application/driver_providers.dart';
 
@@ -247,6 +248,7 @@ class _OrderCard extends ConsumerWidget {
                 '${o.itemCount} قطع · ${o.total.toStringAsFixed(2)} د.أ · '
                 '${o.paymentMethod.label}',
                 style: const TextStyle(fontSize: 12.5)),
+            CashStatus(order: o, by: 'driver'),
             if (o.deliveryIssue.isNotEmpty && o.status == OrderStatus.ready)
               Padding(
                 padding: const EdgeInsets.only(top: 6),

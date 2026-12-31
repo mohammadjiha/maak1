@@ -156,8 +156,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final offline =
         ref.watch(stationOfflineProvider(live.id)).value ?? false;
 
+    // رسوم هذا الطلب: صفر إن كانت كل أصنافه بتوصيل مجاني من المحطة.
+    final deliveryFee = orderDeliveryFee(live, cart.orderableProducts);
     _acceptedDeliveryFee ??= live.deliveryFee;
-    final feeChanged = live.deliveryFee != _acceptedDeliveryFee;
+    // تغيّر رسوم المحطة لا يعني العميل حين يكون توصيل طلبه مجانياً.
+    final feeChanged = live.deliveryFee != _acceptedDeliveryFee &&
+        deliveryFee == live.deliveryFee;
     // تغيّر يجب أن يراه العميل ويوافق عليه قبل الطلب.
     final needsReview = cart.hasChanges || feeChanged;
 
@@ -281,6 +285,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _notesController,
+                  inputFormatters: [LengthLimitingTextInputFormatter(500)],
                   maxLines: 3,
                   minLines: 1,
                   textInputAction: TextInputAction.done,
@@ -298,6 +303,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 _Totals(
                     subtotal: subtotal,
                     station: live,
+                    deliveryFee: deliveryFee,
                     count: count,
                     floorFee: floorOn ? floorFee : null),
                 const SizedBox(height: 14),
@@ -335,8 +341,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           : _ConfirmBar(
               station: live,
               address: address,
-              total: subtotal + live.deliveryFee + floorFee,
-              expectedDeliveryFee: live.deliveryFee,
+              total: subtotal + deliveryFee + floorFee,
+              expectedDeliveryFee: deliveryFee,
               enabled:
                   !needsReview &&
                   !offline &&
@@ -348,7 +354,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       !missingPin &&
                       !missingPhone,
               floorNumber: floorOn ? _floorController.text.trim() : null,
-              notes: _notesController.text,
+              notesController: _notesController,
               paymentMethod: _selectedPayment,
               hint: offline
                   ? 'لا يوجد اتصال — نحتاجه لنتأكد من الأسعار الحالية'
@@ -631,6 +637,9 @@ class _CartLineRow extends ConsumerWidget {
         'تغيّر السعر من ${line.product.price.toStringAsFixed(2)} إلى '
             '${product.price.toStringAsFixed(2)} د.أ للقطعة',
       CartLineChange.floor => 'تغيّرت رسوم التوصيل للطابق',
+      CartLineChange.delivery => product.freeShipping
+          ? 'صار بتوصيل مجاني'
+          : 'لم يعد بتوصيل مجاني',
       CartLineChange.none => null,
     };
 
@@ -1146,12 +1155,16 @@ class _Totals extends StatelessWidget {
   const _Totals({
     required this.subtotal,
     required this.station,
+    required this.deliveryFee,
     required this.count,
     this.floorFee,
   });
 
   final double subtotal;
   final Station station;
+
+  /// رسوم توصيل هذا الطلب (صفر إن كانت كل أصنافه بتوصيل مجاني).
+  final double deliveryFee;
   final int count;
 
   /// رسوم الطابق إن اختارها العميل (null = بلا توصيل للطابق).
@@ -1159,7 +1172,7 @@ class _Totals extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final total = subtotal + station.deliveryFee + (floorFee ?? 0);
+    final total = subtotal + deliveryFee + (floorFee ?? 0);
 
     return AppCard(
       padding: const EdgeInsets.all(16),
@@ -1169,7 +1182,7 @@ class _Totals extends StatelessWidget {
           const SizedBox(height: 10),
           _Row(
             label: 'رسوم التوصيل',
-            value: station.deliveryFee,
+            value: deliveryFee,
             freeWhenZero: true,
           ),
           if (floorFee != null) ...[
@@ -1248,7 +1261,7 @@ class _ConfirmBar extends ConsumerWidget {
     required this.total,
     required this.enabled,
     required this.floorNumber,
-    required this.notes,
+    required this.notesController,
     required this.paymentMethod,
     required this.expectedDeliveryFee,
     this.hint,
@@ -1261,7 +1274,10 @@ class _ConfirmBar extends ConsumerWidget {
   final double total;
   final bool enabled;
   final String? floorNumber;
-  final String notes;
+
+  // المتحكّم لا نصّه: الكتابة في الحقل لا تعيد بناء الشاشة، فالنص الممرَّر وقت
+  // البناء كان يُرسل الطلب بلا الملاحظة.
+  final TextEditingController notesController;
   final PaymentMethod paymentMethod;
   final String? hint;
 
@@ -1270,7 +1286,7 @@ class _ConfirmBar extends ConsumerWidget {
           station: station,
           address: address!,
           floorNumber: floorNumber,
-          note: notes,
+          note: notesController.text,
           discount: 0.0,
           paymentMethod: paymentMethod,
           expectedDeliveryFee: expectedDeliveryFee,

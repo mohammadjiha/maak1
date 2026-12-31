@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/data/safe_read.dart';
 
 /// نوع وسيلة الدفع.
 enum PaymentKind {
@@ -43,9 +44,9 @@ class PaymentMethodEntry {
   factory PaymentMethodEntry.fromMap(String id, Map<String, dynamic> map) =>
       PaymentMethodEntry(
         id: id,
-        kind: PaymentKind.fromId(map['kind'] as String?),
-        title: map['title'] as String? ?? '',
-        details: map['details'] as String? ?? '',
-        isDefault: map['isDefault'] as bool? ?? false,
+        kind: PaymentKind.fromId(readAs<String>(map['kind'])),
+        title: readAs<String>(map['title']) ?? '',
+        details: readAs<String>(map['details']) ?? '',
+        isDefault: readAs<bool>(map['isDefault']) ?? false,
       );
 }

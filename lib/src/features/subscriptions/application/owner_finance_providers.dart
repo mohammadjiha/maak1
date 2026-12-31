@@ -8,6 +8,7 @@ import '../../auth/application/auth_providers.dart';
 import '../../orders/domain/order.dart';
 import '../../reports/application/reports_providers.dart';
 import '../domain/commission.dart';
+import '../../../core/data/safe_read.dart';
 
 export '../domain/commission.dart' show kDefaultCommissionRate;
 
@@ -88,8 +89,8 @@ class SettlementRow {
   factory SettlementRow.fromMap(Map<String, dynamic> m) {
     final t = m['collectedAt'];
     return SettlementRow(
-      amount: (m['amount'] as num?)?.toDouble() ?? 0,
-      note: m['note'] as String? ?? 'تسوية',
+      amount: readNum(m['amount'])?.toDouble() ?? 0,
+      note: readAs<String>(m['note']) ?? 'تسوية',
       collectedAt: t is Timestamp ? t.toDate() : null,
     );
   }
@@ -169,8 +170,8 @@ final ownerFinanceProvider = Provider<OwnerFinance>((ref) {
     commission: commission,
     collected: collected,
     debt: debt,
-    rule: config['rule'] as String? ?? 'monthly',
-    threshold: (config['threshold'] as num?)?.toDouble() ?? 500,
+    rule: readAs<String>(config['rule']) ?? 'monthly',
+    threshold: readNum(config['threshold'])?.toDouble() ?? 500,
     lastSettlementAt: settlements.isEmpty ? null : settlements.first.collectedAt,
     complete: complete,
   );

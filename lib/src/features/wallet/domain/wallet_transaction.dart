@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../../core/data/safe_read.dart';
 
 /// نوع عملية المحفظة.
 enum TxType {
@@ -45,9 +46,9 @@ class WalletTransaction {
   factory WalletTransaction.fromMap(String id, Map<String, dynamic> map) =>
       WalletTransaction(
         id: id,
-        type: TxType.fromId(map['type'] as String?),
-        amount: (map['amount'] as num?)?.toDouble() ?? 0,
-        note: map['note'] as String? ?? '',
-        createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
+        type: TxType.fromId(readAs<String>(map['type'])),
+        amount: readNum(map['amount'])?.toDouble() ?? 0,
+        note: readAs<String>(map['note']) ?? '',
+        createdAt: DateTime.tryParse(readAs<String>(map['createdAt']) ?? ''),
       );
 }

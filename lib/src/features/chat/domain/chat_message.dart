@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../../core/data/safe_read.dart';
 
 /// دور مُرسل الرسالة.
 enum ChatRole {
@@ -44,10 +45,10 @@ class ChatMessage {
   factory ChatMessage.fromMap(String id, Map<String, dynamic> map) =>
       ChatMessage(
         id: id,
-        senderId: map['senderId'] as String? ?? '',
-        role: ChatRole.fromId(map['role'] as String?),
-        text: map['text'] as String? ?? '',
-        createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
+        senderId: readAs<String>(map['senderId']) ?? '',
+        role: ChatRole.fromId(readAs<String>(map['role'])),
+        text: readAs<String>(map['text']) ?? '',
+        createdAt: DateTime.tryParse(readAs<String>(map['createdAt']) ?? ''),
       );
 }
 
@@ -75,9 +76,9 @@ class StationChat {
   factory StationChat.fromMap(String id, Map<String, dynamic> map) =>
       StationChat(
         customerId: id,
-        customerName: map['customerName'] as String? ?? '',
-        lastText: map['lastText'] as String? ?? '',
-        lastRole: ChatRole.fromId(map['lastRole'] as String?),
-        lastAt: DateTime.tryParse(map['lastAt'] as String? ?? ''),
+        customerName: readAs<String>(map['customerName']) ?? '',
+        lastText: readAs<String>(map['lastText']) ?? '',
+        lastRole: ChatRole.fromId(readAs<String>(map['lastRole'])),
+        lastAt: DateTime.tryParse(readAs<String>(map['lastAt']) ?? ''),
       );
 }

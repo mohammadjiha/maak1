@@ -82,7 +82,7 @@ const profile = (type, extra={}) => ({fullName:'New Person',accountType:type,cit
 const newStation = uid => ({ownerId:uid,name:'X',isVerified:false,blocked:false,rating:0,ratingCount:0});
 // طلب صحيح بأسعار منتج المحطة (القواعد تطابق كل سعر ومجموع). تفاصيل سلامة
 // الطلب كلها في order_integrity_test.mjs.
-const order = st => ({customerId:'cust',stationId:st,status:'pending',items:[{productId:'w',name:'W',price:2.5,quantity:2}],
+const order = st => ({customerId:'cust',stationId:st,stationName:'S',addressLabel:'h',addressSummary:'a',addressPhone:'07',note:'',status:'pending',items:[{productId:'w',name:'W',price:2.5,quantity:2}],
   subtotal:5,deliveryFee:0,total:5,discount:0,paymentMethod:'cash',statusHistory:[{status:'pending',at:'t'}],
   location:{lat:31.9,lng:35.9},serverCreatedAt:serverTimestamp()});
 // حساب برقم أو بريد ينشئ ملفاً (تأكيد البريد اختياري)، لا جلسة مجهولة

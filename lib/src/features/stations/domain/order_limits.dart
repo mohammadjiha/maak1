@@ -126,6 +126,13 @@ List<LimitViolation> orderLimitViolations(
   ];
 }
 
+/// رسوم توصيل الطلب: رسوم المحطة، أو صفر حين يفعّل صاحبها «توصيل مجاني» لكل
+/// أصناف الطلب. صنف واحد بلا التفعيل يُبقي الرسوم (نفس قواعد Firestore).
+double orderDeliveryFee(Station station, Iterable<Product> products) =>
+    products.isNotEmpty && products.every((p) => p.freeShipping)
+        ? 0
+        : station.deliveryFee;
+
 /// يتحقق من حدود كمية المنتج كما يدخلها صاحب المحطة (null = رقم غير صالح).
 /// [min] 1..500، و[max] 0 (بلا حد) أو بين [min] و500. يعيد رسالة الخطأ أو
 /// null إن كانت صحيحة (نفس validProductData في القواعد).

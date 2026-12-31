@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../account_type/domain/account_type.dart';
+import '../../../core/data/safe_read.dart';
 
 @immutable
 class UserProfile {
@@ -87,27 +88,27 @@ class UserProfile {
       };
 
   factory UserProfile.fromMap(String uid, Map<String, dynamic> map) {
-    final location = map['location'] as Map<String, dynamic>?;
+    final location = readMap(map['location']);
     return UserProfile(
       uid: uid,
-      fullName: map['fullName'] as String? ?? '',
-      email: map['email'] as String? ?? '',
-      phone: map['phone'] as String? ?? '',
+      fullName: readAs<String>(map['fullName']) ?? '',
+      email: readAs<String>(map['email']) ?? '',
+      phone: readAs<String>(map['phone']) ?? '',
       accountType:
-          AccountType.fromId(map['accountType'] as String?) ??
+          AccountType.fromId(readAs<String>(map['accountType'])) ??
               AccountType.customer,
-      city: map['city'] as String? ?? '',
-      district: map['district'] as String? ?? '',
-      region: map['region'] as String? ?? '',
-      latitude: (location?['lat'] as num?)?.toDouble(),
-      longitude: (location?['lng'] as num?)?.toDouble(),
-      stationId: map['stationId'] as String?,
-      photoUrl: map['photoUrl'] as String? ?? '',
-      blocked: map['blocked'] as bool? ?? false,
-      disabled: map['disabled'] as bool? ?? false,
-      suspendReason: map['suspendReason'] as String? ?? '',
-      createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
-      driverStationId: map['driverStationId'] as String? ?? '',
+      city: readAs<String>(map['city']) ?? '',
+      district: readAs<String>(map['district']) ?? '',
+      region: readAs<String>(map['region']) ?? '',
+      latitude: readNum(location?['lat'])?.toDouble(),
+      longitude: readNum(location?['lng'])?.toDouble(),
+      stationId: readAs<String>(map['stationId']),
+      photoUrl: readAs<String>(map['photoUrl']) ?? '',
+      blocked: readAs<bool>(map['blocked']) ?? false,
+      disabled: readAs<bool>(map['disabled']) ?? false,
+      suspendReason: readAs<String>(map['suspendReason']) ?? '',
+      createdAt: DateTime.tryParse(readAs<String>(map['createdAt']) ?? ''),
+      driverStationId: readAs<String>(map['driverStationId']) ?? '',
     );
   }
 }
